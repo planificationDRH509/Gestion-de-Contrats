@@ -2,6 +2,8 @@
 
 Dans les interfaces, ne pas ajouter de libellés d’explication sans demande de l’utilisateur.
 
+Ne modifier que ce que l’utilisateur a demandé, sans ajouter de fonctionnalités, de refactorisations ou de corrections hors du périmètre demandé.
+
 ## Constitution de l’impression des contrats
 
 **Un contrat imprimé ne doit JAMAIS contenir un élément de l’interface de l’application.**

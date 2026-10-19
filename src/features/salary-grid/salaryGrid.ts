@@ -31,7 +31,7 @@ export function matchingEntries(entries: SalaryGridEntry[], title: string) {
 export function genderedTitle(entries: SalaryGridEntry[], title: string, gender: string) {
   if (gender !== 'Femme' && gender !== 'Homme') return title;
   const entry = matchingEntries(entries, title)[0];
-  return entry ? (gender === 'Femme' ? entry.feminine : entry.masculine) : title;
+  return entry ? title.replace(title.trim(), () => gender === 'Femme' ? entry.feminine : entry.masculine) : title;
 }
 export function approvedSalaries(entries: SalaryGridEntry[], title: string) {
   const exact = matchingEntries(entries, title);

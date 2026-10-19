@@ -1,6 +1,8 @@
 import { LEGACY_MINISTER, type MinisterRegistry } from "../../lib/ministers";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import salaryGridSeed from "../salary-grid/salaryGridSeed.json";
 import { cacheContracts } from "../../data/local/offlineStore";
 import { loadDb, saveDb } from "../../data/local/localDb";
 import { queueOutbox, setOutboxError } from "../../data/local/localOutbox";
@@ -9,7 +11,7 @@ import type { Contract, OutboxItem } from "../../data/types";
 
 const mocks = vi.hoisted(() => ({
   registry: undefined as MinisterRegistry | undefined, create: vi.fn(), update: vi.fn(), applicant: vi.fn(), lookup: vi.fn(), empty: [],
-  pending: [] as OutboxItem[], comment: vi.fn(), remove: vi.fn(), dossierList: vi.fn(), matches: vi.fn()
+  pending: [] as OutboxItem[], comment: vi.fn(), remove: vi.fn(), dossierList: vi.fn(), matches: vi.fn(), salaryGrid: vi.fn()
 }));
 vi.mock("../settings/ministersApi", () => ({ useMinisters: () => ({ registry: mocks.registry }) }));
 vi.mock("./contractsApi", () => ({
@@ -24,7 +26,7 @@ vi.mock("./contractsApi", () => ({
 vi.mock("../../lib/usePendingSync", () => ({ usePendingSync: () => mocks.pending }));
 vi.mock("./DiscardContractSyncButton", () => ({ DiscardContractSyncButton: () => null }));
 vi.mock("../settings/suggestionsApi", () => ({ useAddresses: () => ({ data: mocks.empty }), useInstitutions: () => ({ data: mocks.empty }) }));
-vi.mock("../salary-grid/salaryGridApi", () => ({ useSalaryGrid: () => ({ entries: mocks.empty }) }));
+vi.mock("../salary-grid/salaryGridApi", () => ({ useSalaryGrid: () => ({ entries: mocks.salaryGrid() }) }));
 vi.mock("../auth/auth", () => ({ useAuth: () => ({ user: { id: "me", workspaceId: "w" } }) }));
 vi.mock("../dossiers/dossiersApi", () => ({ useDossiersList: () => ({ data: mocks.dossierList() }), useDossierContractMetrics: () => ({ data: {} }) }));
 vi.mock("../settings/settingsApi", async importOriginal => ({ ...await importOriginal<typeof import("../settings/settingsApi")>(), getStoredFiscalYear: () => "2025-2026" }));
@@ -59,6 +61,7 @@ beforeEach(() => {
   mocks.pending = [];
   mocks.dossierList.mockReturnValue(mocks.empty);
   mocks.matches.mockReturnValue(mocks.empty);
+  mocks.salaryGrid.mockReturnValue(mocks.empty);
   mocks.lookup.mockResolvedValue({ identification: null, contracts: [] });
   mocks.applicant.mockResolvedValue({ id: "person" });
   mocks.create.mockResolvedValue({ id: "saved" });
@@ -67,6 +70,21 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("spreadsheet editing", () => {
+  it.each(["new", "existing"])("keeps spaces when extending a recognized position in a %s row", async (row) => {
+    mocks.salaryGrid.mockReturnValue(salaryGridSeed);
+    setup([existing]);
+    if (row === "new") fireEvent.change(cell(0, 3), { target: { value: "Homme" } });
+    const user = userEvent.setup();
+    const position = row === "new" ? cell(0, 6)
+      : document.querySelector<HTMLTextAreaElement>('[data-sheet-row="existingRow_existing"][data-sheet-col="6"]')!;
+    await user.clear(position);
+    await user.type(position, "Ingénieur");
+    await user.type(position, " ");
+    expect(position).toHaveValue("Ingénieur ");
+    await user.type(position, "conseil");
+    expect(position).toHaveValue("Ingénieur conseil");
+  });
+
   it("keeps new rows usable while recent contracts are still loading", () => {
     render(<ContractsSpreadsheetView contracts={[]} workspaceId="w" userId="me" isLoading={true} canDelete />);
     expect(cell(0, 0)).toBeEnabled();
