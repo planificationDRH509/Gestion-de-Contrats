@@ -1,0 +1,114 @@
+name: Publish BETA site
+
+on:
+  push:
+    branches: [BETA]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: beta-pages
+  cancel-in-progress: true
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  VITE_DATA_PROVIDER: supabase
+  VITE_SUPABASE_CONTRACT_DRAFTS: legacy
+
+jobs:
+  build:
+    if: github.repository == 'planificationDRH509/Gestion-de-Contrats'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout BETA
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/.local-data/
+            !/dist/
+            !/node_modules/
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Verify contract print isolation
+        env:
+          VITE_BASE_PATH: /
+          VITE_SUPABASE_URL: https://print-tests.supabase.co
+          VITE_SUPABASE_ANON_KEY: print-tests-anon-key
+          PLAYWRIGHT_CHROMIUM_CHANNEL: chromium
+        run: npm run test:print
+
+      - name: Preserve failed print checks
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: beta-print-failures
+          path: test-results/
+          retention-days: 7
+
+      - name: Build BETA site
+        env:
+          VITE_BASE_PATH: /gestion-de-contrats-beta/
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+        run: |
+          test -n "$VITE_SUPABASE_URL"
+          test -n "$VITE_SUPABASE_ANON_KEY"
+          npm run build
+          cp dist/index.html dist/404.html
+          printf '%s\n' "$GITHUB_SHA" > dist/revision.txt
+
+      - name: Save BETA files
+        uses: actions/upload-artifact@v4
+        with:
+          name: beta-site
+          path: dist/
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the BETA hosting repository
+        uses: actions/checkout@v4
+        with:
+          repository: louvenslouis/gestion-de-contrats-beta
+          ref: main
+          ssh-key: ${{ secrets.BETA_PAGES_DEPLOY_KEY }}
+          path: beta-site
+
+      - name: Download BETA files
+        uses: actions/download-artifact@v4
+        with:
+          name: beta-site
+          path: dist
+
+      - name: Update the BETA hosting repository
+        run: |
+          test "$(cat dist/revision.txt)" = "$GITHUB_SHA"
+          rsync -a --delete --exclude='/.git/' --exclude='/.github/' dist/ beta-site/
+          touch beta-site/.nojekyll
+          cd beta-site
+          git add --all
+          if git diff --cached --quiet; then
+            exit 0
+          fi
+          git -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -m "Publish BETA ${GITHUB_SHA:0:8}"
+          git push origin HEAD:refs/heads/main
