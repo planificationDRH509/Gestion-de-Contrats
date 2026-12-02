@@ -41,12 +41,14 @@ export function overlayMinisterSelection(current: string) {
   return current;
 }
 
-export function projectInstitutionAssignment<T extends { workspaceId: string; assignment: string }>(contract: T): T {
-  let assignment = contract.assignment;
-  for (const item of pendingReferences('institutions', contract.workspaceId)) {
-    for (const patch of (item.payload as unknown as ReferenceChange).patches) {
+export function institutionAssignmentProjector(workspaceId: string) {
+  const patches = pendingReferences('institutions', workspaceId)
+    .flatMap(item => (item.payload as unknown as ReferenceChange).patches);
+  return <T extends { assignment: string }>(contract: T): T => {
+    let assignment = contract.assignment;
+    for (const patch of patches) {
       if (patch.before && patch.after && assignment === patch.before.label) assignment = String(patch.after.label);
     }
-  }
-  return assignment === contract.assignment ? contract : { ...contract, assignment };
+    return assignment === contract.assignment ? contract : { ...contract, assignment };
+  };
 }

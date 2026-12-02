@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { LocalContractRepository } from "./localContractRepository";
 import { LocalApplicantRepository } from "./localApplicantRepository";
-import { ensureDefaultWorkspace } from "./localDb";
+import { ensureDefaultWorkspace, loadDb, saveDb, flushLocalDbWrites } from "./localDb";
 import { replaceWorkspaceCache } from "./offlineStore";
 
 beforeEach(() => {
@@ -9,6 +9,38 @@ beforeEach(() => {
 });
 
 describe("LocalContractRepository", () => {
+  it("filters on pending institution edits and keeps linked or embedded tags in order", async () => {
+    const workspaceId = "workspace_read";
+    const at = "2026-10-01T00:00:00Z";
+    const db = loadDb();
+    const tags = ["one", "two", "gone"].map(id => ({
+      id, name: id, workspaceId, color: "blue", createdAt: at, updatedAt: at,
+      deletedAt: id === "gone" ? at : null
+    }));
+    db.tags.push(...tags);
+    for (const id of ["linked", "embedded"]) {
+      db.contracts.push({ id, workspaceId, applicantId: null, status: "saisie", gender: "Femme",
+        firstName: "Nadia", lastName: "Joseph", address: "Delmas", position: "Analyste", assignment: "Ancien",
+        salaryNumber: 30000, salaryText: "TRENTE MILLE", durationMonths: 12, createdAt: at, updatedAt: at, tags: [tags[0]] });
+    }
+    db.contractTags.push(...["two", "gone", "one"].map(tagId => ({ contractId: "linked", tagId, createdAt: at })),
+      { contractId: "embedded", tagId: "gone", createdAt: at });
+    db.outbox.push({ id: "rename", workspaceId, type: "reference.change", createdAt: at, payload: {
+      scope: "institutions", patches: [{ id: "i", before: { label: "Ancien" }, after: { label: "Nouveau" } }]
+    } });
+    saveDb(db);
+    await flushLocalDbWrites();
+
+    const repo = new LocalContractRepository();
+    const list = await repo.list({ workspaceId, assignments: ["Nouveau"], all: true });
+    const selected = await repo.getByIds(["linked", "embedded"], workspaceId);
+    expect(list.total).toBe(2);
+    for (const rows of [list.items, selected]) {
+      expect(rows.find(row => row.id === "linked")).toMatchObject({ assignment: "Nouveau", tags: [tags[1], tags[0]] });
+      expect(rows.find(row => row.id === "embedded")).toMatchObject({ assignment: "Nouveau", tags: [tags[0]] });
+    }
+  });
+
   it("creates and lists contracts", async () => {
     const workspace = ensureDefaultWorkspace();
     const applicants = new LocalApplicantRepository();
@@ -150,6 +182,17 @@ describe("LocalContractRepository", () => {
     expect(trash.total).toBe(1);
     expect(trash.items[0].id).toBe(deleted.id);
     expect(trash.items[0].deletedAt).toBeTruthy();
+
+    await expect(contracts.restore(deleted.id, "autre")).rejects.toThrow(/corbeille/);
+    await contracts.restore(deleted.id, workspaceId);
+    expect((await contracts.list({ workspaceId, deletionState: "deleted", all: true })).total).toBe(0);
+    expect((await contracts.list({ workspaceId, all: true })).total).toBe(2);
+    expect(await contracts.getById(deleted.id)).toMatchObject({
+      id: deleted.id, status: deleted.status, position: deleted.position, deletedAt: null, createdAt: deleted.createdAt
+    });
+    expect((await contracts.getById(deleted.id))?.auditHistory?.entries.map(entry => entry.action)).toEqual(["deletion", "restoration"]);
+    await expect(contracts.restore(deleted.id, workspaceId)).rejects.toThrow(/corbeille/);
+    expect(loadDb().outbox.filter(item => item.type === "contract.restore")).toHaveLength(1);
   });
 
   it("searches contracts by name, NIF and NINU", async () => {

@@ -1,3 +1,5 @@
+import { cacheDrafts } from "../settings/draftsCache";
+import { LEGACY_DRAFT } from "../../lib/drafts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { cacheMinisters } from "../settings/ministersCache";
 import { LEGACY_MINISTER } from "../../lib/ministers";
@@ -163,6 +165,21 @@ describe("resumable import", () => {
     expect(result.contracts[0].nif).toBe(row(1).nif);
     expect(result.failures).toEqual([]);
     expect(result.skipped).toEqual([{ contractId: "duplicate", skipped: true }]);
+  });
+
+  it("keeps the same draft for every import row and its retry journal", async () => {
+    const next = { ...LEGACY_DRAFT, id: "next-draft", name: "Suivant", html: "<p>Suivant</p>" };
+    cacheDrafts({ drafts: [LEGACY_DRAFT, next], currentDraftId: next.id });
+    const provider = createLocalProvider();
+    const create = provider.contracts.create.bind(provider.contracts);
+    vi.spyOn(provider.contracts, "create").mockImplementation(async value => {
+      cacheDrafts({ drafts: [LEGACY_DRAFT, next], currentDraftId: LEGACY_DRAFT.id });
+      return create(value);
+    });
+    const result = await runContractImport(provider, input([row(0), row(1)]));
+    expect(result.failures).toEqual([]);
+    expect(result.contracts.map(c => c.draftId)).toEqual([next.id, next.id]);
+    expect(readImportRequest("w", "import-0")?.draftId).toBe(next.id);
   });
 
   it("keeps the same minister for the whole import when the selection changes midway", async () => {

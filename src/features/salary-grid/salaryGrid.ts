@@ -62,9 +62,9 @@ export function approvedSalaries(entries: SalaryGridEntry[], title: string) {
   }
   return [...new Set(reference.flatMap(e => e.salaries))].sort((a,b) => a-b);
 }
-export function salaryOutsideGrid(entries: SalaryGridEntry[], title: string, salary: number) {
+export function salaryOutsideGrid(entries: SalaryGridEntry[], title: string, salary: number, approved?: number[]) {
   return Boolean(title.trim()) && Number.isFinite(salary) && salary > 0 &&
-    !approvedSalaries(entries, title).some(value => Math.round(value * 100) === Math.round(salary * 100));
+    !(approved ?? approvedSalaries(entries, title)).some(value => Math.round(value * 100) === Math.round(salary * 100));
 }
 export function gridPositions(entries: SalaryGridEntry[], gender = ''): PositionSuggestion[] {
   return entries.filter(e => e.active).map((e, order) => ({

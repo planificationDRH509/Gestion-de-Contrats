@@ -2,16 +2,24 @@ import { newEditTimestamp } from "../latestEdit";
 import { OutboxItem } from "../types";
 import { syncFailureKind } from "./syncFailures";
 import { createId } from "../../lib/uuid";
-import { loadDb, saveDb, type LocalDb } from "./localDb";
+import { appendLocalPin, loadDb, saveDb, selectDb, type LocalDb } from "./localDb";
 
 export function queueOutbox(
   workspaceId: string,
   type: OutboxItem["type"],
   payload: Record<string, unknown>
 ) {
-  const db = loadDb();
-  const item = appendOutbox(db, workspaceId, type, payload);
-  saveDb(db);
+  let item: OutboxItem;
+  if (type === "pin.set") {
+    const sequence = selectDb(db => nextOutboxSequence(db.outbox));
+    const pin = createOutboxItem(workspaceId, type, payload, sequence);
+    appendLocalPin(pin);
+    item = pin;
+  } else {
+    const db = loadDb();
+    item = appendOutbox(db, workspaceId, type, payload);
+    saveDb(db);
+  }
   notifyOutboxQueued();
   return item;
 }
@@ -22,11 +30,16 @@ export function notifyOutboxQueued() {
   }
 }
 
-/** Add an operation to the same snapshot as its local data mutation. */
-export function appendOutbox(db: LocalDb, workspaceId: string, type: OutboxItem["type"], payload: Record<string, unknown>) {
-  const item: OutboxItem = {
+function nextOutboxSequence(outbox: OutboxItem[]) {
+  return outbox.reduce((highest, item) => Math.max(highest, item.sequence ?? 0), 0) + 1;
+}
+
+function createOutboxItem<T extends OutboxItem["type"]>(
+  workspaceId: string, type: T, payload: Record<string, unknown>, sequence: number
+): OutboxItem & { type: T } {
+  return {
     id: createId(),
-    sequence: Math.max(0, ...db.outbox.map(item => item.sequence ?? 0)) + 1,
+    sequence,
     actorId: (() => { try { return JSON.parse(localStorage.getItem("contribution_auth") ?? "null")?.id; } catch { return undefined; } })(),
     workspaceId,
     type,
@@ -34,6 +47,11 @@ export function appendOutbox(db: LocalDb, workspaceId: string, type: OutboxItem[
     modifiedAt: newEditTimestamp(),
     createdAt: new Date().toISOString()
   };
+}
+
+/** Add an operation to the same snapshot as its local data mutation. */
+export function appendOutbox(db: LocalDb, workspaceId: string, type: OutboxItem["type"], payload: Record<string, unknown>) {
+  const item = createOutboxItem(workspaceId, type, payload, nextOutboxSequence(db.outbox));
   // A correction replaces the unsent identity at its original position, before
   // dependent contract creations. A new queue ID protects against in-flight ACKs.
   const previousIndex = type === "applicant.upsert" ? db.outbox.findIndex((pending) =>

@@ -502,6 +502,23 @@ export function useDeleteContract() {
   });
 }
 
+export function useRestoreContract() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    networkMode: "always",
+    mutationFn: ({ id, workspaceId }: { id: string; workspaceId: string }) =>
+      provider.contracts.restore(id, workspaceId),
+    onSuccess: (_data, { id, workspaceId }) => Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["contracts"] }),
+      queryClient.invalidateQueries({ queryKey: ["contract", id] }),
+      queryClient.invalidateQueries({ queryKey: ["contract-lists"] }),
+      queryClient.invalidateQueries({ queryKey: ["nif-lookup"] }),
+      queryClient.invalidateQueries({ queryKey: ["contract-import"] }),
+      queryClient.invalidateQueries({ queryKey: ["dossiers", "metrics", workspaceId] })
+    ])
+  });
+}
+
 export function usePermanentlyDeleteContract() {
   const queryClient = useQueryClient();
   return useMutation({

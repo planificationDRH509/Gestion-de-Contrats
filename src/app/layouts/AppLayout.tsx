@@ -1,3 +1,4 @@
+import { useDrafts } from "../../features/settings/draftsApi";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useMinisters } from "../../features/settings/ministersApi";
 import { Outlet, useLocation } from "react-router-dom";
@@ -21,10 +22,12 @@ const MAX_W = 480;
 
 export function AppLayout() {
   useMinisters();
+  useDrafts();
   const { user, isLocked } = useAuth();
   const location = useLocation();
   const queryClient = useQueryClient();
   const mainRef = useRef<HTMLDivElement>(null);
+  const shellRef = useRef<HTMLDivElement>(null);
   const workspaceId = user?.workspaceId ?? "";
   const isSupabase = (import.meta.env.VITE_DATA_PROVIDER ?? "local") === "supabase";
   const [collapsed, setCollapsed] = useState(() => {
@@ -221,32 +224,44 @@ export function AppLayout() {
     setIsResizing(true);
   }, []);
 
-  const stopResizing = useCallback(() => {
-    setIsResizing(false);
-  }, []);
-
-  const resize = useCallback((e: MouseEvent) => {
-    if (isResizing) {
-      const newWidth = e.clientX;
-      if (newWidth >= MIN_W && newWidth <= MAX_W) {
-        setSidebarWidth(newWidth);
-      }
-    }
-  }, [isResizing]);
-
   useEffect(() => {
-    if (isResizing) {
-      window.addEventListener("mousemove", resize);
-      window.addEventListener("mouseup", stopResizing);
-    } else {
-      window.removeEventListener("mousemove", resize);
-      window.removeEventListener("mouseup", stopResizing);
-    }
-    return () => {
-      window.removeEventListener("mousemove", resize);
-      window.removeEventListener("mouseup", stopResizing);
+    if (!isResizing) return;
+    let width: number | null = null;
+    let frame: number | null = null;
+    const paint = () => {
+      frame = null;
+      const shell = shellRef.current;
+      if (shell && width !== null && !shell.classList.contains("sidebar-collapsed")) {
+        shell.style.setProperty("--sidebar-w", `${width}px`);
+      }
     };
-  }, [isResizing, resize, stopResizing]);
+    const resize = (event: MouseEvent) => {
+      if (event.clientX < MIN_W || event.clientX > MAX_W) return;
+      width = event.clientX;
+      if (frame === null) frame = window.requestAnimationFrame(paint);
+    };
+    const saveUnfinishedDrag = () => {
+      if (width === null) return;
+      try { localStorage.setItem(SIDEBAR_W_KEY, String(width)); } catch {}
+    };
+    const stop = () => {
+      if (frame !== null) window.cancelAnimationFrame(frame);
+      paint();
+      if (width !== null) setSidebarWidth(width);
+      width = null;
+      setIsResizing(false);
+    };
+    window.addEventListener("mousemove", resize);
+    window.addEventListener("mouseup", stop);
+    window.addEventListener("pagehide", saveUnfinishedDrag);
+    return () => {
+      if (frame !== null) window.cancelAnimationFrame(frame);
+      saveUnfinishedDrag();
+      window.removeEventListener("mousemove", resize);
+      window.removeEventListener("mouseup", stop);
+      window.removeEventListener("pagehide", saveUnfinishedDrag);
+    };
+  }, [isResizing]);
 
   const toggle = () => setCollapsed((c) => !c);
 
@@ -256,7 +271,8 @@ export function AppLayout() {
 
   return (
     <div
-      className={`app-shell${collapsed ? " sidebar-collapsed" : ""}${isLocked ? " session-locked" : ""}`}
+      ref={shellRef}
+      className={`app-shell${isResizing ? " is-resizing" : ""}${collapsed ? " sidebar-collapsed" : ""}${isLocked ? " session-locked" : ""}`}
       style={style}
     >
       <a className="skip-to-content" href="#main-content">Aller au contenu</a>

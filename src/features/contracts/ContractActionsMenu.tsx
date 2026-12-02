@@ -53,7 +53,7 @@ export function ContractActionsMenu(props: Props) {
     {!props.secondaryOnly && (can("contracts.change_status") || can("contracts.edit")) && <div className="contract-menu-group" role="group" aria-label="Suivi">
       <div className="contract-menu-label">Suivi</div>
       {!props.secondaryOnly && can("contracts.change_status") && <Action icon="rule" label="Changer l’état" submenu onClick={props.onStatus} />}
-      {can("contracts.edit") && <Action icon="label" label="Ajouter un tag" submenu onClick={props.onTags} />}
+      {can("contracts.edit") && <Action icon="label" label={single ? "Ajouter un tag" : "Gérer les tags"} submenu onClick={props.onTags} />}
       {!props.secondaryOnly && can("contracts.edit") && props.onDuration && <Action icon="timer" label="Modifier la durée" submenu onClick={props.onDuration} />}
     </div>}
     {(singleAvailable || (!props.secondaryOnly && ((props.documentActionsAvailable !== false && can("contracts.print")) || (can("contracts.export") && props.onExport)))) && <div className="contract-menu-group" role="group" aria-label="Documents">

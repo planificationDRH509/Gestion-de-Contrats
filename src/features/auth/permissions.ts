@@ -22,7 +22,6 @@ export type AppPermission =
   | "identification.manage"
   | "statistics.view"
   | "audit.view"
-  | "quality.view"
   | "settings.manage"
   | "users.manage";
 
@@ -40,7 +39,6 @@ const ROLE_PERMISSIONS: Record<AppRole, ReadonlySet<AppPermission>> = {
     "identification.manage",
     "statistics.view",
     "audit.view",
-    "quality.view",
     "settings.manage",
     "users.manage"
   ]),
@@ -62,8 +60,7 @@ const ROLE_PERMISSIONS: Record<AppRole, ReadonlySet<AppPermission>> = {
     "contracts.print",
     "contracts.export",
     "statistics.view",
-    "audit.view",
-    "quality.view"
+    "audit.view"
   ]),
   reader: new Set<AppPermission>([
     "contracts.view",

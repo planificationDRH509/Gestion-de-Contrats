@@ -67,6 +67,7 @@ describe("GlobalContractSearch", () => {
 
   it("ouvre la recherche globale avec Ctrl+F et la ferme avec Échap", () => {
     renderSearch();
+    expect(useContractsListMock).not.toHaveBeenCalled();
 
     fireEvent.keyDown(window, { key: "f", ctrlKey: true });
     act(() => vi.advanceTimersByTime(0));

@@ -1,3 +1,4 @@
+import { LEGACY_DRAFT } from "../../lib/drafts";
 import type { DataProvider } from "../../data/dataProvider";
 import type { Applicant, Contract, UpdateContractInput } from "../../data/types";
 import { readSkippedContractIds } from "../../data/local/skipDuplicateContract";
@@ -50,6 +51,7 @@ export function sameImportContract(a: Contract, b: Contract, checkDate = true) {
     a.auditHistory?.entries.some(entry => entry.changes.some(change => change.field === "createdAt"));
   return !dateChangedByUser && contractFields.every(field => equalValue(a[field], b[field])) &&
     (!checkDate || Date.parse(a.createdAt) === Date.parse(b.createdAt)) &&
+    (a.draftId || LEGACY_DRAFT.id) === (b.draftId || LEGACY_DRAFT.id) &&
     (a.ministerId || "") === (b.ministerId || "") &&
     JSON.stringify((a.tags ?? []).map(tag => tag.id).sort()) === JSON.stringify((b.tags ?? []).map(tag => tag.id).sort());
 }

@@ -119,6 +119,10 @@ export class SqliteContractRepository implements ContractRepository {
     });
   }
 
+  async restore(id: string, workspaceId: string): Promise<void> {
+    await sqliteApiRequest("/contracts/restore", { method: "POST", body: { id, workspaceId } });
+  }
+
   async permanentlyDelete(id: string, workspaceId: string): Promise<void> {
     await sqliteApiRequest<{ ok: boolean }>("/contracts/permanent-delete", {
       method: "POST",

@@ -20,10 +20,8 @@ import {
   getContractFiscalYear
 } from "../../lib/contractDateFilters";
 
-export type ContractTemplate = {
-  html: string;
-  css: string;
-};
+import type { ContractTemplate } from "../../lib/drafts";
+export type { ContractTemplate } from "../../lib/drafts";
 
 export type DraftTemplateType = "contract" | "assignment_letter" | "nomination";
 

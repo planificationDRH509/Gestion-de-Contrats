@@ -1,3 +1,5 @@
+import { useDrafts } from "../settings/draftsApi";
+import { findContractDraft } from "../../lib/drafts";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMinisters } from "../settings/ministersApi";
 import { findContractMinister } from "../../lib/ministers";
@@ -17,6 +19,7 @@ import { PrintAddContractsDialog } from "./PrintAddContractsDialog";
 import { PrintContractIndexItem } from "./PrintContractIndexItem";
 
 export function ContractsPrintPage() {
+  const { registry: drafts } = useDrafts();
   const { registry: ministers } = useMinisters();
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -42,7 +45,7 @@ export function ContractsPrintPage() {
   const orderedContracts = useMemo(() => sortContracts(data ?? [], "name_asc"), [data]);
 
   const printableContracts = useMemo(() => orderedContracts.filter(contract => !excludedIds.has(contract.id)), [orderedContracts, excludedIds]);
-  const ministersReady = printableContracts.every(contract => findContractMinister(contract, ministers));
+  const documentsReady = printableContracts.every(contract => findContractMinister(contract, ministers) && findContractDraft(contract, drafts));
 
   useEffect(() => {
     if (addedBatchRef.current !== `${workspaceId}:${idsParam}`) setExcludedIds(new Set());
@@ -135,7 +138,7 @@ export function ContractsPrintPage() {
       observer?.disconnect();
       if (frame !== null) cancelAnimationFrame(frame);
     };
-  }, [printableContracts, isLoading, pageSelection, ministersReady]);
+  }, [printableContracts, isLoading, pageSelection, documentsReady]);
 
   useEffect(() => {
     const index = indexRef.current;
@@ -152,11 +155,11 @@ export function ContractsPrintPage() {
 
   function handlePrint() {
     listPrintInProgressRef.current = false;
-    if (ministersReady && pageSelection.length > 0 && printableContracts.length > 0) window.print();
+    if (documentsReady && pageSelection.length > 0 && printableContracts.length > 0) window.print();
   }
 
   useEffect(() => {
-    if (!ministersReady || printableContracts.length === 0 || pageSelection.length === 0 || !workspaceId) return;
+    if (!documentsReady || printableContracts.length === 0 || pageSelection.length === 0 || !workspaceId) return;
     const handleAfterPrint = () => {
       if (listPrintInProgressRef.current) return;
       const now = Date.now();
@@ -189,7 +192,7 @@ export function ContractsPrintPage() {
     };
     window.addEventListener("afterprint", handleAfterPrint);
     return () => window.removeEventListener("afterprint", handleAfterPrint);
-  }, [printableContracts, workspaceId, changeContractsStatus, user, can, pageSelection, ministersReady]);
+  }, [printableContracts, workspaceId, changeContractsStatus, user, can, pageSelection, documentsReady]);
 
   if (isLoading) {
     return <div className="card print-stack no-print">Chargement des contrats…</div>;
@@ -230,7 +233,7 @@ export function ContractsPrintPage() {
           <button className="btn btn-outline" onClick={() => navigate(-1)}>
             Retour
           </button>
-          <button className="btn btn-primary" onClick={handlePrint} disabled={!ministersReady || pageSelection.length === 0 || printableContracts.length === 0}>
+          <button className="btn btn-primary" onClick={handlePrint} disabled={!documentsReady || pageSelection.length === 0 || printableContracts.length === 0}>
             Imprimer
           </button>
         </div>

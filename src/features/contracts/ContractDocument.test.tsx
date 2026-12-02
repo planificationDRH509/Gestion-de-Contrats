@@ -6,17 +6,15 @@ const mocks = vi.hoisted(() => ({
   salary: vi.fn(() => ({ entries: [] })),
   institutions: vi.fn(() => ({ data: [] })),
   prepositions: vi.fn(() => ({ rules: [] })),
-  loadTemplate: vi.fn(() => ({ html: "<p>{{name}}</p>", css: ".contract-document { color: black; }" })),
-  subscribeTemplate: vi.fn(() => () => {}),
+  drafts: vi.fn(() => ({ registry: { currentDraftId: "contract-reference-v1", drafts: [{ id: "contract-reference-v1", name: "Original", html: "<p>{{name}}</p>", css: "p { color: black; }" }, { id: "next", name: "Suivant", html: "<h2>{{name}}</h2>", css: "h2 { color: blue; }" }] } })),
   variables: vi.fn((contract: { id: string }) => ({ name: contract.id }))
 }));
 vi.mock("../salary-grid/salaryGridApi", () => ({ useSalaryGrid: mocks.salary }));
+vi.mock("../settings/draftsApi", () => ({ useDrafts: mocks.drafts }));
 vi.mock("../settings/ministersApi", () => ({ useMinisters: () => ({ registry: undefined }) }));
 vi.mock("../settings/suggestionsApi", () => ({ useInstitutions: mocks.institutions }));
 vi.mock("../institutions/institutionPrepositionsApi", () => ({ useInstitutionPrepositions: mocks.prepositions }));
 vi.mock("../settings/contractTemplate", () => ({
-  loadTemplate: mocks.loadTemplate,
-  subscribeTemplate: mocks.subscribeTemplate,
   buildTemplateVariables: mocks.variables,
   renderTemplate: (html: string, variables: { name: string }) => html.replace("{{name}}", variables.name)
 }));
@@ -25,12 +23,22 @@ import { ContractDocuments } from "./ContractDocument";
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 describe("ContractDocuments", () => {
+  it("renders mixed drafts with independent scoped styles and keeps unresolved drafts out of print", () => {
+    const contracts = [{ id: "old", draftId: "contract-reference-v1" }, { id: "new", draftId: "next" }] as Contract[];
+    const view = render(<ContractDocuments contracts={contracts} workspaceId="w" />);
+    expect(view.container.querySelectorAll("style")).toHaveLength(2);
+    expect(view.container.querySelector("#print-contract-old p")).toHaveTextContent("old");
+    expect(view.container.querySelector("#print-contract-new h2")).toHaveTextContent("new");
+    expect(view.container.querySelector("#print-contract-new style")).toHaveTextContent('@scope ([data-contract-draft="next"])');
+    view.rerender(<ContractDocuments contracts={[...contracts, { id: "missing", draftId: "missing" } as Contract]} workspaceId="w" />);
+    expect(view.container.querySelectorAll(".contract-document")).toHaveLength(0);
+  });
   it("shares a stylesheet and reference subscriptions for 60 contracts while preserving order and content", () => {
     const contracts = Array.from({ length: 60 }, (_, i) => ({ id: `contract-${i}`, workspaceId: "w" } as Contract));
     const view = render(<ContractDocuments contracts={contracts} workspaceId="w" />);
     expect(view.container.querySelectorAll("style")).toHaveLength(1);
     expect(Array.from(view.container.querySelectorAll(".contract-document p"), node => node.textContent)).toEqual(contracts.map(c => c.id));
-    for (const hook of [mocks.salary, mocks.institutions, mocks.prepositions, mocks.loadTemplate, mocks.subscribeTemplate]) {
+    for (const hook of [mocks.salary, mocks.institutions, mocks.prepositions, mocks.drafts]) {
       expect(hook).toHaveBeenCalledOnce();
     }
     expect(mocks.variables).toHaveBeenCalledTimes(60);

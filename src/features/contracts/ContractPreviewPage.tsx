@@ -16,6 +16,7 @@ export function ContractPreviewPage() {
     if (!draft) return;
     const contract = await createContract.mutateAsync({
       workspaceId: draft.workspaceId,
+      draftId: draft.draftId,
       ministerId: draft.ministerId,
       minister: draft.minister,
       applicantId: draft.applicantId,

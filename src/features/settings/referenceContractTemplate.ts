@@ -1,4 +1,4 @@
-import type { ContractTemplate } from "./contractTemplate";
+import type { ContractTemplate } from "../../lib/drafts";
 
 export const REFERENCE_CONTRACT_LAYOUT = "morquette-reference-v2";
 

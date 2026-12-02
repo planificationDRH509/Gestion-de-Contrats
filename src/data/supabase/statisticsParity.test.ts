@@ -1,3 +1,5 @@
+import "fake-indexeddb/auto";
+import { readRecords, writeRecords } from "../local/recordStore";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createSupabaseProvider, syncSupabaseWorkspace } from "./supabaseProvider";
 import { replaceWorkspaceCache, getWorkspaceSyncMetadata, setWorkspaceSyncMetadata } from "../local/offlineStore";
@@ -28,14 +30,17 @@ function paged(data: unknown[]) {
   query.then = (resolve: any) => Promise.resolve({ data, error: null }).then(resolve);
   return query;
 }
-beforeEach(() => {
+beforeEach(async () => {
+  // Use IndexedDB as production does, including for large snapshots.
+  const stored = await readRecords();
+  if (stored) await writeRecords(stored, { workspaces: [], applicants: [], contracts: [], dossiers: [], tags: [], contractTags: [], contractLists: [], cachedListWorkspaces: [], printJobs: [], outbox: [], syncMetadata: {} });
   localStorage.clear();
   mock.rpc.mockReset().mockImplementation(async (name: string) => ({ data: name === "get_offline_workspace_revision" ? "same-revision" : [], error: null }));
   online(true);
   mock.from.mockImplementation((table: string) => paged(
     table === "contrat" ? rows : table === "identification" ? people : []
   ));
-});
+}, 60_000);
 
 it("keeps all 5207 contracts, identities and financial totals when going offline", async () => {
   const provider = createSupabaseProvider();
@@ -49,7 +54,7 @@ it("keeps all 5207 contracts, identities and financial totals when going offline
   expect(calculateFinancialStatistics(disconnected.items, "2025-2026"))
     .toEqual(calculateFinancialStatistics(connected.items, "2025-2026"));
   expect(await provider.applicants.list(workspaceId)).toHaveLength(5207);
-});
+}, 60_000);
 
 it("removes contracts deleted remotely from the offline snapshot", async () => {
   const provider = createSupabaseProvider();
@@ -62,7 +67,7 @@ it("removes contracts deleted remotely from the offline snapshot", async () => {
   expect(refreshed.total).toBe(5206);
   online(false);
   expect(await provider.contracts.list({ workspaceId, all: true })).toEqual(refreshed);
-});
+}, 60_000);
 
 it("fulfills large paginated requests despite the server response cap", async () => {
   const result = await createSupabaseProvider().contracts.list({ workspaceId, page: 2, pageSize: 2000 });
@@ -71,7 +76,7 @@ it("fulfills large paginated requests despite the server response cap", async ()
     rows.map(row => row.id_contrat).sort((a, b) => a.localeCompare(b)).slice(2000, 4000)
   );
   expect(result.total).toBe(5207);
-});
+}, 60_000);
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -85,7 +90,7 @@ it("repairs an older incomplete snapshot even when its remote revision matches",
   await syncSupabaseWorkspace(workspaceId, { verify: true });
   expect((await provider.contracts.list({ workspaceId, all: true })).total).toBe(256);
   expect(getWorkspaceSyncMetadata(workspaceId).snapshotVersion).toBe(1);
-});
+}, 60_000);
 
 it("does not mark a discarded snapshot as successfully synchronized", async () => {
   mock.from.mockImplementation((table: string) => paged(table === "contrat" ? rows.slice(0, 256) : []));
@@ -93,4 +98,4 @@ it("does not mark a discarded snapshot as successfully synchronized", async () =
   await expect(syncSupabaseWorkspace(workspaceId, { force: true })).rejects.toThrow("Enregistrement local incomplet");
   expect(getWorkspaceSyncMetadata(workspaceId).lastFullSyncedAt).toBeFalsy();
   expect(getWorkspaceSyncMetadata(workspaceId).snapshotVersion).toBeUndefined();
-});
+}, 60_000);

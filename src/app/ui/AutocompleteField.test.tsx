@@ -28,6 +28,20 @@ describe("AutocompleteField contextual ranking", () => {
     expect(options[1]).toHaveTextContent("A");
   });
 
+  it("prepares contextual suggestions on opening and refreshes them if the context changes", () => {
+    const first = vi.fn(() => [{ id: "a", label: "Centre A" }]);
+    const second = vi.fn(() => [{ id: "b", label: "Centre B" }]);
+    const view = render(<AutocompleteField value="" onChange={vi.fn()} items={first} />);
+    expect(first).not.toHaveBeenCalled();
+    fireEvent.focus(screen.getByRole("textbox"));
+    expect(screen.getByRole("option")).toHaveTextContent("Centre A");
+    view.rerender(<AutocompleteField value="Ce" onChange={vi.fn()} items={first} />);
+    expect(first).toHaveBeenCalledOnce();
+    view.rerender(<AutocompleteField value="" onChange={vi.fn()} items={second} />);
+    expect(screen.getByRole("option")).toHaveTextContent("Centre B");
+    expect(second).toHaveBeenCalledOnce();
+  });
+
   it("keeps bare and Alt-modified digits for input and selects suggestions with Ctrl+digit", () => {
     const onChange = vi.fn();
     const onSelect = vi.fn();
@@ -59,6 +73,52 @@ describe("AutocompleteField contextual ranking", () => {
       expect.objectContaining({ id: "second" })
     );
     expect(onChange).toHaveBeenCalledWith("Deuxième suggestion");
+  });
+
+  it("uses current pins on opening and reorders options when a pin is removed", () => {
+    const items = [{ id: "a", label: "A" }, { id: "b", label: "B" }];
+    render(<AutocompleteField value="" items={items} onChange={vi.fn()} pinCategory="assignment" />);
+    const input = screen.getByRole("textbox");
+
+    localStorage.setItem("contribution_pinned_assignment", JSON.stringify(["b"]));
+    fireEvent.focus(input);
+    expect(screen.getAllByRole("option")[0]).toHaveTextContent("B");
+    fireEvent.mouseDown(screen.getByTitle("Désépingler"));
+    expect(screen.getAllByRole("option")[0]).toHaveTextContent("A");
+    expect(screen.queryByTitle("Désépingler")).toBeNull();
+  });
+
+  it("deduplicates normalized matches after ranking and keeps distinct salary variants", () => {
+    const onSelect = vi.fn();
+    const items = [
+      { id: "unranked", label: "Médecin", sublabel: "Salaire A" },
+      { id: "preferred", label: "MEDECIN", sublabel: "salaire a", rankingBoost: 500 },
+      { id: "variant", label: "Médecin", sublabel: "Salaire B" }
+    ];
+    render(<AutocompleteField value=" médecin " items={items} onChange={vi.fn()} onSelect={onSelect} />);
+    const input = screen.getByRole("textbox");
+    fireEvent.focus(input);
+
+    const options = screen.getAllByRole("option");
+    expect(options).toHaveLength(2);
+    expect(options[0].querySelector("mark")).toHaveTextContent("MEDECIN");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({id: "preferred"}));
+  });
+
+  it("uses the current edit handler when choosing a cached suggestion with Enter", () => {
+    const items = [{ id: "a", label: "Affectation" }];
+    const before = vi.fn();
+    const after = vi.fn();
+    const view = render(<AutocompleteField value="" items={items} onChange={before} />);
+    const input = screen.getByRole("textbox");
+    fireEvent.focus(input);
+
+    view.rerender(<AutocompleteField value="" items={items} onChange={after} />);
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    expect(after).toHaveBeenCalledWith("Affectation");
+    expect(before).not.toHaveBeenCalled();
   });
 
   it("shows the Ctrl modifier in numeric shortcut hints", () => {

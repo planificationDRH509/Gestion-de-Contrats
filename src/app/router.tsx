@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import { SalaryGridPage } from "../features/salary-grid/SalaryGridPage";
 import { InstitutionsPage } from "../features/institutions/InstitutionsPage";
 import { Navigate, Route, Routes } from "react-router-dom";
@@ -11,7 +12,6 @@ import { PrintHistoryPage } from "../features/contracts/PrintHistoryPage";
 import { ContractsPrintPage } from "../features/contracts/ContractsPrintPage";
 import { ContractPreviewPage } from "../features/contracts/ContractPreviewPage";
 import { ContractEditPage } from "../features/contracts/ContractEditPage";
-import { StatisticsPage } from "../features/statistics/StatisticsPage";
 import { DraftHtmlPage } from "../features/settings/DraftHtmlPage";
 import { SuggestionsSettingsPage } from "../features/settings/SuggestionsSettingsPage";
 import { SettingsPage } from "../features/settings/SettingsPage";
@@ -23,12 +23,15 @@ import { PasswordSettingsPage } from "../features/settings/PasswordSettingsPage"
 import { IdentificationPage } from "../features/identification/IdentificationPage";
 import { RequirePermission } from "../features/auth/RequirePermission";
 import { AuditPage } from "../features/audit/AuditPage";
-import { QualityPage } from "../features/quality/QualityPage";
 import { TasksPage } from "../features/tasks/TasksPage";
 import { TrashPage } from "../features/settings/TrashPage";
 import { DesktopOnlyContractFeature } from "../features/contracts/DesktopOnlyContractFeature";
 
 import { ListsPage } from "../features/lists/ListsPage";
+
+const StatisticsPage = lazy(() => import("../features/statistics/StatisticsPage").then(
+  ({ StatisticsPage }) => ({ default: StatisticsPage })
+));
 
 export function AppRoutes() {
   return (
@@ -54,9 +57,12 @@ export function AppRoutes() {
         <Route path="contrats/:contractId/modifier" element={<RequirePermission permission="contracts.edit"><ContractEditPage /></RequirePermission>} />
         <Route path="contrats/:contractId" element={<DesktopOnlyContractFeature><ContractDetailPage /></DesktopOnlyContractFeature>} />
         <Route path="contrats/print" element={<RequirePermission permission="contracts.print"><DesktopOnlyContractFeature><ContractsPrintPage /></DesktopOnlyContractFeature></RequirePermission>} />
-        <Route path="statistiques" element={<RequirePermission permission="statistics.view"><StatisticsPage /></RequirePermission>} />
+        <Route path="statistiques" element={
+          <RequirePermission permission="statistics.view">
+            <Suspense fallback={null}><StatisticsPage /></Suspense>
+          </RequirePermission>
+        } />
         <Route path="audit" element={<RequirePermission permission="audit.view"><AuditPage /></RequirePermission>} />
-        <Route path="controle-qualite" element={<RequirePermission permission="quality.view"><QualityPage /></RequirePermission>} />
         <Route path="identification" element={<RequirePermission permission="identification.manage"><IdentificationPage /></RequirePermission>} />
         <Route path="parametres" element={<SettingsPage />} />
         <Route path="parametres/grille-salariale" element={<SalaryGridPage />} />

@@ -1,3 +1,5 @@
+import { migrateLegacyDraft } from "../../lib/drafts";
+import { readDraftsCache } from "../settings/draftsCache";
 import { loadImportBatch, recordImportEntry } from "./contractImportBatch";
 import type { DataProvider } from "../../data/dataProvider";
 import type { Contract, CreateContractInput, UpdateContractInput, UpsertApplicantInput } from "../../data/types";
@@ -35,7 +37,7 @@ function journalKey(workspaceId: string, id: string) { return `contract_import_r
 type ImportRequest = CreateContractInput & { duplicateUpdate?: UpdateContractInput; applicantUpdate?: UpsertApplicantInput };
 export function readImportRequest(workspaceId: string, id: string): ImportRequest | null {
   const raw = localStorage.getItem(journalKey(workspaceId, id));
-  return raw ? migrateLegacyContract(JSON.parse(raw) as CreateContractInput) : null;
+  return raw ? migrateLegacyDraft(migrateLegacyContract(JSON.parse(raw) as CreateContractInput)) : null;
 }
 export function confirmImportReceipt(workspaceId: string, id: string) {
   localStorage.removeItem(journalKey(workspaceId, id));
@@ -72,6 +74,8 @@ function previousContractNote(contract: Contract) {
 }
 
 export async function runContractImport(provider: ImportProvider, input: ImportRunInput) {
+  const drafts = readDraftsCache();
+  const draftId = drafts?.currentDraftId;
   const registry = readMinistersCache();
   const minister = registry?.ministers.find(m => m.id === registry.currentMinisterId);
   const { workspaceId, responsibleUserId, fiscalYear, onRowResult, onProgress } = input;
@@ -185,6 +189,7 @@ export async function runContractImport(provider: ImportProvider, input: ImportR
           input.onDossierCreated?.(dossier.id);
         }
         request = {
+          ...(draftId ? { draftId } : {}),
           ...(minister ? { ministerId: minister.id, minister } : {}),
           id: row.contractId, workspaceId, annee_fiscale: fiscalYear, applicantId: row.nif, dossierId,
           status: "saisie", gender: row.gender, firstName: row.firstName, lastName: row.lastName,

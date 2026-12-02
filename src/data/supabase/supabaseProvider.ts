@@ -1,3 +1,5 @@
+import { LEGACY_DRAFT } from "../../lib/drafts";
+import { bindContractDraft } from "../../features/settings/draftsCache";
 import { outboxEditTime } from "../local/outboxEditTime";
 import { editTime, latestEditAt, localEditWins } from "../latestEdit";
 import { isTransientSyncFailure, syncFailureKind, syncErrorMessage } from "../local/syncFailures";
@@ -153,6 +155,7 @@ function mapContract(row: any): Contract {
   const ident = row.identification || {};
   return {
     id: row.id_contrat,
+    draftId: row.draft_id || LEGACY_DRAFT.id,
     ministerId: row.ministre_id || LEGACY_MINISTER.id,
     minister: row.ministre_id && row.ministre_id !== LEGACY_MINISTER.id ? cachedContractMinister({ ministerId: row.ministre_id }) : undefined,
     workspaceId: row.workspace_id,
@@ -232,7 +235,7 @@ function sameQueuedContract(remote: Contract, local: Contract): boolean {
   const fields = ["workspaceId", "applicantId", "dossierId", "status", "position",
     "assignment", "salaryNumber", "durationMonths", "annee_fiscale",
     "commentaire", "createdBy"] as const;
-  return !remote.deletedAt && (remote.ministerId || LEGACY_MINISTER.id) === (local.ministerId || LEGACY_MINISTER.id)
+  return !remote.deletedAt && (remote.draftId || LEGACY_DRAFT.id) === (local.draftId || LEGACY_DRAFT.id) && (remote.ministerId || LEGACY_MINISTER.id) === (local.ministerId || LEGACY_MINISTER.id)
     && fields.every((field) => (remote[field] || null) === (local[field] || null));
 }
 
@@ -712,6 +715,7 @@ class SupabaseContractRepository implements ContractRepository {
     return {
       id_contrat: (input as CreateContractInput & { id?: string }).id || crypto.randomUUID(),
       ministre_id: input.ministerId,
+      draft_id: input.draftId,
       workspace_id: input.workspaceId,
       dossier_id: input.dossierId || null,
       nif: input.applicantId || input.nif || "",
@@ -885,13 +889,13 @@ class SupabaseContractRepository implements ContractRepository {
     return data.map(mapContract);
   }
 
-  async checkFiscalYearDuplicate(input: CreateContractInput): Promise<void> {
+  async checkFiscalYearDuplicate(input: CreateContractInput, operation: "création" | "restauration" = "création"): Promise<void> {
     if (!(input.nif || input.applicantId)) return;
     const { data, error } = await getSupabaseClient().from("contrat")
       .select("*, identification(*), contract_tags(tags(*))").eq("workspace_id", input.workspaceId)
       .eq("nif", input.applicantId || input.nif || "").is("deleted_at", null);
     if (error || !data) throw repositoryError("Impossible de vérifier les doublons avant synchronisation.", error);
-    assertNoFiscalYearDuplicate(input, data.map(mapContract));
+    assertNoFiscalYearDuplicate(input, data.map(mapContract), operation);
   }
 
   async create(input: CreateContractInput): Promise<Contract> {
@@ -958,6 +962,7 @@ class SupabaseContractRepository implements ContractRepository {
     if (input.ministerId !== undefined && input.ministerId !== existing.ministerId) {
       throw new Error("Le ministre d’un contrat existant ne peut pas être remplacé.");
     }
+    if (input.draftId !== undefined && input.draftId !== existing.draftId) throw new Error("Le draft d’un contrat existant ne peut pas être remplacé.");
     const payload: Record<string, any> = modifiedAt ? { modified_at: modifiedAt, deleted_at: null } : {};
     if (input.status !== undefined) payload.status = input.status;
     if (input.createdAt !== undefined) payload.created_at = input.createdAt;
@@ -1122,6 +1127,23 @@ class SupabaseContractRepository implements ContractRepository {
     if (error) {
       throw repositoryError("Impossible de supprimer le contrat.", error);
     }
+  }
+
+  async restore(id: string, workspaceId: string, modifiedAt?: string): Promise<void> {
+    const contract = await this.getById(id, true);
+    if (!contract || contract.workspaceId !== workspaceId) throw new Error("Contrat introuvable dans cet espace de travail.");
+    if (!contract.deletedAt || (modifiedAt && !localEditWins(modifiedAt, contract))) return;
+    await this.checkFiscalYearDuplicate({ ...contract, annee_fiscale: getContractFiscalYear(contract) }, "restauration");
+    const history = appendContractAuditEntry(contract.auditHistory, {
+      action: "restoration", changes: [{ field: "deletedAt", previousValue: contract.deletedAt, newValue: null }], at: modifiedAt
+    });
+    let query = getSupabaseClient().from("contrat").update({
+      deleted_at: null, modified_at: modifiedAt, historique_saisie: serializeContractAudit(history)
+    }).eq("id_contrat", id).eq("workspace_id", workspaceId).eq("deleted_at", contract.deletedAt);
+    query = contract.remoteUpdatedAt == null ? query.is("updated_at", null) : query.eq("updated_at", contract.remoteUpdatedAt);
+    const { data, error } = await query.select("id_contrat").maybeSingle();
+    if (error) throw repositoryError("Impossible de restaurer le contrat.", error);
+    if (!data) throw new Error("Le contrat a changé pendant la synchronisation. Nouvelle tentative automatique.");
   }
 
   async permanentlyDelete(id: string, workspaceId: string): Promise<void> {
@@ -1695,7 +1717,7 @@ function syncPendingOutbox() {
           const existing = await contracts.getById(payload.id, true);
           if (existing && !sameQueuedContract(existing, payload)) {
             const base = item.payload.baseContract as Contract | undefined;
-            if (existing.workspaceId !== payload.workspaceId || existing.createdBy !== payload.createdBy || (existing.ministerId || LEGACY_MINISTER.id) !== (payload.ministerId || LEGACY_MINISTER.id)) {
+            if ((existing.draftId || LEGACY_DRAFT.id) !== (payload.draftId || LEGACY_DRAFT.id) || existing.workspaceId !== payload.workspaceId || existing.createdBy !== payload.createdBy || (existing.ministerId || LEGACY_MINISTER.id) !== (payload.ministerId || LEGACY_MINISTER.id)) {
               throw new Error("Ce contrat n’est plus accessible avec les mêmes références. Le contrat local est conservé.");
             }
             // A previous INSERT may have committed before its response was lost.
@@ -1740,6 +1762,10 @@ function syncPendingOutbox() {
             await contracts.softDelete(payload.id, item.workspaceId, payload.baseContract, modifiedAt);
             syncedContract = await contracts.getById(payload.id, true) ?? undefined;
           }
+        } else if (item.type === "contract.restore") {
+          const id = item.payload.id as string;
+          await contracts.restore(id, item.workspaceId, modifiedAt);
+          syncedContract = await contracts.getById(id, true) ?? undefined;
         } else if (item.type === "dossier.create") {
           const payload = item.payload as unknown as CreateDossierInput & { id?: string };
           const dossier = await dossiers.create({ ...payload, modifiedAt } as typeof payload);
@@ -2256,15 +2282,15 @@ class OfflineFirstContractRepository implements ContractRepository {
     assertContractDuration(input.durationMonths);
     // Persist before any network work; AppLayout drains the outbox in the background.
     // Replay performs the authoritative fiscal-year duplicate check before insertion.
-    input = bindContractMinister(input);
+    input = bindContractDraft(bindContractMinister(input));
     return this.local.create({ ...input, id: input.id ?? createId(), annee_fiscale: input.annee_fiscale || getStoredFiscalYear() });
   }
 
   async createMany(inputs: CreateContractInput[]): Promise<Contract[]> {
     inputs.forEach(input => assertContractDuration(input.durationMonths));
-    return this.local.createMany(inputs.map(input => bindContractMinister({
+    return this.local.createMany(inputs.map(input => bindContractDraft(bindContractMinister({
       ...input, id: input.id ?? createId(), annee_fiscale: input.annee_fiscale || getStoredFiscalYear()
-    })));
+    }))));
   }
 
   async update(input: UpdateContractInput, expected?: Contract): Promise<Contract> {
@@ -2299,6 +2325,10 @@ class OfflineFirstContractRepository implements ContractRepository {
 
   async softDelete(id: string, workspaceId: string, expected?: Contract): Promise<void> {
     return this.local.softDelete(id, workspaceId, expected);
+  }
+
+  async restore(id: string, workspaceId: string): Promise<void> {
+    return this.local.restore(id, workspaceId);
   }
 
   async permanentlyDelete(id: string, workspaceId: string): Promise<void> {

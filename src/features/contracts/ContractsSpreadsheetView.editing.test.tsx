@@ -70,6 +70,16 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("spreadsheet editing", () => {
+  it("navigates from an untouched existing cell to a newly inserted row", async () => {
+    setup([existing]);
+    const name = document.querySelector<HTMLTextAreaElement>('[data-sheet-row="existingRow_existing"][data-sheet-col="1"]')!;
+    fireEvent.click(screen.getByRole("button", { name: "Ligne" }));
+    await waitFor(() => expect(cell(3, 0)).toHaveFocus());
+    name.focus();
+    fireEvent.keyDown(name, { key: "ArrowUp" });
+    await waitFor(() => expect(cell(3, 1)).toHaveFocus());
+  });
+
   it.each(["new", "existing"])("keeps spaces when extending a recognized position in a %s row", async (row) => {
     mocks.salaryGrid.mockReturnValue(salaryGridSeed);
     setup([existing]);

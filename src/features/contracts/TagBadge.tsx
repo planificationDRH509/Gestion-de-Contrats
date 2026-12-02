@@ -4,10 +4,11 @@ import { X } from 'lucide-react';
 interface TagBadgeProps {
   tag: Tag;
   onRemove?: (tagId: string) => void;
+  disabled?: boolean;
   className?: string;
 }
 
-export function TagBadge({ tag, onRemove, className = '' }: TagBadgeProps) {
+export function TagBadge({ tag, onRemove, disabled, className = '' }: TagBadgeProps) {
   return (
     <span
       className={`badge ${className}`}
@@ -29,6 +30,7 @@ export function TagBadge({ tag, onRemove, className = '' }: TagBadgeProps) {
       {onRemove && (
         <button
           type="button"
+          disabled={disabled}
           onClick={(e) => {
             e.preventDefault();
             e.stopPropagation();
@@ -36,6 +38,7 @@ export function TagBadge({ tag, onRemove, className = '' }: TagBadgeProps) {
           }}
           className="hover:bg-black/10 rounded-full p-0.5 transition-colors focus:outline-none"
           aria-label={`Retirer ${tag.name}`}
+          title={`Retirer ${tag.name}`}
           style={{ display: "flex", alignItems: "center", justifyContent: "center" }}
         >
           <X className="w-3 h-3" />

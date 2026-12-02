@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({ lists: [] as ContractList[], list: vi.fn(() =>
 vi.mock("../auth/auth", () => ({ useAuth: () => ({ user: { id: "u", workspaceId: "w" }, can: () => false }) }));
 vi.mock("./contractsApi", () => ({
   useContractsList: mocks.list,
+  useContractsByIds: () => ({ data: [] }),
   useAssignContractsToDossier: () => ({}), useDeleteContract: () => ({}), usePrintJob: () => ({}),
   useChangeContractsStatus: () => ({}), useChangeContractsDuration: () => ({}), useUpdateContractComment: () => ({})
 }));
@@ -25,7 +26,7 @@ vi.mock("../dossiers/dossiersApi", () => ({
   useDossiersList: () => ({ data: [{ id: "dossier-test", workspaceId: "w", name: "Campagne", status: "active", priority: "normal", isEphemeral: false, contractTargetCount: 0, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }] }),
   useDossierContractMetrics: () => ({ data: {} }), useUpdateDossier: () => ({}), useDeleteDossier: () => ({})
 }));
-vi.mock("./tagsApi", () => ({ useTags: () => ({ data: [{ id: "urgent", name: "Urgent" }] }), useCreateTag: () => ({}), useAssignTagToContract: () => ({}) }));
+vi.mock("./tagsApi", () => ({ useTags: () => ({ data: [{ id: "urgent", name: "Urgent" }] }), useCreateTag: () => ({}), useChangeContractTagAssignments: () => ({}) }));
 vi.mock("../auth/usersApi", () => ({ useAppUsers: () => ({ data: [
   { id: "u", fullName: "Louise Louis", username: "louise" },
   { id: "marie", fullName: "Marie Jean", username: "marie" },

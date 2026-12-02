@@ -9,9 +9,8 @@ describe("role permissions", () => {
     expect(hasPermission("reader", "users.manage")).toBe(false);
   });
 
-  it("gives controllers access to audit and quality without account creation", () => {
+  it("allows controllers to audit contracts but restricts contract creation", () => {
     expect(hasPermission("controller", "audit.view")).toBe(true);
-    expect(hasPermission("controller", "quality.view")).toBe(true);
     expect(hasPermission("controller", "contracts.create")).toBe(false);
   });
 

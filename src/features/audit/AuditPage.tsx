@@ -28,7 +28,8 @@ const ACTION_LABELS: Record<ContractAuditAction, string> = {
   dossier: "Changement de dossier",
   duration: "Changement de durée",
   comment: "Commentaire",
-  deletion: "Suppression"
+  deletion: "Suppression",
+  restoration: "Restauration"
 };
 
 const STATUS_LABELS: Record<string, string> = {

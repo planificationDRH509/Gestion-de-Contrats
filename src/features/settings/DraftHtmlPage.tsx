@@ -1,3 +1,6 @@
+import { extractDraftStyles } from "./draftStyles";
+import { useDrafts } from "./draftsApi";
+import { createId } from "../../lib/uuid";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   DraftTemplateType,
@@ -35,35 +38,58 @@ const sampleContract: Contract = {
 };
 
 export function DraftHtmlPage() {
+  const { registry: drafts, save: saveDraft, saving, error: draftsError } = useDrafts();
+  const [draftId, setDraftId] = useState("");
+  const [draftName, setDraftName] = useState("");
+  const initialized = useRef(false);
   const { registry } = useMinisters();
   const minister = registry?.ministers.find(m => m.id === registry.currentMinisterId);
   const { rules: prepositions } = useInstitutionPrepositions();
   const [selectedDraft, setSelectedDraft] = useState<DraftTemplateType>("contract");
   const [template, setTemplate] = useState(() => loadTemplateByType("contract"));
-  const [activeTab, setActiveTab] = useState<"editor" | "preview">("editor");
+  const [activeTab, setActiveTab] = useState<"editor" | "css" | "preview">("editor");
   const [message, setMessage] = useState<string | null>(null);
   
   const htmlRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
-    setTemplate(loadTemplateByType(selectedDraft));
+    if (selectedDraft === "contract" && drafts) {
+      const current = drafts.drafts.find(d => d.id === drafts.currentDraftId)!;
+      setDraftId(current.id); setDraftName(current.name); setTemplate(current);
+    } else setTemplate(loadTemplateByType(selectedDraft));
     setMessage(null);
   }, [selectedDraft]);
 
+  useEffect(() => {
+    if (drafts && !initialized.current && selectedDraft === "contract") {
+      const current = drafts.drafts.find(d => d.id === drafts.currentDraftId)!;
+      setDraftId(current.id); setDraftName(current.name); setTemplate(current);
+      initialized.current = true;
+    }
+  }, [drafts, selectedDraft]);
+  const pendingId = useMemo(() => createId(), [draftName, template.html, template.css]);
+  const savedDraft = drafts?.drafts.find(d => d.id === draftId);
+  const unchanged = savedDraft?.name === draftName.trim() && savedDraft.html === template.html && savedDraft.css === template.css;
+
+  const previewTemplate = useMemo(() => extractDraftStyles(template), [template]);
   const previewHtml = useMemo(() => {
     return renderTemplate(
-      template.html,
+      previewTemplate.html,
       buildTemplateVariables(sampleContract, undefined, undefined, prepositions, minister)
     );
-  }, [template.html, prepositions, minister]);
+  }, [previewTemplate.html, prepositions, minister]);
 
   const handleSave = async () => {
     try {
-      saveTemplateByType(selectedDraft, template);
+      if (selectedDraft === "contract") {
+        const id = unchanged ? draftId : pendingId;
+        await saveDraft({ action: "add", draft: { id, name: draftName, html: template.html, css: template.css } });
+        setDraftId(id);
+      } else saveTemplateByType(selectedDraft, template);
       setMessage("Enregistré avec succès !");
       setTimeout(() => setMessage(null), 3000);
     } catch (err) {
-      setMessage("Erreur lors de l'enregistrement");
+      setMessage(err instanceof Error ? err.message : "Erreur lors de l’enregistrement");
     }
   };
 
@@ -104,7 +130,7 @@ export function DraftHtmlPage() {
             <span className="material-symbols-rounded">restart_alt</span>
             Défaut
           </button>
-          <button className="btn btn-primary" onClick={handleSave}>
+          <button className="btn btn-primary" onClick={handleSave} disabled={saving || selectedDraft === "contract" && !drafts}>
             <span className="material-symbols-rounded">save</span>
             Enregistrer
           </button>
@@ -122,6 +148,28 @@ export function DraftHtmlPage() {
           </button>
         ))}
       </div>
+
+      {selectedDraft === "contract" && (
+        <div className="toolbar">
+          <select className="select" aria-label="Draft" value={draftId} disabled={saving || !drafts} onChange={event => {
+            const draft = drafts?.drafts.find(d => d.id === event.target.value);
+            if (draft) { setDraftId(draft.id); setDraftName(draft.name); setTemplate(draft); setMessage(null); }
+          }}>
+            {!draftId && <option value="">Nouveau draft</option>}
+            {drafts?.drafts.map(draft => <option key={draft.id} value={draft.id}>{draft.name}{draft.id === drafts.currentDraftId ? " — actuel" : ""}</option>)}
+          </select>
+          <input className="input" aria-label="Nom du draft" placeholder="Nom du draft" value={draftName} maxLength={200} onChange={event => setDraftName(event.target.value)} />
+          <button className="btn btn-outline" disabled={saving || !drafts} onClick={() => {
+            setDraftId(""); setDraftName(""); setMessage(null);
+          }}>Nouveau draft</button>
+          <button className="btn btn-outline" disabled={saving || !unchanged || draftId === drafts?.currentDraftId} onClick={async () => {
+            if (!drafts) return;
+            try { await saveDraft({ action: "select", draftId, expectedDraftId: drafts.currentDraftId }); setMessage(null); }
+            catch (error) { setMessage(error instanceof Error ? error.message : "Enregistrement impossible."); }
+          }}>Définir comme actuel</button>
+        </div>
+      )}
+      {draftsError && selectedDraft === "contract" && <p role="alert">{draftsError.message}</p>}
 
       <div className="editor-layout-grid">
         <aside className="toolbox-sidebar">
@@ -143,6 +191,7 @@ export function DraftHtmlPage() {
               <span className="material-symbols-rounded">code</span>
               Éditeur de Code
             </button>
+            <button className={`w-tab ${activeTab === "css" ? "active" : ""}`} onClick={() => setActiveTab("css")}>CSS</button>
             <button className={`w-tab ${activeTab === "preview" ? "active" : ""}`} onClick={() => setActiveTab("preview")}>
               <span className="material-symbols-rounded">visibility</span>
               Aperçu en Direct
@@ -160,9 +209,12 @@ export function DraftHtmlPage() {
                 spellCheck={false}
                 placeholder="Introduisez votre code HTML et <style> ici..."
               />
+            ) : activeTab === "css" ? (
+              <textarea className="code-editor" aria-label="CSS du draft" value={template.css} onChange={event => setTemplate({ ...template, css: event.target.value })} spellCheck={false} />
             ) : (
               <div className="live-preview-container">
                 <div className="paper-preview">
+                  <style>{`@scope (.paper-preview) { ${previewTemplate.css} }`}</style>
                   <div dangerouslySetInnerHTML={{ __html: previewHtml }} />
                 </div>
               </div>

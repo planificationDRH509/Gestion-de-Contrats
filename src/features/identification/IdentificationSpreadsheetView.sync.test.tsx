@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render as renderView, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render as renderView, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactElement } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -11,12 +11,12 @@ vi.mock('../attachments/PersonAttachmentsDialog', () => ({PersonAttachmentsDialo
 function render(view: ReactElement) {
   return renderView(<QueryClientProvider client={new QueryClient()}>{view}</QueryClientProvider>);
 }
-const state = vi.hoisted(() => ({ pending: [] as OutboxItem[] }));
+const state = vi.hoisted(() => ({ pending: [] as OutboxItem[], update: vi.fn() }));
 vi.mock("../../data/local/offlineStore", () => ({ getPendingOutbox: () => state.pending }));
 vi.mock("../settings/suggestionsApi", () => ({ useAddresses: () => ({ data: [] }) }));
 vi.mock("./identificationApi", () => ({
   useIdentificationList: () => ({ data: [{ id: "a", nif: "1234567890", nom: "Louis", prenom: "Jean", sexe: "Homme", adresse: "", workspace_id: "w" }] }),
-  useCreateIdentification: () => ({}), useUpdateIdentification: () => ({}), useDeleteIdentification: () => ({})
+  useCreateIdentification: () => ({}), useUpdateIdentification: () => ({mutateAsync: state.update}), useDeleteIdentification: () => ({})
 }));
 beforeEach(() => { vi.stubEnv("VITE_DATA_PROVIDER", "supabase"); state.pending = []; });
 afterEach(() => { cleanup(); vi.unstubAllEnvs(); });
@@ -38,6 +38,23 @@ it("ignores pending changes from another workspace", () => {
   state.pending = [{ id: "q", workspaceId: "other", type: "applicant.upsert", payload: { id: "a" }, createdAt: "now", lastError: "Autre erreur" }];
   render(<IdentificationSpreadsheetView workspaceId="w" userId="u" />);
   expect(screen.getByLabelText("Synchronisé sur le cloud")).toBeInTheDocument();
+});
+
+it("saves the latest cell values and clears cancelled edits when reopening a row", async () => {
+  render(<IdentificationSpreadsheetView workspaceId="w" userId="u" />);
+  const cell = (column: number) => document.querySelector<HTMLInputElement>(
+    `[data-sheet-row="1234567890"][data-sheet-col="${column}"]`
+  )!;
+  fireEvent.click(screen.getByRole("button", {name: "Modifier"}));
+  fireEvent.change(cell(1), {target: {value: "Marc"}});
+  fireEvent.keyDown(cell(1), {key: "Escape"});
+  fireEvent.click(screen.getByRole("button", {name: "Modifier"}));
+  expect(cell(1)).toHaveValue("Jean");
+  fireEvent.change(cell(1), {target: {value: "Marie"}});
+  fireEvent.change(cell(6), {target: {value: "Delmas"}});
+  fireEvent.click(screen.getByRole("button", {name: "Enregistrer"}));
+  await waitFor(() => expect(screen.getByRole("button", {name: "Modifier"})).toBeVisible());
+  expect(state.update).toHaveBeenCalledWith(expect.objectContaining({prenom: "Marie", adresse: "Delmas"}));
 });
 
 it("does not claim cloud synchronization in local mode", () => {

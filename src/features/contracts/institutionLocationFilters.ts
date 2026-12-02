@@ -11,6 +11,8 @@ function normalizeLocationValue(value: string | null | undefined) {
     .toLocaleLowerCase("fr");
 }
 
+const locationCollator = new Intl.Collator("fr", { sensitivity: "base" });
+
 function uniqueSortedValues(values: Array<string | null | undefined>) {
   const byNormalizedValue = new Map<string, string>();
 
@@ -22,9 +24,7 @@ function uniqueSortedValues(values: Array<string | null | undefined>) {
     }
   });
 
-  return Array.from(byNormalizedValue.values()).sort((a, b) =>
-    a.localeCompare(b, "fr", { sensitivity: "base" })
-  );
+  return Array.from(byNormalizedValue.values()).sort(locationCollator.compare);
 }
 
 export function getInstitutionDepartmentOptions(institutions: InstitutionSuggestion[]) {

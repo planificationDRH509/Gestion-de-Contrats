@@ -71,12 +71,6 @@ export function SettingsPage() {
               description="Créez et consultez les comptes des collaborateurs."
             />
             <SettingsCard
-              to="/app/controle-qualite"
-              icon="fact_check"
-              title="Contrôle qualité"
-              description="Vérifiez la qualité des données et corrigez les anomalies détectées."
-            />
-            <SettingsCard
               to="/app/audit"
               icon="history"
               title="Journal d’audit"

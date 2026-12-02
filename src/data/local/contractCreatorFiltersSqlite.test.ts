@@ -44,8 +44,8 @@ it("filters SQLite contracts by creators alongside other filters before counting
       const person = db.prepare(`INSERT INTO identification(nif,nom,prenom,sexe,adresse,workspace_id,created_at,updated_at)
         VALUES(?, 'LOUIS', 'Jean', 'Homme', 'Delmas', 'workspace_default', '2026-01-01', '2026-01-01')`);
       const contract = db.prepare(`INSERT INTO contrat(id_contrat,nif,duree_contrat,annee_fiscale,salaire_en_chiffre,titre,
-        lieu_affectation,historique_saisie,workspace_id,status,created_at,updated_at,created_by,ministre_id)
-        VALUES(?, ?, 6, '2025-2026', 30000, 'Analyste', 'Direction', '{}', 'workspace_default', ?, '2026-01-01', '2026-01-01', ?, 'bertrand-sinal')`);
+        lieu_affectation,historique_saisie,workspace_id,status,created_at,updated_at,created_by,ministre_id,draft_id)
+        VALUES(?, ?, 6, '2025-2026', 30000, 'Analyste', 'Direction', '{}', 'workspace_default', ?, '2026-01-01', '2026-01-01', ?, 'bertrand-sinal','contract-reference-v1')`);
       ["me", "alice", "bob", "bob", null].forEach((creator, index) => {
         person.run(`person-${index}`);
         contract.run(`contract-${index}`, `person-${index}`, index === 3 ? "signe" : "saisie", creator);
