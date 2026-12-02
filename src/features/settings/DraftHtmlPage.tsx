@@ -38,7 +38,7 @@ const sampleContract: Contract = {
 };
 
 export function DraftHtmlPage() {
-  const { registry: drafts, save: saveDraft, saving, error: draftsError } = useDrafts();
+  const { registry: drafts, save: saveDraft, saving, error: draftsError, readOnly } = useDrafts();
   const [draftId, setDraftId] = useState("");
   const [draftName, setDraftName] = useState("");
   const initialized = useRef(false);
@@ -46,6 +46,7 @@ export function DraftHtmlPage() {
   const minister = registry?.ministers.find(m => m.id === registry.currentMinisterId);
   const { rules: prepositions } = useInstitutionPrepositions();
   const [selectedDraft, setSelectedDraft] = useState<DraftTemplateType>("contract");
+  const readOnlyContract = selectedDraft === "contract" && readOnly;
   const [template, setTemplate] = useState(() => loadTemplateByType("contract"));
   const [activeTab, setActiveTab] = useState<"editor" | "css" | "preview">("editor");
   const [message, setMessage] = useState<string | null>(null);
@@ -126,11 +127,11 @@ export function DraftHtmlPage() {
           <div className="section-subtitle">Éditez le code HTML/CSS de vos contrats.</div>
         </div>
         <div className="toolbar">
-          <button className="btn btn-outline" onClick={handleReset}>
+          <button className="btn btn-outline" onClick={handleReset} disabled={readOnlyContract}>
             <span className="material-symbols-rounded">restart_alt</span>
             Défaut
           </button>
-          <button className="btn btn-primary" onClick={handleSave} disabled={saving || selectedDraft === "contract" && !drafts}>
+          <button className="btn btn-primary" onClick={handleSave} disabled={readOnlyContract || saving || selectedDraft === "contract" && !drafts}>
             <span className="material-symbols-rounded">save</span>
             Enregistrer
           </button>
@@ -158,11 +159,11 @@ export function DraftHtmlPage() {
             {!draftId && <option value="">Nouveau draft</option>}
             {drafts?.drafts.map(draft => <option key={draft.id} value={draft.id}>{draft.name}{draft.id === drafts.currentDraftId ? " — actuel" : ""}</option>)}
           </select>
-          <input className="input" aria-label="Nom du draft" placeholder="Nom du draft" value={draftName} maxLength={200} onChange={event => setDraftName(event.target.value)} />
-          <button className="btn btn-outline" disabled={saving || !drafts} onClick={() => {
+          <input className="input" aria-label="Nom du draft" placeholder="Nom du draft" value={draftName} readOnly={readOnlyContract} maxLength={200} onChange={event => setDraftName(event.target.value)} />
+          <button className="btn btn-outline" disabled={readOnlyContract || saving || !drafts} onClick={() => {
             setDraftId(""); setDraftName(""); setMessage(null);
           }}>Nouveau draft</button>
-          <button className="btn btn-outline" disabled={saving || !unchanged || draftId === drafts?.currentDraftId} onClick={async () => {
+          <button className="btn btn-outline" disabled={readOnlyContract || saving || !unchanged || draftId === drafts?.currentDraftId} onClick={async () => {
             if (!drafts) return;
             try { await saveDraft({ action: "select", draftId, expectedDraftId: drafts.currentDraftId }); setMessage(null); }
             catch (error) { setMessage(error instanceof Error ? error.message : "Enregistrement impossible."); }
@@ -177,7 +178,7 @@ export function DraftHtmlPage() {
           <p className="toolbox-help">Cliquez pour insérer</p>
           <div className="variables-grid">
             {templateVariables.map((v) => (
-              <button key={v.key} className="variable-item" onClick={() => insertVariable(v.key)}>
+              <button key={v.key} className="variable-item" onClick={() => insertVariable(v.key)} disabled={readOnlyContract}>
                 <span className="v-key">{v.key}</span>
                 <span className="v-label">{v.label}</span>
               </button>
@@ -205,12 +206,13 @@ export function DraftHtmlPage() {
                 ref={htmlRef}
                 className="code-editor"
                 value={template.html}
+                readOnly={readOnlyContract}
                 onChange={(e) => setTemplate({ ...template, html: e.target.value })}
                 spellCheck={false}
                 placeholder="Introduisez votre code HTML et <style> ici..."
               />
             ) : activeTab === "css" ? (
-              <textarea className="code-editor" aria-label="CSS du draft" value={template.css} onChange={event => setTemplate({ ...template, css: event.target.value })} spellCheck={false} />
+              <textarea className="code-editor" aria-label="CSS du draft" value={template.css} readOnly={readOnlyContract} onChange={event => setTemplate({ ...template, css: event.target.value })} spellCheck={false} />
             ) : (
               <div className="live-preview-container">
                 <div className="paper-preview">

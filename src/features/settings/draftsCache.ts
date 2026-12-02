@@ -1,6 +1,13 @@
-import { findContractDraft, type DraftRegistry } from '../../lib/drafts';
+import { findContractDraft, LEGACY_DRAFT, type DraftRegistry } from '../../lib/drafts';
 const cacheKey = `contribution_drafts_v1:${import.meta.env.VITE_DATA_PROVIDER ?? 'local'}`;
+const legacyRegistry: DraftRegistry = { drafts: [LEGACY_DRAFT], currentDraftId: LEGACY_DRAFT.id };
+
+export function usesLegacySupabaseDrafts(): boolean {
+  return import.meta.env.VITE_DATA_PROVIDER === 'supabase' && import.meta.env.VITE_SUPABASE_CONTRACT_DRAFTS === 'legacy';
+}
+
 export function readDraftsCache(): DraftRegistry | undefined {
+  if (usesLegacySupabaseDrafts()) return legacyRegistry;
   try {
     const registry = JSON.parse(localStorage.getItem(cacheKey) ?? 'null') as DraftRegistry | null;
     if (registry && Array.isArray(registry.drafts) && registry.drafts.some(d => d.id === registry.currentDraftId)) return registry;

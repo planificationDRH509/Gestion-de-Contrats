@@ -158,6 +158,29 @@ describe("offline contract creation and replay", () => {
     expect(loadDb().contracts.find(c => c.id === created.id)?.draftId).toBe(next.id);
   });
 
+  it("syncs the reference draft against Supabase before the drafts migration", async () => {
+    const otherDraft = { ...LEGACY_DRAFT, id: "other-draft" };
+    cacheDrafts({ drafts: [LEGACY_DRAFT, otherDraft], currentDraftId: otherDraft.id });
+    vi.stubEnv("VITE_DATA_PROVIDER", "supabase");
+    vi.stubEnv("VITE_SUPABASE_CONTRACT_DRAFTS", "legacy");
+    try {
+      const provider = createSupabaseProvider();
+      const created = await provider.contracts.create(input);
+      const inserted = reply([contractRow(created.id)]);
+      mock.from.mockReturnValueOnce(reply(null)).mockReturnValueOnce(reply([])).mockReturnValueOnce(inserted);
+
+      expect(created.draftId).toBe(LEGACY_DRAFT.id);
+      await syncSupabaseOutbox();
+
+      expect(inserted.insert).toHaveBeenCalledOnce();
+      expect(inserted.insert.mock.calls[0][0][0]).not.toHaveProperty("draft_id");
+      expect(getPendingOutbox()).toEqual([]);
+      expect((await provider.contracts.getById(created.id))?.draftId).toBe(LEGACY_DRAFT.id);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("queues creation immediately even when online and rejects a second local duplicate", async () => {
     mock.from.mockImplementation(() => { throw new Error("Network must not be awaited"); });
     const provider = createSupabaseProvider();

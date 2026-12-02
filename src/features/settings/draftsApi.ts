@@ -4,15 +4,16 @@ import { useAuth } from '../auth/auth';
 import { getSupabaseClient } from '../../data/supabase/supabaseClient';
 import { sqliteApiRequest } from '../../data/local/sqliteApiClient';
 import { validateDraft, type DraftCommand, type DraftRegistry } from '../../lib/drafts';
-import { cacheDrafts, readDraftsCache } from './draftsCache';
+import { cacheDrafts, readDraftsCache, usesLegacySupabaseDrafts } from './draftsCache';
 
 export function useDrafts() {
   const { user, can, isLocked } = useAuth();
   const client = useQueryClient();
   const remote = (import.meta.env.VITE_DATA_PROVIDER ?? 'local') === 'supabase';
-  const queryKey = ['contract-drafts', user?.id ?? ''];
+  const readOnly = usesLegacySupabaseDrafts();
+  const queryKey = [readOnly ? 'legacy-contract-drafts' : 'contract-drafts', user?.id ?? ''];
   const query = useQuery<DraftRegistry>({
-    queryKey, enabled: Boolean(user) && !isLocked,
+    queryKey, enabled: Boolean(user) && !isLocked && !readOnly,
     initialData: readDraftsCache, initialDataUpdatedAt: 0,
     staleTime: 10000, refetchInterval: 30000, refetchOnReconnect: 'always', refetchOnWindowFocus: 'always',
     queryFn: async ({ signal }) => {
@@ -45,6 +46,7 @@ export function useDrafts() {
     onMutate: () => client.cancelQueries({ queryKey }),
     networkMode: 'always',
     mutationFn: async (input: DraftCommand) => {
+      if (readOnly) throw new Error('Le modèle de référence est en lecture seule.');
       if (!can('settings.manage')) throw new Error('Modification réservée aux administrateurs.');
       if (input.action === 'add') input = { ...input, draft: validateDraft(input.draft) };
       if (!remote) return sqliteApiRequest<DraftRegistry>('/drafts', { method: 'POST', body: input });
@@ -60,5 +62,5 @@ export function useDrafts() {
       void client.invalidateQueries({ queryKey: ['contract-drafts'] });
     }
   });
-  return { ...query, registry: query.data, save: mutation.mutateAsync, saving: mutation.isPending };
+  return { ...query, registry: query.data, save: mutation.mutateAsync, saving: mutation.isPending, readOnly };
 }

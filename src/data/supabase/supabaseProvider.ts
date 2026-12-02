@@ -1,5 +1,5 @@
 import { LEGACY_DRAFT } from "../../lib/drafts";
-import { bindContractDraft } from "../../features/settings/draftsCache";
+import { bindContractDraft, usesLegacySupabaseDrafts } from "../../features/settings/draftsCache";
 import { outboxEditTime } from "../local/outboxEditTime";
 import { editTime, latestEditAt, localEditWins } from "../latestEdit";
 import { isTransientSyncFailure, syncFailureKind, syncErrorMessage } from "../local/syncFailures";
@@ -708,6 +708,10 @@ class SupabaseDossierRepository implements DossierRepository {
 
 class SupabaseContractRepository implements ContractRepository {
   private buildInsertPayload(input: CreateContractInput) {
+    const legacyDrafts = usesLegacySupabaseDrafts();
+    if (legacyDrafts && input.draftId && input.draftId !== LEGACY_DRAFT.id) {
+      throw new Error("Le draft de ce contrat est indisponible sur la base actuelle.");
+    }
     const timestamp = new Date().toISOString();
     const auditHistory =
       input.auditHistory ??
@@ -715,7 +719,7 @@ class SupabaseContractRepository implements ContractRepository {
     return {
       id_contrat: (input as CreateContractInput & { id?: string }).id || crypto.randomUUID(),
       ministre_id: input.ministerId,
-      draft_id: input.draftId,
+      ...(legacyDrafts ? {} : { draft_id: input.draftId }),
       workspace_id: input.workspaceId,
       dossier_id: input.dossierId || null,
       nif: input.applicantId || input.nif || "",
