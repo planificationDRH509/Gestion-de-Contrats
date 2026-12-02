@@ -3265,6 +3265,9 @@ img {
 }
 
 .contract-tag-menu-assigned .badge button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 24px;
   height: 24px;
   margin-right: -4px;
@@ -3278,6 +3281,9 @@ img {
 .contract-tag-menu-assigned .badge button svg {
   width: 14px;
   height: 14px;
+}
+.contract-tag-menu-assigned .dossier-badge .material-symbols-rounded {
+  font-size: 14px;
 }
 
 .contract-tag-menu-assigned .badge button:hover,
@@ -10191,6 +10197,12 @@ body,
 .list-create-preview strong { overflow-wrap: anywhere; }
 .list-create-preview span, .list-create-preview small { font-size: 12px; color: var(--ink-muted); }
 .list-inline-action { border: 0; padding: 0; background: none; color: var(--accent); text-decoration: underline; font: inherit; cursor: pointer; }
+@media screen {
+  /* Keep the last row and pagination above both floating selection controls. */
+  .contracts-page:has(> .selection-actions-shell.active) {
+    padding-block-end: calc(9rem + var(--mobile-nav-h, 0px));
+  }
+}
 .selection-actions-shell.selection-actions-compact {
   min-width: 0;
   width: max-content;
@@ -10215,9 +10227,9 @@ body,
 .selection-counter-pill {
   display: flex;
   align-items: center;
-  min-height: 36px;
-  gap: 4px;
-  padding: 4px 5px;
+  min-height: 44px;
+  gap: 5px;
+  padding: 5px 6px;
   border: 1px solid #f2dce1;
   border-radius: 999px;
   background: #fff4f6;
@@ -10226,20 +10238,24 @@ body,
 .selection-actions-head::after {
   content: "";
   order: 1;
-  width: 16px;
+  width: 18px;
   height: 1px;
   background: linear-gradient(to right, #dfbac2, #bb727f);
 }
 .selection-actions-compact .selection-actions-head .helper-text {
-  margin-inline: 4px;
+  margin-inline: 5px;
+  font-size: 14px;
   color: #713744;
 }
 .selection-actions-head .icon-btn {
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
   padding: 0;
   border: 0;
   border-radius: 50%;
+}
+.selection-actions-head .icon-btn .material-symbols-rounded {
+  font-size: 18px;
 }
 .selection-actions-head .selection-print-contracts-button {
   background: #171717;
@@ -10281,7 +10297,21 @@ body,
 .selection-bar-duration { display: flex; align-items: center; gap: 5px; white-space: nowrap; font-size: 12px; padding: 3px 4px; border: 1px solid var(--border); border-radius: 10px; }
 .selection-bar-duration .input { width: 48px; height: 30px; padding: 4px; text-align: center; }
 .selection-bar-duration .icon-btn { width: 28px; height: 30px; }
-.selection-actions-trigger { white-space: nowrap; gap: 6px; }
+.selection-bar-comment {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 4px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.selection-bar-comment .input { width: 14ch; height: 30px; }
+.selection-bar-comment .icon-btn { width: 28px; height: 30px; }
+.selection-actions-shell.selection-actions-compact:has(> .selection-actions-row:empty) {
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+}
 .selection-duration-form { display: grid; gap: 12px; padding: 14px; }
 .selection-duration-form > label { font-size: 13px; font-weight: 600; }
 .selection-duration-form > div { display: flex; align-items: center; gap: 10px; }

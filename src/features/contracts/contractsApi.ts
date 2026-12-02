@@ -285,6 +285,37 @@ export function useUpdateContract() {
   });
 }
 
+export function useAppendContractComments() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    networkMode: "always",
+    retry: false,
+    mutationFn: async ({ workspaceId, ids, text }: { workspaceId: string; ids: string[]; text: string }) => {
+      const contracts = await provider.contracts.getByIds(ids, workspaceId);
+      const saved = new Set<string>();
+      for (const contract of contracts) {
+        const previous = contract.commentaire;
+        const commentaire = previous?.trim() ? `${previous}\n***\n${text}` : text;
+        try {
+          await provider.contracts.update({ id: contract.id, workspaceId, commentaire }, contract);
+          saved.add(contract.id);
+        } catch (error) {
+          console.error(error);
+        }
+      }
+      return saved;
+    },
+    onSuccess: async saved => {
+      if (!saved.size) return;
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["contracts"] }),
+        queryClient.invalidateQueries({ queryKey: ["contract"], predicate: query => saved.has(String(query.queryKey[1])) }),
+        queryClient.invalidateQueries({ queryKey: ["nif-lookup"] })
+      ]);
+    }
+  });
+}
+
 export function useUpdateContractComment() {
   const queryClient = useQueryClient();
   return useMutation({

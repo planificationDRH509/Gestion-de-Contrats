@@ -11,6 +11,7 @@ vi.mock("../auth/auth", () => ({ useAuth: () => ({ user: { id: "u", workspaceId:
 vi.mock("./contractsApi", () => ({
   useContractsList: mocks.list,
   useContractsByIds: () => ({ data: [] }),
+  useAppendContractComments: () => ({}),
   useAssignContractsToDossier: () => ({}), useDeleteContract: () => ({}), usePrintJob: () => ({}),
   useChangeContractsStatus: () => ({}), useChangeContractsDuration: () => ({}), useUpdateContractComment: () => ({})
 }));
