@@ -14,7 +14,8 @@ export function useSalaryGrid() {
   const query = useQuery<SalaryGridEntry[]>({
     queryKey, enabled: Boolean(user),
     initialData: () => cached() ?? (remote ? undefined : seed), initialDataUpdatedAt: 0,
-    staleTime: 30_000, refetchOnReconnect: 'always', refetchOnWindowFocus: true,
+    staleTime: 30_000, refetchInterval: remote ? 30_000 : false,
+    refetchOnReconnect: 'always', refetchOnWindowFocus: 'always',
     queryFn: async ({ signal }) => {
       const local = cached();
       if (local) client.setQueryData(queryKey, local);

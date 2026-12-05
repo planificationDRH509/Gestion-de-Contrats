@@ -141,6 +141,15 @@
   white-space: nowrap !important;
 }
 
+/* Let the contractor use the gap between signatures before reducing the name's type size. */
+.draft-doc[data-contract-layout="service-2026"] .contract-sheet .contract-signatures {
+  grid-template-columns: fit-content(170pt) minmax(170pt, max-content);
+}
+
+.draft-doc[data-contract-layout="service-2026"] .contract-signatures > div:last-child > p:first-child {
+  white-space: nowrap;
+}
+
 /* Apply the selection to both the preview and the printed batch. */
 .contract-document[data-contract-page-selection]:not([data-contract-page-selection~="1"]) .contract-sheet[data-page="1"],
 .contract-document[data-contract-page-selection]:not([data-contract-page-selection~="2"]) .contract-sheet[data-page="2"],

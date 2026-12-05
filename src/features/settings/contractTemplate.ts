@@ -675,6 +675,14 @@ export function buildTemplateVariables(
   const positionPrefixed = applySuggestionPrefix(positionLabel, "position", positionMatch?.prefix);
   const assignmentPrefixed = formatInstitutionAssignment(assignmentLabel, prepositions, assignmentMatch?.prefix);
   const addressPrefixed = applySuggestionPrefix(addressLabel, "address", addressMatch?.prefix);
+  const assignmentSubject = assignmentPrefixed.replace(/^au sein /i, "")
+    .replace(/^(?:au|du) /i, "le ").replace(/^(?:aux|des) /i, "les ")
+    .replace(/^(?:à|de) (?=(?:le|la|les) |l[’'])/i, "");
+  const hasAssignmentArticle = /^(?:le |la |les |l[’'])/i.test(assignmentSubject);
+  const assignmentWithArticle = hasAssignmentArticle ? assignmentSubject : `l’établissement « ${assignmentLabel} »`;
+  const assignmentOf = /^le /i.test(assignmentWithArticle) ? assignmentWithArticle.replace(/^le /i, "du ")
+    : /^les /i.test(assignmentWithArticle) ? assignmentWithArticle.replace(/^les /i, "des ")
+    : `de ${assignmentWithArticle}`;
 
   const formattedFirstName = formatFirstName(contract.firstName);
   const formattedLastName = formatLastName(contract.lastName);
@@ -682,6 +690,7 @@ export function buildTemplateVariables(
   return {
     contract_id: contract.id,
     ...ministerTemplateVariables(minister),
+    minister_immatriculated: minister.gender === "Femme" ? "immatriculée" : "immatriculé",
     fiscal_year: fiscalYear,
     first_name: formattedFirstName,
     last_name: formattedLastName,
@@ -712,6 +721,8 @@ export function buildTemplateVariables(
     position_prefixed: positionPrefixed,
     assignment: assignmentLabel,
     assignment_prefixed: assignmentPrefixed,
+    assignment_subject: assignmentWithArticle,
+    assignment_of: assignmentOf,
     address_prefixed: addressPrefixed,
     salary_number: formatCurrency(contract.salaryNumber),
     salary_number_raw: contract.salaryNumber.toString(),
@@ -729,9 +740,11 @@ export function buildTemplateVariables(
 }
 
 export function renderTemplate(html: string, variables: Record<string, string>) {
-  return withMinisterVariables(withoutLegacyWorkspaceMarkup(html)).replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (_, key: string) => {
+  const variants = /^\s*<!-- contract-variant:female -->\s*([\s\S]*?)<!-- contract-variant:male -->\s*([\s\S]*)$/.exec(html);
+  const selectedHtml = variants ? variants[variables.gender === "Femme" ? 1 : 2] : html;
+  return withMinisterVariables(withoutLegacyWorkspaceMarkup(selectedHtml)).replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (_, key: string) => {
     const value = variables[key] ?? "";
-    return key.startsWith("minister_") ? value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;") : value;
+    return variants || key.startsWith("minister_") ? value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;") : value;
   });
 }
 

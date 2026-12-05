@@ -1,5 +1,19 @@
+import { createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
+import { CONTRACT_DRAFTS_2026 } from '../src/lib/contractDrafts2026';
 import { LEGACY_DRAFT, validateDraft, type ContractDraft, type DraftRegistry } from '../src/lib/drafts';
+
+const protectDraftContent = `
+  CREATE TRIGGER IF NOT EXISTS draft_content_immutable BEFORE UPDATE ON contract_drafts
+    BEGIN SELECT RAISE(ABORT,'Enregistrez un nouveau draft.'); END;
+`;
+
+// Identify only the three previously seeded layouts, including their full text.
+const previousPrintLayouts = new Set([
+  'eaa7fcec66f5fbdb1c708e832e2c2f83288c076e19f12e826a32214f94a2f2da',
+  'faa10000558300e4e129f5e9d92139d5260a22ed764d134fafbe7b5c9e820ee4',
+  'fe2ac27147936a93aab1ff5f29a4927988c28963131d9be497abb37d4356aa9e',
+]);
 
 export function initializeDrafts(db: DatabaseSync) {
   db.exec(`
@@ -13,9 +27,33 @@ export function initializeDrafts(db: DatabaseSync) {
       singleton INTEGER PRIMARY KEY CHECK(singleton=1),
       draft_id TEXT NOT NULL REFERENCES contract_drafts(id) ON DELETE RESTRICT
     );
+    ${protectDraftContent}
   `);
-  db.prepare('INSERT OR IGNORE INTO contract_drafts(id,name,html,css) VALUES(?,?,?,?)').run(LEGACY_DRAFT.id,LEGACY_DRAFT.name,LEGACY_DRAFT.html,LEGACY_DRAFT.css);
-  db.prepare('INSERT OR IGNORE INTO current_contract_draft(singleton,draft_id) VALUES(1,?)').run(LEGACY_DRAFT.id);
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const insert = db.prepare('INSERT OR IGNORE INTO contract_drafts(id,name,html,css) VALUES(?,?,?,?)');
+    for (const draft of [LEGACY_DRAFT, ...CONTRACT_DRAFTS_2026]) {
+      insert.run(draft.id, draft.name, draft.html, draft.css);
+    }
+    const previousName = 'Contrat de service — référence';
+    const renameReference = db.prepare('SELECT 1 FROM contract_drafts WHERE id=? AND name=?').get(LEGACY_DRAFT.id, previousName);
+    const readPrevious = db.prepare('SELECT html,css FROM contract_drafts WHERE id=? AND css<>?');
+    const revisedLayouts = CONTRACT_DRAFTS_2026.filter(draft => {
+      const previous = readPrevious.get(draft.id, draft.css) as { html: string; css: string } | undefined;
+      if (!previous) return false;
+      const checksum = createHash('sha256').update(previous.html).update('\0').update(previous.css).digest('hex');
+      return previousPrintLayouts.has(checksum);
+    });
+    if (renameReference || revisedLayouts.length) {
+      db.exec('DROP TRIGGER draft_content_immutable');
+      db.prepare('UPDATE contract_drafts SET name=? WHERE id=? AND name=?').run(LEGACY_DRAFT.name, LEGACY_DRAFT.id, previousName);
+      const updateLayout = db.prepare('UPDATE contract_drafts SET html=?,css=? WHERE id=?');
+      for (const draft of revisedLayouts) updateLayout.run(draft.html, draft.css, draft.id);
+      db.exec(protectDraftContent);
+    }
+    db.prepare('INSERT OR IGNORE INTO current_contract_draft(singleton,draft_id) VALUES(1,?)').run(LEGACY_DRAFT.id);
+    db.exec('COMMIT');
+  } catch (error) { db.exec('ROLLBACK'); throw error; }
   if (!db.prepare('PRAGMA table_info(contrat)').all().some(c => c.name === 'draft_id')) {
     db.exec('BEGIN IMMEDIATE');
     try {
@@ -34,8 +72,6 @@ export function initializeDrafts(db: DatabaseSync) {
       WHEN NEW.draft_id IS NULL BEGIN SELECT RAISE(ABORT,'Draft obligatoire.'); END;
     CREATE TRIGGER IF NOT EXISTS contract_draft_immutable BEFORE UPDATE OF draft_id ON contrat
       WHEN NEW.draft_id IS NOT OLD.draft_id BEGIN SELECT RAISE(ABORT,'Le draft d’un contrat existant ne peut pas être remplacé.'); END;
-    CREATE TRIGGER IF NOT EXISTS draft_content_immutable BEFORE UPDATE ON contract_drafts
-      BEGIN SELECT RAISE(ABORT,'Enregistrez un nouveau draft.'); END;
   `);
 }
 export function readDrafts(db: DatabaseSync): DraftRegistry {

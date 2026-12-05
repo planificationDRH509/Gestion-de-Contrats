@@ -1,8 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import seed from './salaryGridSeed.json';
-import { approvedSalaries, contractTitleWithoutGrade, genderedTitle, gridPositions, matchingEntries, salaryOutsideGrid, validateGridEntry } from './salaryGrid';
+import { CONTRACT_DRAFT_IDS_2026 } from '../../lib/contractDrafts2026';
+import { approvedSalaries, contractTitleWithoutGrade, draftIdForPosition, genderedTitle, gridPositions, matchingEntries, salaryOutsideGrid, validateGridEntry } from './salaryGrid';
 
 describe('salary reference', () => {
+  it('assigns support titles outside the grid and follows the saved model for a matching title', () => {
+    for (const title of ['Messagère', 'Gardien', 'Agente d’entretien II', 'Brancardière', 'Manutentionnaire', 'Agent de sécurité']) {
+      expect(draftIdForPosition([], title, 30000)).toBe(CONTRACT_DRAFT_IDS_2026.support);
+    }
+    expect(draftIdForPosition(seed, 'Chauffeuse', 0)).toBe(CONTRACT_DRAFT_IDS_2026.support);
+    expect(draftIdForPosition(seed, 'Membre de cabinet', 0)).toBe(CONTRACT_DRAFT_IDS_2026.cabinet);
+    expect(draftIdForPosition(seed, 'Conseiller', 0)).toBe(CONTRACT_DRAFT_IDS_2026.other);
+    const chauffeur = seed.find(entry => entry.masculine === 'Chauffeur 1')!;
+    const revised = seed.map(entry => entry.id === chauffeur.id ? {...entry, draftId: CONTRACT_DRAFT_IDS_2026.cabinet} : entry);
+    expect(draftIdForPosition(revised, 'Chauffeur', chauffeur.salaries[0])).toBe(CONTRACT_DRAFT_IDS_2026.cabinet);
+    expect(draftIdForPosition(revised, 'Chauffeur 2', chauffeur.salaries[0])).toBe(CONTRACT_DRAFT_IDS_2026.support);
+    expect(draftIdForPosition(revised, 'Chauffeur', 0)).toBe(CONTRACT_DRAFT_IDS_2026.support);
+  });
   it('uses April 2022 salaries and excludes teachers and police', () => {
     expect(seed).toHaveLength(141);
     expect(seed.filter(e => e.active)).toHaveLength(136);

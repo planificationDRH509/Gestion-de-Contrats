@@ -4,7 +4,7 @@ export type ContractTemplate = { html: string; css: string };
 export type ContractDraft = ContractTemplate & { id: string; name: string };
 export type DraftRegistry = { drafts: ContractDraft[]; currentDraftId: string };
 export type DraftCommand = { action: 'add'; draft: ContractDraft } | { action: 'select'; draftId: string; expectedDraftId: string };
-export const LEGACY_DRAFT: ContractDraft = { id: 'contract-reference-v1', name: 'Contrat de service — référence', ...referenceContractTemplate };
+export const LEGACY_DRAFT: ContractDraft = { id: 'contract-reference-v1', name: 'Ancien', ...referenceContractTemplate };
 
 export function validateDraft(value: ContractDraft): ContractDraft {
   if (!value || typeof value.id !== 'string' || !/^[a-zA-Z0-9_-]{1,150}$/.test(value.id)) throw new Error('Identifiant de draft invalide.');

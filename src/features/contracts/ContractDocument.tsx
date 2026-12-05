@@ -1,7 +1,8 @@
 import { extractDraftStyles } from "../settings/draftStyles";
 import { useDrafts } from "../settings/draftsApi";
-import { findContractDraft } from "../../lib/drafts";
+import { resolveContractDraft, usesSalaryGridDraft } from "./contractDraftSelection";
 import { ContractMandateAlert } from "./ContractMandateAlert";
+import { ContractTemplateBody } from "./ContractTemplateBody";
 import { useSalaryGrid } from "../salary-grid/salaryGridApi";
 import { useMinisters } from "../settings/ministersApi";
 import { findContractMinister } from "../../lib/ministers";
@@ -31,33 +32,42 @@ export function ContractDocument({
 export function ContractDocuments({
   contracts,
   workspaceId,
-  pageSelection = CONTRACT_PAGES
+  pageSelection = CONTRACT_PAGES,
+  forceLegacyDraft = false
 }: {
   contracts: Contract[];
   workspaceId: string;
   pageSelection?: ContractPageSelection;
+  forceLegacyDraft?: boolean;
 }) {
-  const { entries: salaryGrid } = useSalaryGrid();
+  const { data: salaryGrid, entries: salaryEntries, error: salaryError } = useSalaryGrid();
   const { registry, error: ministersError } = useMinisters();
   const { data: institutions } = useInstitutions(workspaceId);
   const { rules: prepositions } = useInstitutionPrepositions();
   const { registry: drafts, error: draftsError } = useDrafts();
+  const selectedDrafts = useMemo(
+    () => contracts.map(contract => resolveContractDraft(contract, drafts, salaryGrid, forceLegacyDraft)),
+    [contracts, drafts, salaryGrid, forceLegacyDraft]
+  );
 
   const documents = useMemo(() => {
     const renderedDrafts = new Map<string, ReturnType<typeof extractDraftStyles>>();
-    return contracts.map((contract) => {
+    return contracts.map((contract, index) => {
       const minister = findContractMinister(contract, registry);
-      const draft = findContractDraft(contract, drafts);
+      const draft = selectedDrafts[index];
       if (!minister || !draft) return null;
       const firstOfDraft = !renderedDrafts.has(draft.id);
       const template = renderedDrafts.get(draft.id) ?? extractDraftStyles(draft);
       renderedDrafts.set(draft.id, template);
-      const variables = buildTemplateVariables(contract, salaryGrid, institutions, prepositions, minister);
+      const variables = buildTemplateVariables(contract, salaryEntries, institutions, prepositions, minister);
       return { id: contract.id, contract, minister, draft, css: firstOfDraft ? template.css : undefined, html: renderTemplate(template.html, variables as Record<string, string>) };
     });
-  }, [contracts, drafts, salaryGrid, institutions, prepositions, registry]);
+  }, [contracts, selectedDrafts, salaryEntries, institutions, prepositions, registry]);
 
-  if (contracts.some(contract => !findContractDraft(contract, drafts))) return <p role="alert">{draftsError ? "Impossible de charger le draft de ce contrat." : "Chargement des drafts…"}</p>;
+  if (!forceLegacyDraft && !salaryGrid && contracts.some(usesSalaryGridDraft)) {
+    return <p role="status">{salaryError ? "Grille salariale indisponible." : "Chargement de la grille salariale…"}</p>;
+  }
+  if (selectedDrafts.some(draft => !draft)) return <p role="alert">{draftsError ? "Impossible de charger le draft de ce contrat." : "Chargement des drafts…"}</p>;
 
   if (documents.some(document => !document)) return <p role="alert">{ministersError ? "Impossible de charger le ministre de ce contrat." : "Chargement des ministres…"}</p>;
 
@@ -103,7 +113,7 @@ const RenderedContractDocument = memo(function RenderedContractDocument({
       data-first-selected-page={Math.min(...pageSelection)}
     >
       {css !== undefined && <style>{`@scope ([data-contract-draft="${draftId}"]) { ${css} }`}</style>}
-      <div dangerouslySetInnerHTML={{ __html: html }} />
+      <ContractTemplateBody html={html} />
     </div>
   );
 });

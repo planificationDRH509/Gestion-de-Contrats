@@ -1,5 +1,6 @@
 import { migrateLegacyDraft } from "../../lib/drafts";
-import { readDraftsCache } from "../settings/draftsCache";
+import { creationDraftId, readDraftsCache } from "../settings/draftsCache";
+import { readSalaryGridCache } from "../salary-grid/salaryGridCache";
 import { loadImportBatch, recordImportEntry } from "./contractImportBatch";
 import type { DataProvider } from "../../data/dataProvider";
 import type { Contract, CreateContractInput, UpdateContractInput, UpsertApplicantInput } from "../../data/types";
@@ -75,7 +76,7 @@ function previousContractNote(contract: Contract) {
 
 export async function runContractImport(provider: ImportProvider, input: ImportRunInput) {
   const drafts = readDraftsCache();
-  const draftId = drafts?.currentDraftId;
+  const salaryGrid = readSalaryGridCache() ?? [];
   const registry = readMinistersCache();
   const minister = registry?.ministers.find(m => m.id === registry.currentMinisterId);
   const { workspaceId, responsibleUserId, fiscalYear, onRowResult, onProgress } = input;
@@ -188,6 +189,7 @@ export async function runContractImport(provider: ImportProvider, input: ImportR
           if (dossier.id === requestedId) createdDossierId = dossier.id;
           input.onDossierCreated?.(dossier.id);
         }
+        const draftId = creationDraftId({ ...row, annee_fiscale: fiscalYear }, drafts, salaryGrid);
         request = {
           ...(draftId ? { draftId } : {}),
           ...(minister ? { ministerId: minister.id, minister } : {}),

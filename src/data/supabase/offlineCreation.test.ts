@@ -1,5 +1,7 @@
 import { cacheDrafts } from "../../features/settings/draftsCache";
 import { LEGACY_DRAFT } from "../../lib/drafts";
+import { CONTRACT_DRAFTS_2026, CONTRACT_DRAFT_IDS_2026 } from "../../lib/contractDrafts2026";
+import { cacheSalaryGrid } from "../../features/salary-grid/salaryGridCache";
 import { deleteSyncResolutionContract, discardContractSyncChanges } from "./supabaseProvider";
 import { cacheMinisters } from "../../features/settings/ministersCache";
 import { LEGACY_MINISTER } from "../../lib/ministers";
@@ -142,20 +144,23 @@ describe("offline contract creation and replay", () => {
     expect(loadDb().contracts.find(c => c.id === created.id)).toMatchObject({ ministerId: successor.id, minister: successor });
   });
 
-  it("replays the captured draft after the current draft changes", async () => {
-    const next = { ...LEGACY_DRAFT, id: "next-draft", name: "Suivant", html: "<p>Suivant</p>" };
-    cacheDrafts({ drafts: [LEGACY_DRAFT, next], currentDraftId: next.id });
+  it("replays the captured draft after the salary grid changes", async () => {
+    const draftId = CONTRACT_DRAFT_IDS_2026.support;
+    cacheDrafts({ drafts: [LEGACY_DRAFT, ...CONTRACT_DRAFTS_2026], currentDraftId: LEGACY_DRAFT.id });
+    const entry = { id: "test-analyst", masculine: "Analyste", feminine: "Analyste", category: "Personnel administratif",
+      jobType: "Technique", salaries: [30000], aliases: [], source: "", sourceRows: [], notes: "", active: true, version: 1 };
+    cacheSalaryGrid([{...entry, draftId}]);
     online(false);
-    const created = await createSupabaseProvider().contracts.create(input);
-    cacheDrafts({ drafts: [LEGACY_DRAFT, next], currentDraftId: LEGACY_DRAFT.id });
-    expect(getPendingOutbox()[0].payload.draftId).toBe(next.id);
+    const created = await createSupabaseProvider().contracts.create({ ...input, annee_fiscale: "2026-2027" });
+    cacheSalaryGrid([{...entry, version: 2, draftId: CONTRACT_DRAFT_IDS_2026.cabinet}]);
+    expect(getPendingOutbox()[0].payload.draftId).toBe(draftId);
     online(true);
-    const inserted = reply([{ ...contractRow(created.id), draft_id: next.id }]);
+    const inserted = reply([{ ...contractRow(created.id), annee_fiscale: "2026-2027", draft_id: draftId }]);
     mock.from.mockReturnValueOnce(reply(null)).mockReturnValueOnce(reply([])).mockReturnValueOnce(inserted);
     await syncSupabaseOutbox();
-    expect(inserted.insert).toHaveBeenCalledWith([expect.objectContaining({ draft_id: next.id })]);
+    expect(inserted.insert).toHaveBeenCalledWith([expect.objectContaining({ draft_id: draftId })]);
     expect(getPendingOutbox()).toHaveLength(0);
-    expect(loadDb().contracts.find(c => c.id === created.id)?.draftId).toBe(next.id);
+    expect(loadDb().contracts.find(c => c.id === created.id)?.draftId).toBe(draftId);
   });
 
   it("syncs the reference draft against Supabase before the drafts migration", async () => {

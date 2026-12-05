@@ -1,5 +1,6 @@
 import { useDrafts } from "../settings/draftsApi";
-import { findContractDraft } from "../../lib/drafts";
+import { useSalaryGrid } from "../salary-grid/salaryGridApi";
+import { resolveContractDraft, usesSalaryGridDraft } from "./contractDraftSelection";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMinisters } from "../settings/ministersApi";
 import { findContractMinister } from "../../lib/ministers";
@@ -21,6 +22,7 @@ import { PrintContractIndexItem } from "./PrintContractIndexItem";
 export function ContractsPrintPage() {
   const { registry: drafts } = useDrafts();
   const { registry: ministers } = useMinisters();
+  const { data: salaryGrid } = useSalaryGrid();
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const { user, can } = useAuth();
@@ -35,6 +37,7 @@ export function ContractsPrintPage() {
   const documentsRef = useRef<HTMLDivElement>(null);
   const indexRef = useRef<HTMLElement>(null);
   const [pageSelection, setPageSelection] = useState<ContractPageSelection>(CONTRACT_PAGES);
+  const [forceLegacyDraft, setForceLegacyDraft] = useState(false);
   const [excludedIds, setExcludedIds] = useState<Set<string>>(() => new Set());
   const [activeContractId, setActiveContractId] = useState<string | null>(null);
 
@@ -45,7 +48,8 @@ export function ContractsPrintPage() {
   const orderedContracts = useMemo(() => sortContracts(data ?? [], "name_asc"), [data]);
 
   const printableContracts = useMemo(() => orderedContracts.filter(contract => !excludedIds.has(contract.id)), [orderedContracts, excludedIds]);
-  const documentsReady = printableContracts.every(contract => findContractMinister(contract, ministers) && findContractDraft(contract, drafts));
+  const documentsReady = printableContracts.every(contract => findContractMinister(contract, ministers) &&
+    resolveContractDraft(contract, drafts, salaryGrid, forceLegacyDraft));
 
   useEffect(() => {
     if (addedBatchRef.current !== `${workspaceId}:${idsParam}`) setExcludedIds(new Set());
@@ -233,6 +237,16 @@ export function ContractsPrintPage() {
           <button className="btn btn-outline" onClick={() => navigate(-1)}>
             Retour
           </button>
+          {orderedContracts.some(usesSalaryGridDraft) && (
+            <button
+              type="button"
+              className={`btn ${forceLegacyDraft ? "btn-primary" : "btn-outline"}`}
+              aria-pressed={forceLegacyDraft}
+              onClick={() => setForceLegacyDraft(selected => !selected)}
+            >
+              Ancien modèle
+            </button>
+          )}
           <button className="btn btn-primary" onClick={handlePrint} disabled={!documentsReady || pageSelection.length === 0 || printableContracts.length === 0}>
             Imprimer
           </button>
@@ -280,6 +294,7 @@ export function ContractsPrintPage() {
             contracts={printableContracts}
             workspaceId={workspaceId}
             pageSelection={pageSelection}
+            forceLegacyDraft={forceLegacyDraft}
           />
         </div>
       </div>

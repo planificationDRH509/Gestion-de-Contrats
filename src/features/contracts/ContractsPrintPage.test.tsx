@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../settings/draftsApi", () => ({ useDrafts: () => ({ registry: undefined }) }));
 vi.mock("../settings/ministersApi", () => ({ useMinisters: () => ({ registry: undefined }) }));
+vi.mock("../salary-grid/salaryGridApi", () => ({ useSalaryGrid: () => ({ data: [] }) }));
 
 const mocks = vi.hoisted(() => ({
   appendPrintHistory: vi.fn(),

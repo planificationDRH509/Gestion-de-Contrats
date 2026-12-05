@@ -10,7 +10,7 @@ var __assign = (this && this.__assign) || function () {
     return __assign.apply(this, arguments);
 };
 import { referenceContractTemplate } from '../features/settings/referenceContractTemplate';
-export var LEGACY_DRAFT = __assign({ id: 'contract-reference-v1', name: 'Contrat de service — référence' }, referenceContractTemplate);
+export var LEGACY_DRAFT = __assign({ id: 'contract-reference-v1', name: 'Ancien' }, referenceContractTemplate);
 export function validateDraft(value) {
     if (!value || typeof value.id !== 'string' || !/^[a-zA-Z0-9_-]{1,150}$/.test(value.id))
         throw new Error('Identifiant de draft invalide.');

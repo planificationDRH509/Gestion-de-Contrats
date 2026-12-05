@@ -1,6 +1,6 @@
 import { beforeEach, expect, it } from 'vitest';
 import { LEGACY_DRAFT, findContractDraft } from '../../lib/drafts';
-import { bindContractDraft, cacheDrafts } from './draftsCache';
+import { bindContractDraft, cacheDrafts, readDraftsCache } from './draftsCache';
 import { LocalContractRepository } from '../../data/local/localContractRepository';
 import { getPendingOutbox } from '../../data/local/offlineStore';
 import { loadDb } from '../../data/local/localDb';
@@ -8,6 +8,11 @@ import type { CreateContractInput } from '../../data/types';
 const next = { ...LEGACY_DRAFT, id: 'next', name: 'Nouveau draft', html: '<p>Version suivante</p>' };
 const input: CreateContractInput = { workspaceId: 'w', applicantId: '123', nif: '123', status: 'saisie', gender: 'Homme', firstName: 'Jean', lastName: 'Test', address: 'Delmas', position: 'Agent', assignment: 'Direction', salaryNumber: 100, salaryText: '', durationMonths: 12 };
 beforeEach(() => localStorage.clear());
+it('loads the reference draft as Ancien from an older offline cache', () => {
+  const cachedDraft = { ...LEGACY_DRAFT, name: 'Contrat de service — référence' };
+  cacheDrafts({ drafts: [cachedDraft, next], currentDraftId: LEGACY_DRAFT.id });
+  expect(readDraftsCache()).toEqual({ drafts: [{ ...cachedDraft, name: 'Ancien' }, next], currentDraftId: LEGACY_DRAFT.id });
+});
 it('retains the draft captured at creation through selection changes, edits and offline requests', async () => {
   const repo = new LocalContractRepository();
   cacheDrafts({ drafts: [LEGACY_DRAFT, next], currentDraftId: LEGACY_DRAFT.id });

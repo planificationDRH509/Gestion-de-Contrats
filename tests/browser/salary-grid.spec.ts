@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { CONTRACT_DRAFT_IDS_2026 } from '../../src/lib/contractDrafts2026';
 const seed = JSON.parse(readFileSync(new URL('../../src/features/salary-grid/salaryGridSeed.json', import.meta.url), 'utf8'));
 
 test('edits the grid, adapts gender and marks unapproved salaries in both entry modes', async ({page}) => {
@@ -15,6 +16,13 @@ test('edits the grid, adapts gender and marks unapproved salaries in both entry 
     let body: unknown=[];
     if(url.includes('/app_users')) body={role:'admin'};
     if(url.includes('/rpc/read_salary_grid')) body=entries;
+    if(new URL(url).pathname.endsWith('/contrat')) body=[{
+      id_contrat:'salary-grid-contract', workspace_id:'workspace_default', nif:'1234567890',
+      status:'saisie', duree_contrat:12, annee_fiscale:'2026-2027', salaire_en_chiffre:41000,
+      titre:'Pharmacienne', lieu_affectation:'Direction générale', created_at:'2026-10-01T12:00:00Z',
+      updated_at:'2026-10-01T12:00:00Z', deleted_at:null, contract_tags:[],
+      identification:{prenom:'Marie', nom:'Jean', sexe:'Femme', adresse:'Delmas'}
+    }];
     if(url.includes('/rpc/sync_reference_change')) {
       const {p_change:change}=route.request().postDataJSON();
       for (const patch of change.patches) {
@@ -31,12 +39,16 @@ test('edits the grid, adapts gender and marks unapproved salaries in both entry 
   await expect(page).toHaveURL(/\/app\/parametres\/grille-salariale$/);
   await expect(page.getByRole('heading',{name:'Grille Salariale',exact:true})).toBeVisible();
   await expect(page.getByRole('columnheader',{name:'Type de poste'})).toBeVisible();
+  await expect(page.getByRole('columnheader',{name:'Modèle de contrat'})).toBeVisible();
   await expect(page.getByText('Date d’effet')).toHaveCount(0);
   await page.getByRole('textbox',{name:'Rechercher un titre'}).fill('Opérateur informatique');
   await expect(page.locator('tbody')).toContainText('Opérateur informatique 3');
   await page.getByRole('textbox',{name:'Rechercher un titre'}).fill('Pharmacien');
   await page.getByRole('button',{name:'Modifier Pharmacien',exact:true}).click();
   await expect(page.getByRole('dialog').getByLabel('Type de poste')).toHaveValue('Universitaire');
+  const draft = page.getByRole('dialog').getByLabel('Modèle de contrat');
+  await expect(draft).toHaveValue(CONTRACT_DRAFT_IDS_2026.other);
+  await draft.selectOption(CONTRACT_DRAFT_IDS_2026.cabinet);
   await page.getByRole('dialog').getByLabel('Type de poste').selectOption('Technique');
   await expect(page.getByRole('dialog').getByText('Date d’effet')).toHaveCount(0);
   await page.getByLabel('Salaires autorisés (HTG)').fill('41000; 42000');
@@ -45,6 +57,8 @@ test('edits the grid, adapts gender and marks unapproved salaries in both entry 
   await page.reload();
   await page.getByRole('textbox',{name:'Rechercher un titre'}).fill('Pharmacien');
   await expect(page.locator('tbody')).toContainText('Technique');
+  await expect(page.locator('tbody')).toContainText('Membre de cabinet');
+  await expect.poll(() => entries.find((entry: { masculine: string }) => entry.masculine === 'Pharmacien')?.draftId).toBe(CONTRACT_DRAFT_IDS_2026.cabinet);
   await expect(page.locator('tbody')).toContainText(/41.?000/);
   await page.screenshot({path:'/tmp/salary-grid-page.png',fullPage:true});
   await page.goto('http://127.0.0.1:5179/app/contrats/nouveau');
@@ -89,6 +103,8 @@ test('edits the grid, adapts gender and marks unapproved salaries in both entry 
   await page.screenshot({path:'/tmp/salary-grid-table-warning.png',fullPage:true});
   await rowSalary.fill('42000');
   await expect(rowSalary).not.toHaveAttribute('aria-invalid','true');
+  await page.goto('http://127.0.0.1:5179/app/contrats/print?ids=salary-grid-contract');
+  await expect(page.locator('#print-contract-salary-grid-contract')).toHaveAttribute('data-contract-draft', CONTRACT_DRAFT_IDS_2026.cabinet);
 });
 
 for (const offline of [false, true]) {

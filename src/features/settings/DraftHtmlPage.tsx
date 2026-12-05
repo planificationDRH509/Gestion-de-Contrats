@@ -1,4 +1,5 @@
 import { extractDraftStyles } from "./draftStyles";
+import { ContractTemplateBody } from "../contracts/ContractTemplateBody";
 import { useDrafts } from "./draftsApi";
 import { createId } from "../../lib/uuid";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -217,7 +218,7 @@ export function DraftHtmlPage() {
               <div className="live-preview-container">
                 <div className="paper-preview">
                   <style>{`@scope (.paper-preview) { ${previewTemplate.css} }`}</style>
-                  <div dangerouslySetInnerHTML={{ __html: previewHtml }} />
+                  <ContractTemplateBody html={previewHtml} />
                 </div>
               </div>
             )}
