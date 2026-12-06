@@ -1,3 +1,4 @@
+import { AnimatedCount, ResultRows } from "../../app/ui/resultMotion";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "../auth/auth";
 import { useContractsList } from "../contracts/contractsApi";
@@ -28,8 +29,8 @@ export function ListAddContractsDialog({ list, onClose, onAdded }: { list: Contr
     <div className="lists-dialog-body lists-add-body">
       <div className="lists-search"><ListIcon name="search" /><input type="search" data-autofocus aria-label="Rechercher des contrats à ajouter" placeholder="Nom, NIF ou titre…" value={search} onChange={event => setSearch(event.target.value)} /></div>
       {contracts.isError || lists.isError ? <p className="lists-error" role="alert">{listError(contracts.error ?? lists.error)} <button onClick={() => { void contracts.refetch(); void lists.refetch(); }}>Réessayer</button></p> : !ready ? <p role="status">Chargement des contrats…</p> : <>
-        <label className="lists-add-select-all"><input ref={checkbox} type="checkbox" checked={allChecked} disabled={operation.isPending} onChange={event => setSelected(ids => event.target.checked ? [...new Set([...ids, ...candidates.map(contract => contract.id)])] : ids.filter(id => !candidates.some(contract => contract.id === id)))} />Tout sélectionner <span>{candidates.length}</span></label>
-        <div className="lists-candidates">{candidates.map(contract => <label className="lists-candidate" key={contract.id}><input type="checkbox" checked={selectedIds.includes(contract.id)} disabled={operation.isPending} onChange={event => setSelected(ids => event.target.checked ? [...ids, contract.id] : ids.filter(id => id !== contract.id))} /><span><strong>{formatLastName(contract.lastName)} {formatFirstName(contract.firstName)}</strong><small>{contract.nif} · {contract.position}</small></span><b>{formatCurrency(contract.salaryNumber)} HTG</b></label>)}</div>
+        <label className="lists-add-select-all"><input ref={checkbox} type="checkbox" checked={allChecked} disabled={operation.isPending} onChange={event => setSelected(ids => event.target.checked ? [...new Set([...ids, ...candidates.map(contract => contract.id)])] : ids.filter(id => !candidates.some(contract => contract.id === id)))} />Tout sélectionner <span><AnimatedCount value={candidates.length} /></span></label>
+        <ResultRows className="lists-candidates">{candidates.map(contract => <label className="lists-candidate" key={contract.id}><input type="checkbox" checked={selectedIds.includes(contract.id)} disabled={operation.isPending} onChange={event => setSelected(ids => event.target.checked ? [...ids, contract.id] : ids.filter(id => id !== contract.id))} /><span><strong>{formatLastName(contract.lastName)} {formatFirstName(contract.firstName)}</strong><small>{contract.nif} · {contract.position}</small></span><b>{formatCurrency(contract.salaryNumber)} HTG</b></label>)}</ResultRows>
         {!candidates.length && <p className="lists-empty">Aucun contrat disponible</p>}
       </>}
       {operation.error && <p className="lists-error" role="alert">{listError(operation.error)}</p>}

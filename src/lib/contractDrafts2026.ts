@@ -399,7 +399,7 @@ export const CONTRACT_DRAFTS_2026: readonly (ContractDraft & { id: ContractDraft
     <p>Vu l’avis numéro : …………………... de la Cour Supérieure des Comptes et du Contentieux Administratif (CSCCA) en date du ……………………………………</p>
     <p><strong>Il A ETE CONVENU ET ARRETE CE QUI SUIT</strong></p>
     <p class="contract-article"><strong>Article 1.- Objet du contrat</strong></p>
-    <p>L’Employeur engage la Contractante, qui l’accepte, à titre <strong>{{position_prefixed}}</strong>, au sein de Ministère de la Santé Publique et de la Population.</p>
+    <p>L’Employeur engage la Contractante, qui l’accepte, à titre <strong>{{position_prefixed}}</strong>, au sein du Ministère de la Santé Publique et de la Population.</p>
     <span class="contract-page-number" aria-hidden="true">1</span>
   </section>
   <section class="contract-sheet" data-page="2" style="--contract-leading: 14pt">
@@ -578,7 +578,7 @@ export const CONTRACT_DRAFTS_2026: readonly (ContractDraft & { id: ContractDraft
     <p class="contract-article"><strong>Article 9.- Horaire de travail</strong></p>
     <p>Le Contractant s’engage à travailler QUARANTE HEURES (40 Heures) par semaine selon l’horaire de travail fixé dans les TDR. Toutefois, il peut être appelé, au besoin, à travailler au-delà des jours et heures établis dans l’horaire.</p>
     <p class="contract-article"><strong>Article 10.- Droits de propriété</strong></p>
-    <p>Le Contractant reconnaît que toute étude ou toute œuvre qu’il/elle produit dans le cadre de l'exécution du présent contrat est la propriété exclusive de l'Employeur.</p>
+    <p>Le Contractant reconnaît que toute étude ou toute œuvre qu’il produit dans le cadre de l'exécution du présent contrat est la propriété exclusive de l'Employeur.</p>
     <p>Il est interdit au contractant de détruire et de détourner des dossiers, pièces ou documents de service produits.</p>
     <span class="contract-page-number" aria-hidden="true">2</span>
   </section>
@@ -591,7 +591,7 @@ export const CONTRACT_DRAFTS_2026: readonly (ContractDraft & { id: ContractDraft
     <p>Le Contractant s’abstient de communiquer à toute personne, toute entité ou à tout organisme généralement quelconque, les documents et informations dont il aurait eu connaissance dans le cadre de l’exécution de ses tâches, conformément au présent contrat.</p>
     <p class="contract-article"><strong>Article 13- Obligations de réserve et de discrétion professionnelle</strong></p>
     <p>Le contractant est tenu à une obligation de réserve et doit notamment s’abstenir, même en dehors du service, de tout acte incompatible avec la dignité du service public.</p>
-    <p>Il est lié par l’obligation de discrétion professionnelle pour tout ce qui concerne les faits, les informations et les documents dont il/elle a connaissance dans le cadre de son travail.</p>
+    <p>Il est lié par l’obligation de discrétion professionnelle pour tout ce qui concerne les faits, les informations et les documents dont il a connaissance dans le cadre de son travail.</p>
     <p class="contract-article"><strong>Article 14.- Normes de conduite</strong></p>
     <p>Le Contractant ne doit se livrer à aucune activité incompatible avec la mission du Ministère de la Santé Publique et de la Population ou à l’accomplissement des tâches définies dans les TDR. Il doit s’abstenir de tous comportements ou actions susceptibles de nuire aux intérêts de l’État.</p>
     <p class="contract-article"><strong>Article 15.- Discipline</strong></p>

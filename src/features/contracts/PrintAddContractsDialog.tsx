@@ -1,3 +1,4 @@
+import { ResultRows } from "../../app/ui/resultMotion";
 import { useMemo, useState } from "react";
 import type { Contract } from "../../data/types";
 import { formatFirstName, formatLastName } from "../../lib/format";
@@ -30,7 +31,7 @@ export function PrintAddContractsDialog({ workspaceId, contracts, onAdd, onClose
       {available.isError ? <p className="lists-error" role="alert">Impossible de charger les contrats. <button onClick={() => void available.refetch()}>Réessayer</button></p>
         : !ready ? <p role="status">Chargement des contrats…</p>
         : <div className="lists-candidates print-add-candidates">
-          {candidates.slice(0, limit).map(contract => {
+          <ResultRows empty={<p className="lists-empty">Aucun contrat trouvé.</p>}>{candidates.slice(0, limit).map(contract => {
             const name = `${formatFirstName(contract.firstName)} ${formatLastName(contract.lastName)}`.trim() || contract.nif || contract.id;
             return <label className="lists-candidate" key={contract.id}>
               <input type="checkbox" aria-label={name} checked={selected.has(contract.id)} onChange={event => {
@@ -40,8 +41,7 @@ export function PrintAddContractsDialog({ workspaceId, contracts, onAdd, onClose
               <span><strong>{name}</strong><small>{[contract.nif, contract.position, contract.assignment].filter(Boolean).join(" · ")}</small></span>
               <b>{contract.durationMonths} mois</b>
             </label>;
-          })}
-          {!candidates.length && <p className="lists-empty">Aucun contrat trouvé.</p>}
+          })}</ResultRows>
           {candidates.length > limit && <button className="btn btn-outline" onClick={() => setLimit(value => value + 50)}>Afficher plus</button>}
         </div>}
       {lists.isError && <p className="lists-error" role="alert">Listes indisponibles. <button onClick={() => void lists.refetch()}>Réessayer</button></p>}

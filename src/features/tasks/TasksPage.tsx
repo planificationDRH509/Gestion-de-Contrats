@@ -1,3 +1,4 @@
+import { AnimatedCount, ResultRows } from "../../app/ui/resultMotion";
 import {
   useEffect,
   useMemo,
@@ -502,7 +503,7 @@ export function TasksPage() {
                   <button
                     key={suggestion.id}
                     type="button"
-                    className={`task-mention-option${index === highlightedIndex ? " is-active" : ""}`}
+                    className={`task-mention-option search-options-enter${index === highlightedIndex ? " is-active" : ""}`}
                     role="option"
                     aria-selected={index === highlightedIndex}
                     onMouseDown={(event) => event.preventDefault()}
@@ -534,7 +535,7 @@ export function TasksPage() {
                     <button
                       key={contract.id}
                       type="button"
-                      className={`task-mention-option task-contract-option${index === highlightedIndex ? " is-active" : ""}`}
+                      className={`task-mention-option search-options-enter task-contract-option${index === highlightedIndex ? " is-active" : ""}`}
                       role="option"
                       aria-selected={index === highlightedIndex}
                       onMouseDown={(event) => event.preventDefault()}
@@ -644,7 +645,7 @@ export function TasksPage() {
           <div>
             <h2>Tâches</h2>
             <span>
-              {todoCount} à faire · {inProgressCount} en cours · {completedCount} terminée
+              <AnimatedCount value={todoCount} /> à faire · <AnimatedCount value={inProgressCount} /> en cours · <AnimatedCount value={completedCount} /> terminée
               {completedCount === 1 ? "" : "s"}
             </span>
           </div>
@@ -698,8 +699,8 @@ export function TasksPage() {
             <span className="material-symbols-rounded is-spinning">sync</span>
             Synchronisation de votre liste…
           </div>
-        ) : view === "list" && visibleTasks.length === 0 ? (
-          <div className="tasks-empty-state">
+        ) : view === "list" ? (
+          <ResultRows className="tasks-list" empty={<div className="tasks-empty-state">
             <span className="material-symbols-rounded">
               {filter === "done" ? "task_alt" : "checklist"}
             </span>
@@ -711,9 +712,7 @@ export function TasksPage() {
                   : "Aucune tâche dans cet état"}
             </h3>
 
-          </div>
-        ) : view === "list" ? (
-          <div className="tasks-list">
+          </div>}>
             {visibleTasks.map((task) => {
               const received = task.createdBy !== user?.id;
               return (
@@ -779,7 +778,7 @@ export function TasksPage() {
                 </article>
               );
             })}
-          </div>
+          </ResultRows>
         ) : (
           <div className="tasks-kanban" aria-label="Tableau Kanban">
             {TASK_COLUMNS.map((column) => {
@@ -800,16 +799,15 @@ export function TasksPage() {
                   <header className="kanban-column-header">
                     <span className="material-symbols-rounded">{column.icon}</span>
                     <h3>{column.label}</h3>
-                    <span className="kanban-count">{columnTasks.length}</span>
+                    <span className="kanban-count"><AnimatedCount value={columnTasks.length} /></span>
                   </header>
                   <div className="kanban-column-body">
-                    {columnTasks.length === 0 ? (
+                    <ResultRows empty={
                       <div className="kanban-column-empty">
                         <span className="material-symbols-rounded">move_to_inbox</span>
                         Glissez une tâche ici
                       </div>
-                    ) : (
-                      columnTasks.map((task) => {
+                    }>{columnTasks.map((task) => {
                         const received = task.createdBy !== user?.id;
                         return (
                           <article
@@ -866,8 +864,7 @@ export function TasksPage() {
                             </div>
                           </article>
                         );
-                      })
-                    )}
+                      })}</ResultRows>
                   </div>
                 </section>
               );
@@ -882,13 +879,13 @@ export function TasksPage() {
           <input className="input" type="search" aria-label="Rechercher les notes" placeholder="Rechercher…" value={noteSearch} onChange={event => setNoteSearch(event.target.value)} />
           <button className="btn btn-primary" disabled={sessionUnavailable || isBusy} onClick={() => { setNewNote(true); setEditingTask(null); setEditContent(""); setEditNotes(""); setActionError(null); dialogRef.current?.showModal(); }}>Nouvelle note</button>
         </div>
-        {tasksQuery.isLoading ? <p role="status">Chargement…</p> : notes.length === 0 ? <div className="tasks-empty-state"><h3>{noteSearch.trim() ? "Aucun résultat" : "Aucune note"}</h3></div> : <div className="notes-grid">{notes.map(note => <article className="card note-card" key={note.id}>
+        {tasksQuery.isLoading ? <p role="status">Chargement…</p> : <ResultRows className="notes-grid" empty={<div className="tasks-empty-state"><h3>{noteSearch.trim() ? "Aucun résultat" : "Aucune note"}</h3></div>}>{notes.map(note => <article className="card note-card" key={note.id}>
           <button type="button" className="note-open-button note-body-button" disabled={isBusy} onClick={() => openEditor(note)}>{noteText(note)}</button>
           <div className="notes-toolbar"><time>{taskDateFormatter.format(new Date(note.updatedAt))}</time>
             <button className="task-edit-button" aria-label="Modifier la note" disabled={isBusy} onClick={() => openEditor(note)}><span className="material-symbols-rounded" aria-hidden="true">edit</span></button>
             <button className="task-delete-button" aria-label="Supprimer la note" disabled={isBusy} onClick={() => void removeTask(note.id, true)}><span className="material-symbols-rounded" aria-hidden="true">delete</span></button>
           </div>
-        </article>)}</div>}
+        </article>)}</ResultRows>}
       </section>
       </div>
       <dialog ref={dialogRef} className="task-editor-dialog" aria-labelledby="task-editor-title" onCancel={event => { event.preventDefault(); closeEditor(); }}>

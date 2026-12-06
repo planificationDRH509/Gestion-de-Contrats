@@ -1,3 +1,4 @@
+import { ResultRows } from "../../app/ui/resultMotion";
 import { InstitutionsPage } from "../institutions/InstitutionsPage";
 import { SalaryGridPage } from "../salary-grid/SalaryGridPage";
 import { useEffect, useMemo, useState } from "react";
@@ -253,7 +254,7 @@ function AddressesPanel() {
       </div>
       <div className="sug-list">
         {isLoading && <div className="sug-empty">Chargement...</div>}
-        {visibleItems.map(item => (
+        <ResultRows empty={!isLoading && <div className="sug-empty">Aucune adresse trouvée.</div>}>{visibleItems.map(item => (
           <div key={item.id} className="sug-item" style={{ flexDirection: editId === item.id ? 'column' : 'row', alignItems: editId === item.id ? 'stretch' : 'center', gap: 4 }}>
             {editId === item.id ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8, flex: 1 }}>
@@ -296,10 +297,7 @@ function AddressesPanel() {
               </>
             )}
           </div>
-        ))}
-        {!isLoading && visibleItems.length === 0 && (
-          <div className="sug-empty">Aucune adresse trouvée.</div>
-        )}
+        ))}</ResultRows>
       </div>
     </div>
   );

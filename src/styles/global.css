@@ -6301,6 +6301,38 @@ button {
   gap: 6px;
 }
 
+.contracts-search-more {
+  display: grid;
+  justify-items: center;
+  margin-top: 4px;
+  border-top: 1px solid var(--border);
+  color: var(--ink-muted);
+  font-size: .85rem;
+}
+
+.contracts-search-more button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.contracts-search-more button:is(:hover, :focus-visible) {
+  background: var(--accent-soft);
+}
+
+.contracts-search-more .material-symbols-rounded {
+  font-size: 19px;
+}
+
 .contracts-page .contracts-header {
   padding: 2px 6px 8px;
 }

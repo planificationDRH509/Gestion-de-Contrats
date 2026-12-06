@@ -1,3 +1,4 @@
+import { AnimatedCount, useReducedMotion } from "../../app/ui/resultMotion";
 import { useEffect, useMemo, useState } from "react";
 import { getWorkspaceSyncMetadata } from "../../data/local/offlineStore";
 import { useAuth } from "../auth/auth";
@@ -107,7 +108,7 @@ function formatCompactHtg(value: number) {
 interface FinancialMetricCardProps {
   icon: string;
   label: string;
-  value: string;
+  value: number;
   exactValue: string;
   detail: string;
   tone: "gold" | "green" | "blue" | "purple";
@@ -133,7 +134,7 @@ function FinancialMetricCard({
         </div>
         <div className="financial-metric-copy">
           <span>{label}</span>
-          <strong title={exactValue}>{value}</strong>
+          <strong title={exactValue}><AnimatedCount value={value} format={formatCompactHtg} /></strong>
           <small>{detail}</small>
         </div>
       </div>
@@ -142,6 +143,8 @@ function FinancialMetricCard({
 }
 
 export function StatisticsPage() {
+  const reducedMotion = useReducedMotion();
+  const chartMotion = { isAnimationActive: !reducedMotion, animationBegin: 0, animationDuration: 250, animationEasing: "ease-out" as const };
   const { user } = useAuth();
   const workspaceId = user?.workspaceId ?? "";
   const { data: usersData } = useAppUsers();
@@ -732,15 +735,18 @@ export function StatisticsPage() {
         .gender-fill-male {
           height: 100%;
           background: linear-gradient(90deg, #3b82f6, #60a5fa);
-          transition: width 0.8s cubic-bezier(0.16, 1, 0.3, 1);
+          transition: width 0.25s cubic-bezier(0.16, 1, 0.3, 1);
           box-shadow: 0 0 10px rgba(59, 130, 246, 0.3);
         }
 
         .gender-fill-female {
           height: 100%;
           background: linear-gradient(90deg, #f472b6, #ec4899);
-          transition: width 0.8s cubic-bezier(0.16, 1, 0.3, 1);
+          transition: width 0.25s cubic-bezier(0.16, 1, 0.3, 1);
           box-shadow: 0 0 10px rgba(236, 72, 153, 0.3);
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .gender-fill-male, .gender-fill-female, .statistics-page .premium-card { transition: none; animation: none; }
         }
       ` }} />
 
@@ -1008,9 +1014,9 @@ export function StatisticsPage() {
               </div>
               <div>
                 <div style={{ fontSize: '11px', color: 'var(--ink-muted)', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '2px' }}>Total Contrats</div>
-                <div style={{ fontSize: '26px', fontWeight: '900', color: 'var(--ink)', fontFamily: 'var(--font-heading)', letterSpacing: '-0.02em', lineHeight: 1.1 }}>{totalContracts}</div>
+                <div style={{ fontSize: '26px', fontWeight: '900', color: 'var(--ink)', fontFamily: 'var(--font-heading)', letterSpacing: '-0.02em', lineHeight: 1.1 }}><AnimatedCount value={totalContracts} /></div>
                 <div style={{ fontSize: '11.5px', color: 'var(--success)', fontWeight: '600', marginTop: '4px' }}>
-                  {contracts.filter(c => c.status === 'signe').length} validés & signés
+                  <AnimatedCount value={contracts.filter(c => c.status === 'signe').length} /> validés & signés
                 </div>
               </div>
             </PremiumCard>
@@ -1035,7 +1041,7 @@ export function StatisticsPage() {
               </div>
               <div>
                 <div style={{ fontSize: '11px', color: 'var(--ink-muted)', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '2px' }}>Affectations</div>
-                <div style={{ fontSize: '26px', fontWeight: '900', color: 'var(--ink)', fontFamily: 'var(--font-heading)', letterSpacing: '-0.02em', lineHeight: 1.1 }}>{uniqueAssignments.length}</div>
+                <div style={{ fontSize: '26px', fontWeight: '900', color: 'var(--ink)', fontFamily: 'var(--font-heading)', letterSpacing: '-0.02em', lineHeight: 1.1 }}><AnimatedCount value={uniqueAssignments.length} /></div>
                 <div style={{ fontSize: '11.5px', color: 'var(--ink-muted)', fontWeight: '600', marginTop: '4px' }}>
                   Départements distincts
                 </div>
@@ -1062,7 +1068,7 @@ export function StatisticsPage() {
               </div>
               <div>
                 <div style={{ fontSize: '11px', color: 'var(--ink-muted)', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '2px' }}>Collaborateurs</div>
-                <div style={{ fontSize: '26px', fontWeight: '900', color: 'var(--ink)', fontFamily: 'var(--font-heading)', letterSpacing: '-0.02em', lineHeight: 1.1 }}>{createdByData.length}</div>
+                <div style={{ fontSize: '26px', fontWeight: '900', color: 'var(--ink)', fontFamily: 'var(--font-heading)', letterSpacing: '-0.02em', lineHeight: 1.1 }}><AnimatedCount value={createdByData.length} /></div>
                 <div style={{ fontSize: '11.5px', color: 'var(--warning)', fontWeight: '600', marginTop: '4px' }}>
                   Opérateurs actifs
                 </div>
@@ -1091,16 +1097,16 @@ export function StatisticsPage() {
               <div style={{ flex: 1 }}>
                 <div style={{ fontSize: '11px', color: 'var(--ink-muted)', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '4px' }}>Mixité H/F</div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
-                  <span style={{ fontSize: '14px', fontWeight: '800', color: '#3b82f6' }}>{hommePct}% <span style={{ fontSize: '11px', fontWeight: 500 }}>H ({hommeCount})</span></span>
+                  <span style={{ fontSize: '14px', fontWeight: '800', color: '#3b82f6' }}><AnimatedCount value={hommePct} />% <span style={{ fontSize: '11px', fontWeight: 500 }}>H (<AnimatedCount value={hommeCount} />)</span></span>
                   <span style={{ fontSize: '10px', background: parityBg, color: parityColor, padding: '2px 8px', borderRadius: '8px', fontWeight: '700' }}>
                     {parityLabel}
                   </span>
-                  <span style={{ fontSize: '14px', fontWeight: '800', color: '#ec4899' }}>{femmePct}% <span style={{ fontSize: '11px', fontWeight: 500 }}>F ({femmeCount})</span></span>
+                  <span style={{ fontSize: '14px', fontWeight: '800', color: '#ec4899' }}><AnimatedCount value={femmePct} />% <span style={{ fontSize: '11px', fontWeight: 500 }}>F (<AnimatedCount value={femmeCount} />)</span></span>
                 </div>
                 {/* Custom glowing progress bar */}
                 <div className="parity-progress-bar">
-                  <div className="gender-fill-male" style={{ width: `${hommePct}%` }} />
-                  <div className="gender-fill-female" style={{ width: `${femmePct}%` }} />
+                  <div className="gender-fill-male" style={{ width: `$<AnimatedCount value={hommePct} />%` }} />
+                  <div className="gender-fill-female" style={{ width: `$<AnimatedCount value={femmePct} />%` }} />
                 </div>
               </div>
             </PremiumCard>
@@ -1149,7 +1155,7 @@ export function StatisticsPage() {
                     <YAxis {...countAxis} width={56} />
 
                     <Tooltip content={<CustomTooltip />} />
-                    <Area
+                    <Area {...chartMotion}
                       type="monotone"
                       dataKey="count"
                       name="Contrats"
@@ -1213,7 +1219,7 @@ export function StatisticsPage() {
               <FinancialMetricCard
                 icon="account_balance_wallet"
                 label="Budget total engagé"
-                value={formatCompactHtg(financialStats.totalCommittedBudget)}
+                value={financialStats.totalCommittedBudget}
                 exactValue={formatHtg(financialStats.totalCommittedBudget)}
                 detail={`${formatCompactHtg(financialStats.monthlySalaryBase)} de salaires mensuels cumulés`}
                 tone="gold"
@@ -1221,7 +1227,7 @@ export function StatisticsPage() {
               <FinancialMetricCard
                 icon="calendar_month"
                 label="Projection de l'exercice"
-                value={formatCompactHtg(financialStats.fiscalYearProjectedBudget)}
+                value={financialStats.fiscalYearProjectedBudget}
                 exactValue={formatHtg(financialStats.fiscalYearProjectedBudget)}
                 detail={`Charge estimée pour l'exercice ${fiscalYear}`}
                 tone="green"
@@ -1229,7 +1235,7 @@ export function StatisticsPage() {
               <FinancialMetricCard
                 icon="monitoring"
                 label="Pic mensuel projeté"
-                value={formatCompactHtg(financialStats.peakMonthlyBudget)}
+                value={financialStats.peakMonthlyBudget}
                 exactValue={formatHtg(financialStats.peakMonthlyBudget)}
                 detail={financialStats.peakMonthLabel || "Aucun mois actif"}
                 tone="blue"
@@ -1237,7 +1243,7 @@ export function StatisticsPage() {
               <FinancialMetricCard
                 icon="request_quote"
                 label="Coût moyen par contrat"
-                value={formatCompactHtg(financialStats.averageContractBudget)}
+                value={financialStats.averageContractBudget}
                 exactValue={formatHtg(financialStats.averageContractBudget)}
                 detail={`${financialStats.validContracts} contrat${financialStats.validContracts > 1 ? "s" : ""} valorisé${financialStats.validContracts > 1 ? "s" : ""}`}
                 tone="purple"
@@ -1306,7 +1312,7 @@ export function StatisticsPage() {
                         tickFormatter={(value) => COMPACT_NUMBER_FORMATTER.format(value)}
                       />
                       <Tooltip content={<BudgetTooltip />} />
-                      <Area
+                      <Area {...chartMotion}
                         type="monotone"
                         dataKey="monthlyBudget"
                         name="Budget mensuel"
@@ -1380,7 +1386,7 @@ export function StatisticsPage() {
                     <XAxis type="number" {...countAxis} minTickGap={28} />
                     <YAxis dataKey="name" type="category" width={140} interval={0} tickLine={false} axisLine={false} tick={<CategoryTick />} />
                     <Tooltip content={<CustomTooltip />} cursor={{ fill: 'var(--surface-sunken)', opacity: 0.4 }} />
-                    <Bar dataKey="count" fill="url(#emeraldTeal)" radius={[0, 6, 6, 0]} barSize={20} />
+                    <Bar {...chartMotion} dataKey="count" fill="url(#emeraldTeal)" radius={[0, 6, 6, 0]} barSize={20} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
@@ -1403,7 +1409,7 @@ export function StatisticsPage() {
                     <XAxis type="number" {...countAxis} minTickGap={28} />
                     <YAxis dataKey="name" type="category" width={140} interval={0} tickLine={false} axisLine={false} tick={<CategoryTick />} />
                     <Tooltip content={<CustomTooltip />} cursor={{ fill: 'var(--surface-sunken)', opacity: 0.4 }} />
-                    <Bar dataKey="count" fill="url(#orangeRose)" radius={[0, 8, 8, 0]} barSize={16}>
+                    <Bar {...chartMotion} dataKey="count" fill="url(#orangeRose)" radius={[0, 8, 8, 0]} barSize={16}>
                       {statusData.map((_, index) => (
                         <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
                       ))}
@@ -1430,7 +1436,7 @@ export function StatisticsPage() {
                     <XAxis type="number" {...countAxis} minTickGap={28} />
                     <YAxis dataKey="name" type="category" width={140} interval={0} tickLine={false} axisLine={false} tick={<CategoryTick />} />
                     <Tooltip content={<CustomTooltip />} cursor={{ fill: 'var(--surface-sunken)', opacity: 0.4 }} />
-                    <Bar dataKey="count" fill="url(#royalBlue)" radius={[0, 6, 6, 0]} barSize={16}>
+                    <Bar {...chartMotion} dataKey="count" fill="url(#royalBlue)" radius={[0, 6, 6, 0]} barSize={16}>
                       {createdByData.map((_, index) => (
                         <Cell key={`cell-${index}`} fill={COLORS[(index + 3) % COLORS.length]} />
                       ))}
@@ -1457,7 +1463,7 @@ export function StatisticsPage() {
                     <XAxis type="number" {...countAxis} minTickGap={28} />
                     <YAxis dataKey="name" type="category" width={140} interval={0} tickLine={false} axisLine={false} tick={<CategoryTick />} />
                     <Tooltip content={<CustomTooltip />} cursor={{ fill: "var(--surface-sunken)" }} />
-                    <Bar dataKey="count" fill="url(#cyanBlue)" radius={[0, 6, 6, 0]} barSize={12}>
+                    <Bar {...chartMotion} dataKey="count" fill="url(#cyanBlue)" radius={[0, 6, 6, 0]} barSize={12}>
                       {positionData.map((_, index) => (
                         <Cell key={`cell-${index}`} fill={COLORS[(index + 1) % COLORS.length]} />
                       ))}
@@ -1484,7 +1490,7 @@ export function StatisticsPage() {
                     <XAxis type="number" {...countAxis} minTickGap={28} />
                     <YAxis dataKey="name" type="category" width={140} interval={0} tickLine={false} axisLine={false} tick={<CategoryTick />} />
                     <Tooltip content={<CustomTooltip />} cursor={{ fill: "var(--surface-sunken)" }} />
-                    <Bar dataKey="count" fill="#14b8a6" radius={[0, 6, 6, 0]} barSize={24} />
+                    <Bar {...chartMotion} dataKey="count" fill="#14b8a6" radius={[0, 6, 6, 0]} barSize={24} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
@@ -1503,7 +1509,7 @@ export function StatisticsPage() {
               <div style={{ height: "300px", position: "relative" }}>
                 <ResponsiveContainer width="100%" height="100%">
                   <PieChart>
-                    <Pie
+                    <Pie {...chartMotion}
                       data={genderData}
                       cx="50%"
                       cy="45%"
@@ -1538,7 +1544,7 @@ export function StatisticsPage() {
                   textAlign: 'center',
                   pointerEvents: 'none'
                 }}>
-                  <div style={{ fontSize: '24px', fontWeight: '950', color: 'var(--ink)', fontFamily: 'var(--font-heading)', lineHeight: '1' }}>{totalContracts}</div>
+                  <div style={{ fontSize: '24px', fontWeight: '950', color: 'var(--ink)', fontFamily: 'var(--font-heading)', lineHeight: '1' }}><AnimatedCount value={totalContracts} /></div>
                   <div style={{ fontSize: '9px', color: 'var(--ink-muted)', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.05em', marginTop: '2px' }}>Total</div>
                 </div>
               </div>

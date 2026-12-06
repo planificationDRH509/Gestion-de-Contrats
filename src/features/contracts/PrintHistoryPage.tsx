@@ -1,3 +1,4 @@
+import { AnimatedCount, ResultRows } from "../../app/ui/resultMotion";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { ArrowLeft, ArrowUpRight, FolderOpen, Plus, Printer, ReceiptText, Search, Trash2, X } from "lucide-react";
@@ -251,7 +252,7 @@ export function PrintHistoryPage() {
       <header className="history-page-heading">
         <div className="history-page-title">
           <button type="button" className="btn btn-outline" aria-label="Retour aux contrats" title="Retour aux contrats" onClick={() => navigate("/app/contrats")}><ArrowLeft size={18} /></button>
-          <div><h1>Historique d'Impressions</h1><span>{printHistoryGroups.length} impression{printHistoryGroups.length !== 1 ? "s" : ""} · {printHistory.length} contrat{printHistory.length !== 1 ? "s" : ""}</span></div>
+          <div><h1>Historique d'Impressions</h1><span><AnimatedCount value={printHistoryGroups.length} /> impression{printHistoryGroups.length !== 1 ? "s" : ""} · <AnimatedCount value={printHistory.length} /> contrat{printHistory.length !== 1 ? "s" : ""}</span></div>
         </div>
         <div className="toolbar">
           <button type="button" className="btn btn-outline" onClick={openManualEntryForm}><Plus size={16} />Ajouter</button>
@@ -265,7 +266,7 @@ export function PrintHistoryPage() {
           <input type="search" aria-label="Rechercher dans l’historique" placeholder="Rechercher un nom, un NIF, un titre…" value={search} onChange={event => setSearch(event.target.value)} />
         </div>
         <div className="history-table-head" aria-hidden="true"><span>Impression</span><span>Date</span><span>État</span><span /></div>
-        <div className="history-page-list">
+        <ResultRows className="history-page-list">
           {groups.map(group => {
             const entry = group.entries[0];
             const label = group.isBatch ? `Lot de ${group.entries.length} contrats` : `${entry.firstName} ${entry.lastName}`.trim();
@@ -287,7 +288,7 @@ export function PrintHistoryPage() {
               </article>
             );
           })}
-        </div>
+        </ResultRows>
         {!groups.length && <div className="history-page-empty"><ReceiptText size={32} aria-hidden="true" /><p>{query ? "Aucune impression trouvée." : "Aucune impression enregistrée."}</p></div>}
       </section>
       {actionMessage && <div className="history-page-message" role="status">{actionMessage}</div>}

@@ -1,5 +1,5 @@
 import { overlayReferences } from '../../data/local/referenceOverlay';
-import { applySuggestionPrefix, joinSuggestionPrefix, normalizeSuggestionGrammarValue, stripSuggestionPrefix } from '../../lib/suggestionPrefixes';
+import { applySuggestionPrefix, joinSuggestionPrefix, knownInstitutionPrefix, normalizeSuggestionGrammarValue, stripSuggestionPrefix } from '../../lib/suggestionPrefixes';
 
 export const INSTITUTION_PREPOSITION_FAMILIES = [
   { id: 'hospital', label: 'Hôpital', prefix: 'à l’', pattern: /^(?:hopital|hcr)\b/ },
@@ -60,4 +60,39 @@ export function formatInstitutionAssignment(value: string, rules = readInstituti
   const prefix = rules.find(r => r.family === family.id)?.prefix ?? family.prefix;
   const label = stripSuggestionPrefix(value, 'institution').replace(/^(?:l['’]|le\s+|la\s+)/i, '');
   return joinSuggestionPrefix(prefix, label);
+}
+
+function articleFromPrefix(prefix = '') {
+  const end = normalizeSuggestionGrammarValue(prefix).match(/(?:^|\s)(le|au|du|la|l'|les|aux|des)$/)?.[1];
+  if (end === 'aux' || end === 'des' || end === 'les') return 'les';
+  if (end === 'au' || end === 'du' || end === 'le') return 'le';
+  if (end === "l'") return 'l’';
+  if (end === 'la') return 'la';
+}
+
+export function splitInstitutionName(value: string) {
+  const location = value.trim().replace(/\s+/g, ' ')
+    .replace(/^(?:au sein|auprès|au niveau|près)\s+(?=de\s|du\s|des\s|d['’])/i, '');
+  const name = stripSuggestionPrefix(location, 'institution').replace(/^(?:l['’]|(?:le|la|les)\s+)/i, '').trim();
+  return { name, article: articleFromPrefix(location.slice(0, location.length - name.length)) };
+}
+
+export function contractInstitutionForms(value: string, rules: InstitutionPrepositionRule[], suggestion?: { label: string; prefix?: string | null }) {
+  const { name, article: writtenArticle } = splitInstitutionName(value);
+  const family = institutionPrepositionFamily(name);
+  const configuredPrefix = (family && rules.find(rule => rule.family === family.id)?.prefix) || suggestion?.prefix;
+  const catalogue = suggestion && splitInstitutionName(suggestion.label);
+  const sameName = catalogue && normalizeSuggestionGrammarValue(catalogue.name) === normalizeSuggestionGrammarValue(name);
+  const namedArticle = writtenArticle ?? (sameName ? catalogue.article : undefined);
+  // Explicit plurals matter for invariable names (les UAS, les Palais). For a known noun,
+  // its grammatical article is independent of the wording chosen for a location prefix.
+  const article = namedArticle === 'les' ? 'les' : articleFromPrefix(knownInstitutionPrefix(name))
+    ?? articleFromPrefix(configuredPrefix ?? '') ?? namedArticle ?? articleFromPrefix(family?.prefix);
+  if (!name || !article) {
+    const subject = name ? `l’établissement « ${name} »` : 'l’établissement d’affectation';
+    return { subject, of: `de ${subject}`, needs: 'a besoin' };
+  }
+  const subject = joinSuggestionPrefix(article, name);
+  const of = article === 'les' ? `des ${name}` : article === 'le' ? `du ${name}` : `de ${subject}`;
+  return { subject, of, needs: article === 'les' ? 'ont besoin' : 'a besoin' };
 }

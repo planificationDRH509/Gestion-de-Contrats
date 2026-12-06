@@ -1,3 +1,4 @@
+import { AnimatedCount, ResultRows } from "../../app/ui/resultMotion";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../auth/auth";
@@ -120,16 +121,16 @@ export function ListDetail({ list, onDeleted, onBack }: { list: ContractList; on
         <button className="btn btn-outline" onClick={() => ask("remove")} disabled={operation.isPending}>Retirer</button>
         <button className="lists-icon-button" aria-label="Annuler la sélection" onClick={() => setSelected([])}><ListIcon name="close" /></button>
       </div>}
-      {isMobile ? <div className="lists-mobile-members">{visibleMembers.map(member => <article key={member.id}><div><strong>{formatLastName(member.lastName)} {formatFirstName(member.firstName)}</strong><span>{member.position}</span><small>{member.nif}</small></div><b>{formatCurrency(member.salaryNumber)}<small> HTG / mois</small></b></article>)}</div>
+      {isMobile ? <ResultRows className="lists-mobile-members">{visibleMembers.map(member => <article key={member.id}><div><strong>{formatLastName(member.lastName)} {formatFirstName(member.firstName)}</strong><span>{member.position}</span><small>{member.nif}</small></div><b>{formatCurrency(member.salaryNumber)}<small> HTG / mois</small></b></article>)}</ResultRows>
         : <div className="lists-table-scroll"><table className="lists-members-table"><thead><tr>
           {editable && <th className="lists-checkbox-cell"><input ref={selectAllRef} aria-label="Sélectionner tous les contrats affichés" type="checkbox" checked={allChecked} onChange={event => setSelected(ids => event.target.checked ? [...new Set([...ids, ...visibleMembers.map(member => member.id)])] : ids.filter(id => !visibleMembers.some(member => member.id === id)))} /></th>}
           <th>Nom et prénom</th><th>NIF</th><th>Titre</th><th>Salaire mensuel</th>
-        </tr></thead><tbody>{visibleMembers.map(member => <tr key={member.id} className={selected.includes(member.id) && editable ? "is-selected" : ""}>
+        </tr></thead><ResultRows as="tbody">{visibleMembers.map(member => <tr key={member.id} className={selected.includes(member.id) && editable ? "is-selected" : ""}>
           {editable && <td className="lists-checkbox-cell"><input type="checkbox" aria-label={`Sélectionner ${member.firstName} ${member.lastName}`} checked={selected.includes(member.id)} onChange={event => setSelected(ids => event.target.checked ? [...ids, member.id] : ids.filter(id => id !== member.id))} /></td>}
           <td><Link to={`/app/contrats/${encodeURIComponent(member.id)}`}>{formatLastName(member.lastName)} {formatFirstName(member.firstName)}</Link></td><td>{member.nif}</td><td>{member.position}</td><td>{formatCurrency(member.salaryNumber)} HTG</td>
-        </tr>)}</tbody></table></div>}
+        </tr>)}</ResultRows></table></div>}
       {!visibleMembers.length && <div className="lists-empty"><ListIcon name={search ? "search_off" : "description"} /><h3>{search ? "Aucun contrat trouvé" : "Cette liste est vide"}</h3>{search && <button className="btn btn-outline" onClick={() => setSearch("")}>Effacer la recherche</button>}</div>}
-      {visibleMembers.length > 0 && <div className="lists-members-count">{visibleMembers.length} contrat{visibleMembers.length > 1 ? "s" : ""}{search && ` sur ${members.length}`}</div>}
+      {visibleMembers.length > 0 && <div className="lists-members-count"><AnimatedCount value={visibleMembers.length} /> contrat{visibleMembers.length > 1 ? "s" : ""}{search && ` sur ${members.length}`}</div>}
     </>}
     {editingVisa && editable && <ListDialog title="Modifier le visa" busy={operation.isPending} onClose={() => setEditingVisa(false)}>
       <form onSubmit={event => { event.preventDefault(); void run({ action: "visa", visaNumber: visa.trim() }); }}>

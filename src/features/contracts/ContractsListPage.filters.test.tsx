@@ -1,6 +1,6 @@
 import type { Contract } from "../../data/types";
 import type { ContractList } from "../lists/listModel";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
@@ -167,7 +167,7 @@ describe("contract list filters", () => {
     await userEvent.click(screen.getByRole("menuitemradio", { name: "Tous les contrats" }));
     expect(badge).toHaveTextContent("130");
     await userEvent.type(screen.getByRole("searchbox", { name: "Rechercher par nom, NIF ou NINU" }), "Jean");
-    expect(badge).toHaveTextContent("0");
+    await waitFor(() => expect(badge).toHaveTextContent("0"));
     await userEvent.click(screen.getByRole("button", { name: "Réinitialiser" }));
     expect(badge).toHaveTextContent("130");
   });

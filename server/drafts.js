@@ -11,11 +11,13 @@ import { createHash } from 'node:crypto';
 import { CONTRACT_DRAFTS_2026 } from '../src/lib/contractDrafts2026';
 import { LEGACY_DRAFT, validateDraft } from '../src/lib/drafts';
 var protectDraftContent = "\n  CREATE TRIGGER IF NOT EXISTS draft_content_immutable BEFORE UPDATE ON contract_drafts\n    BEGIN SELECT RAISE(ABORT,'Enregistrez un nouveau draft.'); END;\n";
-// Identify only the three previously seeded layouts, including their full text.
+// Identify only previously seeded versions, including their full text.
 var previousPrintLayouts = new Set([
     'eaa7fcec66f5fbdb1c708e832e2c2f83288c076e19f12e826a32214f94a2f2da',
     'faa10000558300e4e129f5e9d92139d5260a22ed764d134fafbe7b5c9e820ee4',
     'fe2ac27147936a93aab1ff5f29a4927988c28963131d9be497abb37d4356aa9e',
+    'ce67d23d0fcbfb39b5a9f639c8274d2c07543499720acf58c878ce7d20a6ba8e',
+    'c1ade1dd890657caf1e99453e1a3c304a7cbc9093869428c6d2f9bc63928fe2e',
 ]);
 export function initializeDrafts(db) {
     db.exec("\n    CREATE TABLE IF NOT EXISTS contract_drafts (\n      id TEXT PRIMARY KEY CHECK(length(id) BETWEEN 1 AND 150 AND id NOT GLOB '*[^a-zA-Z0-9_-]*'),\n      name TEXT NOT NULL CHECK(length(trim(name)) BETWEEN 1 AND 200),\n      html TEXT NOT NULL CHECK(length(trim(html)) BETWEEN 1 AND 500000),\n      css TEXT NOT NULL CHECK(length(css)<=200000), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP\n    );\n    CREATE TABLE IF NOT EXISTS current_contract_draft (\n      singleton INTEGER PRIMARY KEY CHECK(singleton=1),\n      draft_id TEXT NOT NULL REFERENCES contract_drafts(id) ON DELETE RESTRICT\n    );\n    ".concat(protectDraftContent, "\n  "));
@@ -28,9 +30,9 @@ export function initializeDrafts(db) {
         }
         var previousName = 'Contrat de service — référence';
         var renameReference = db.prepare('SELECT 1 FROM contract_drafts WHERE id=? AND name=?').get(LEGACY_DRAFT.id, previousName);
-        var readPrevious_1 = db.prepare('SELECT html,css FROM contract_drafts WHERE id=? AND css<>?');
+        var readPrevious_1 = db.prepare('SELECT html,css FROM contract_drafts WHERE id=? AND (css<>? OR html<>?)');
         var revisedLayouts = CONTRACT_DRAFTS_2026.filter(function (draft) {
-            var previous = readPrevious_1.get(draft.id, draft.css);
+            var previous = readPrevious_1.get(draft.id, draft.css, draft.html);
             if (!previous)
                 return false;
             var checksum = createHash('sha256').update(previous.html).update('\0').update(previous.css).digest('hex');

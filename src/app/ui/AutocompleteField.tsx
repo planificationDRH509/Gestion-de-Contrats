@@ -127,7 +127,7 @@ const AutocompleteOption = memo(function AutocompleteOption({
     <div
       role="option"
       aria-selected={active}
-      className={`autocomplete-item${active ? " active" : ""}${isFeatured ? " featured" : ""}${item.isCustom ? " custom" : ""}`}
+      className={`autocomplete-item search-options-enter${active ? " active" : ""}${isFeatured ? " featured" : ""}${item.isCustom ? " custom" : ""}`}
       onMouseEnter={() => onHighlight(index)}
       onMouseDown={(e) => {
         e.preventDefault();
@@ -429,7 +429,7 @@ export function AutocompleteField({
     <div className="autocomplete-dropdown" ref={listRef}>
       {visibleItems.map((item, index) => (
         <AutocompleteOption
-          key={`${item.id}-${index}`}
+          key={JSON.stringify([item.id, item.label, item.sublabel])}
           item={item}
           index={index}
           active={index === activeIndex}

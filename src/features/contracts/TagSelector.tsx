@@ -87,7 +87,7 @@ export function TagSelector({ workspaceId, selectedTags, onAssignTag, onRemoveTa
                     <button
                       key={tag.id}
                       type="button"
-                      className="w-full text-left px-4 py-2 text-sm hover:bg-gray-50 flex items-center gap-2"
+                      className="search-options-enter w-full text-left px-4 py-2 text-sm hover:bg-gray-50 flex items-center gap-2"
                       onClick={(e) => {
                         e.preventDefault();
                         onAssignTag(tag);
@@ -105,7 +105,7 @@ export function TagSelector({ workspaceId, selectedTags, onAssignTag, onRemoveTa
                   {search.trim() && filteredTags.length === 0 && (
                     <button
                       type="button"
-                      className="w-full text-left px-4 py-2 text-sm text-blue-600 hover:bg-blue-50 flex items-center gap-2"
+                      className="search-options-enter w-full text-left px-4 py-2 text-sm text-blue-600 hover:bg-blue-50 flex items-center gap-2"
                       onClick={(e) => {
                         e.preventDefault();
                         handleCreate();

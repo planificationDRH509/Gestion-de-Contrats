@@ -8,11 +8,13 @@ const protectDraftContent = `
     BEGIN SELECT RAISE(ABORT,'Enregistrez un nouveau draft.'); END;
 `;
 
-// Identify only the three previously seeded layouts, including their full text.
+// Identify only previously seeded versions, including their full text.
 const previousPrintLayouts = new Set([
   'eaa7fcec66f5fbdb1c708e832e2c2f83288c076e19f12e826a32214f94a2f2da',
   'faa10000558300e4e129f5e9d92139d5260a22ed764d134fafbe7b5c9e820ee4',
   'fe2ac27147936a93aab1ff5f29a4927988c28963131d9be497abb37d4356aa9e',
+  'ce67d23d0fcbfb39b5a9f639c8274d2c07543499720acf58c878ce7d20a6ba8e',
+  'c1ade1dd890657caf1e99453e1a3c304a7cbc9093869428c6d2f9bc63928fe2e',
 ]);
 
 export function initializeDrafts(db: DatabaseSync) {
@@ -37,9 +39,9 @@ export function initializeDrafts(db: DatabaseSync) {
     }
     const previousName = 'Contrat de service — référence';
     const renameReference = db.prepare('SELECT 1 FROM contract_drafts WHERE id=? AND name=?').get(LEGACY_DRAFT.id, previousName);
-    const readPrevious = db.prepare('SELECT html,css FROM contract_drafts WHERE id=? AND css<>?');
+    const readPrevious = db.prepare('SELECT html,css FROM contract_drafts WHERE id=? AND (css<>? OR html<>?)');
     const revisedLayouts = CONTRACT_DRAFTS_2026.filter(draft => {
-      const previous = readPrevious.get(draft.id, draft.css) as { html: string; css: string } | undefined;
+      const previous = readPrevious.get(draft.id, draft.css, draft.html) as { html: string; css: string } | undefined;
       if (!previous) return false;
       const checksum = createHash('sha256').update(previous.html).update('\0').update(previous.css).digest('hex');
       return previousPrintLayouts.has(checksum);

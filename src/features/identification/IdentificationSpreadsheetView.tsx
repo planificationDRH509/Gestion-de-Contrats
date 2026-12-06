@@ -1,3 +1,4 @@
+import { AnimatedCount, ResultRows } from "../../app/ui/resultMotion";
 import { PersonAttachmentsDialog } from '../attachments/PersonAttachmentsDialog';
 import { PersonAttachmentsButton } from '../attachments/PersonAttachmentsButton';
 import { usePendingSync } from "../../lib/usePendingSync";
@@ -663,7 +664,7 @@ export function IdentificationSpreadsheetView({
           {searchQuery.trim() ? (
             <span className="contracts-sheet-stat is-accent">
               <span className="material-symbols-rounded">filter_alt</span>
-              {filteredIdentities.length} résultat{filteredIdentities.length > 1 ? "s" : ""}
+              <AnimatedCount value={filteredIdentities.length} /> résultat{filteredIdentities.length > 1 ? "s" : ""}
             </span>
           ) : null}
           <span className="contracts-sheet-stat">
@@ -847,11 +848,11 @@ export function IdentificationSpreadsheetView({
           <div className="contracts-sheet-divider" role="separator">
             <span className="material-symbols-rounded">database</span>
             <strong>Fiches enregistrées</strong>
-            <span>{filteredIdentities.length}</span>
+            <span><AnimatedCount value={filteredIdentities.length} /></span>
           </div>
 
           {/* Existing Rows (Paginated) */}
-          {paginatedIdentities.map(identity => {
+          <ResultRows>{paginatedIdentities.map(identity => {
             const isEditing = editingRowId === identity.nif;
             const draft = draftById[identity.nif] || toDraft(identity);
             const hasChanges = draftById[identity.nif] &&
@@ -972,7 +973,7 @@ export function IdentificationSpreadsheetView({
                 )}
               </ExistingIdentityRow>
             );
-          })}
+          })}</ResultRows>
 
           {filteredIdentities.length === 0 && searchQuery.trim() !== "" && (
             <div className="empty-state contracts-sheet-empty-state">
@@ -985,7 +986,7 @@ export function IdentificationSpreadsheetView({
       <div className="contracts-sheet-footer">
         <div className="contracts-sheet-footer-count">
           <span className="contracts-sheet-footer-dot" />
-          <strong>{filteredIdentities.length}</strong> fiche{filteredIdentities.length > 1 ? "s" : ""}
+          <strong><AnimatedCount value={filteredIdentities.length} /></strong> fiche{filteredIdentities.length > 1 ? "s" : ""}
           {searchQuery && <span>filtrée{filteredIdentities.length > 1 ? "s" : ""}</span>}
         </div>
         

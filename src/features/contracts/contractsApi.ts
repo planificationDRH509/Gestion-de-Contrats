@@ -115,13 +115,17 @@ export function useNifLookupQuery(rawNif: string | null, workspaceId: string) {
 const provider = getDataProvider();
 const usesSupabase = (import.meta.env.VITE_DATA_PROVIDER ?? "local") === "supabase";
 
+export function fetchContractsList(params: ContractListParams) {
+  return listContractsPinnedFirst(input => provider.contracts.list(input), params);
+}
+
 export function useContractsList(
   params: ContractListParams,
   options: { enabled?: boolean } = {}
 ) {
   return useQuery({
     queryKey: ["contracts", params],
-    queryFn: () => listContractsPinnedFirst((listParams) => provider.contracts.list(listParams), params),
+    queryFn: () => fetchContractsList(params),
     placeholderData: params.pinnedIds?.length ? undefined : keepPreviousData,
     initialData: usesSupabase && !params.pinnedIds?.length
       ? () => (params.all

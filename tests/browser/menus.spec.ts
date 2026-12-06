@@ -1,0 +1,104 @@
+import { expect, test, type Locator } from '@playwright/test';
+import { getFiscalYearForDate } from '../../src/lib/contractDateFilters';
+
+for (const touch of [false, true]) {
+  test.describe(touch ? 'Menus tactiles' : 'Menus à la souris', () => {
+    test.use({ hasTouch: touch, viewport: touch ? { width: 390, height: 844 } : { width: 1440, height: 900 } });
+
+    test('le même bouton referme son menu et un autre ouvre le sien', async ({ page }) => {
+      const date = new Date();
+      const workspaceId = 'workspace_default';
+      const user = { id: 'menu-user', workspaceId, name: 'Test', username: 'test', role: 'admin', taskSessionToken: 'fixture' };
+      const contract = {
+        id: 'contract1', workspaceId, createdBy: user.id, firstName: 'Marie', lastName: 'Jean',
+        gender: 'Femme', address: 'Delmas', position: 'Infirmière', assignment: 'Direction',
+        status: 'saisie', nif: '1234567890', annee_fiscale: getFiscalYearForDate(date), durationMonths: 6,
+        salaryNumber: 35000, salaryText: 'Trente-cinq mille', createdAt: date.toISOString(), updatedAt: date.toISOString()
+      };
+      await page.addInitScript(({ user, contract }) => {
+        Object.defineProperty(navigator, 'onLine', { get: () => false });
+        localStorage.setItem('contribution_auth', JSON.stringify(user));
+        localStorage.setItem('contribution_last_activity', String(Date.now()));
+        const dossier = { id: 'campagne', name: 'Campagne', workspaceId: user.workspaceId, createdBy: 'collègue',
+          status: 'active', priority: 'normal', createdAt: contract.createdAt, updatedAt: contract.updatedAt };
+        localStorage.setItem('contribution_local_db', JSON.stringify({ contracts: [contract], dossiers: [dossier] }));
+      }, { user, contract });
+      await page.route('**/*.supabase.co/**', route => route.abort('internetdisconnected'));
+      await page.goto('http://127.0.0.1:5179/app/contrats');
+      const activate = (button: Locator) => touch ? button.tap() : button.click();
+      const menu = page.getByRole('menu');
+      async function checkToggle(button: Locator, panel = menu) {
+        await activate(button);
+        await expect(panel).toBeVisible();
+        await activate(button);
+        await expect(panel).toBeHidden();
+      }
+      const button = (name: string | RegExp) => page.getByRole('button', { name, exact: true });
+      const toolbar = page.getByRole('group', { name: 'Filtres et tri' });
+      const sort = toolbar.getByRole('button', { name: /Trier/ });
+      await checkToggle(sort);
+      await checkToggle(toolbar.getByRole('button', { name: /Tag/ }));
+      await activate(sort);
+      await activate(page.getByRole('searchbox', { name: 'Rechercher par nom, NIF ou NINU' }));
+      await expect(menu).toBeHidden();
+      if (!touch) {
+        await sort.press('Enter');
+        await expect(menu).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(menu).toBeHidden();
+        await expect(sort).toBeFocused();
+      }
+      await checkToggle(button('Mes contrats'));
+      const filters = toolbar.getByRole('button', { name: /Filtres/ });
+      await activate(filters);
+      await checkToggle(button(/filter_list État/));
+      await checkToggle(button(/event Date/));
+      await checkToggle(button(/Tous les utilisateurs/), page.getByRole('searchbox', { name: 'Rechercher dans Utilisateurs' }));
+      await activate(filters);
+
+      const card = page.locator('.contracts-row').filter({ hasText: 'Marie' });
+      const dossier = card.getByRole('button', { name: 'Ajouter au dossier' });
+      const tags = card.getByRole('button', { name: 'Ajouter un tag au contrat de Marie Jean' });
+      await checkToggle(dossier);
+      await checkToggle(card.getByRole('button', { name: /Saisie/ }));
+      const actions = card.getByRole('button', { name: 'Actions autorisées' });
+      await activate(actions);
+      await activate(menu.getByRole('menuitem', { name: 'Attribuer à un dossier' }));
+      await checkToggle(menu.getByRole('button', { name: /Autres dossiers/ }), menu.getByRole('button', { name: /Campagne/ }));
+      await activate(actions);
+      await expect(menu).toBeHidden();
+      await activate(tags);
+      await expect(menu.getByText('Tags du contrat')).toBeVisible();
+      await activate(tags);
+      await expect(menu).toBeHidden();
+
+      await activate(card.getByRole('checkbox'));
+      if (!touch) {
+        await card.getByText('Marie Jean', { exact: true }).click({ button: 'right' });
+        await expect(menu.getByRole('menuitem', { name: 'Attribuer à un dossier' })).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(menu).toBeHidden();
+      }
+      const selectionDossier = button('Changer le dossier de la sélection');
+      const selectionStatus = button('Changer l’état de la sélection');
+      await activate(selectionDossier);
+      await activate(selectionStatus);
+      await expect(menu.getByText("Changer l'état")).toBeVisible();
+      await activate(selectionStatus);
+      await expect(menu).toBeHidden();
+      for (const trigger of [selectionDossier, button('Gérer les tags de la sélection'), button('Exporter la sélection')]) {
+        await checkToggle(trigger);
+      }
+
+      await page.goto('http://127.0.0.1:5179/app/statistiques');
+      await activate(page.locator('.statistics-advanced-toggle'));
+      await checkToggle(button(/Toutes les affectations/), page.getByRole('searchbox', { name: 'Rechercher dans Affectation' }));
+      if (!touch) {
+        await checkToggle(page.locator('.user-card-btn'), button(/Changer d'utilisateur/));
+        await page.evaluate(() => localStorage.setItem('new_contract_entry_mode', 'sheet'));
+        await page.goto('http://127.0.0.1:5179/app/contrats/nouveau');
+        await checkToggle(button('Actions de la ligne').first());
+      }
+    });
+  });
+}

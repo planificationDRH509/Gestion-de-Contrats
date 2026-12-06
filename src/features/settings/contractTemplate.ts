@@ -13,7 +13,7 @@ import {
 } from "../../lib/suggestionPrefixes";
 import { loadSuggestions } from "../../data/local/suggestionsDb";
 import type { InstitutionSuggestion } from "../../lib/institutions";
-import { formatInstitutionAssignment, readInstitutionPrepositions, type InstitutionPrepositionRule } from "../institutions/institutionPrepositions";
+import { contractInstitutionForms, formatInstitutionAssignment, readInstitutionPrepositions, splitInstitutionName, type InstitutionPrepositionRule } from "../institutions/institutionPrepositions";
 import { referenceContractTemplate } from "./referenceContractTemplate";
 import { getContractPeriod } from "../contracts/contractPeriod";
 import {
@@ -643,6 +643,7 @@ export function buildTemplateVariables(
     items: T[]
   ) => {
     const normalizeForMatch = (label: string) => {
+      if (kind === "institution") return normalizeSuggestionGrammarValue(splitInstitutionName(label).name);
       const normalized = normalizeSuggestionGrammarValue(stripSuggestionPrefix(label, kind));
       return kind === "position" ? normalized : normalized.replace(/^(?:l'|le |la |les )/, "");
     };
@@ -663,10 +664,8 @@ export function buildTemplateVariables(
       : isFeminine && positionMatch?.labelFeminine ? positionMatch.labelFeminine : contract.position,
     "position"
   ));
-  const assignmentLabel = stripSuggestionPrefix(
-    isFeminine && assignmentMatch?.labelFeminine ? assignmentMatch.labelFeminine : contract.assignment,
-    "institution"
-  );
+  const assignmentValue = isFeminine && assignmentMatch?.labelFeminine ? assignmentMatch.labelFeminine : contract.assignment;
+  const assignmentLabel = stripSuggestionPrefix(assignmentValue, "institution");
   const addressLabel = stripSuggestionPrefix(
     isFeminine && addressMatch?.labelFeminine ? addressMatch.labelFeminine : contract.address,
     "address"
@@ -675,14 +674,7 @@ export function buildTemplateVariables(
   const positionPrefixed = applySuggestionPrefix(positionLabel, "position", positionMatch?.prefix);
   const assignmentPrefixed = formatInstitutionAssignment(assignmentLabel, prepositions, assignmentMatch?.prefix);
   const addressPrefixed = applySuggestionPrefix(addressLabel, "address", addressMatch?.prefix);
-  const assignmentSubject = assignmentPrefixed.replace(/^au sein /i, "")
-    .replace(/^(?:au|du) /i, "le ").replace(/^(?:aux|des) /i, "les ")
-    .replace(/^(?:à|de) (?=(?:le|la|les) |l[’'])/i, "");
-  const hasAssignmentArticle = /^(?:le |la |les |l[’'])/i.test(assignmentSubject);
-  const assignmentWithArticle = hasAssignmentArticle ? assignmentSubject : `l’établissement « ${assignmentLabel} »`;
-  const assignmentOf = /^le /i.test(assignmentWithArticle) ? assignmentWithArticle.replace(/^le /i, "du ")
-    : /^les /i.test(assignmentWithArticle) ? assignmentWithArticle.replace(/^les /i, "des ")
-    : `de ${assignmentWithArticle}`;
+  const institution = contractInstitutionForms(assignmentValue, prepositions, assignmentMatch);
 
   const formattedFirstName = formatFirstName(contract.firstName);
   const formattedLastName = formatLastName(contract.lastName);
@@ -721,8 +713,9 @@ export function buildTemplateVariables(
     position_prefixed: positionPrefixed,
     assignment: assignmentLabel,
     assignment_prefixed: assignmentPrefixed,
-    assignment_subject: assignmentWithArticle,
-    assignment_of: assignmentOf,
+    assignment_subject: institution.subject,
+    assignment_of: institution.of,
+    assignment_needs: institution.needs,
     address_prefixed: addressPrefixed,
     salary_number: formatCurrency(contract.salaryNumber),
     salary_number_raw: contract.salaryNumber.toString(),
@@ -741,8 +734,12 @@ export function buildTemplateVariables(
 
 export function renderTemplate(html: string, variables: Record<string, string>) {
   const variants = /^\s*<!-- contract-variant:female -->\s*([\s\S]*?)<!-- contract-variant:male -->\s*([\s\S]*)$/.exec(html);
+  // The stored 2026 drafts have a literal singular verb after the institution placeholder.
   const selectedHtml = variants ? variants[variables.gender === "Femme" ? 1 : 2] : html;
-  return withMinisterVariables(withoutLegacyWorkspaceMarkup(selectedHtml)).replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (_, key: string) => {
+  const agreedHtml = variants && variables.assignment_needs ? selectedHtml.replace(
+    /(\{\{\s*assignment_subject\s*\}\}(?:<\/(?:strong|b|em|span)>)*\s+)a besoin\b/g, "$1{{assignment_needs}}"
+  ) : selectedHtml;
+  return withMinisterVariables(withoutLegacyWorkspaceMarkup(agreedHtml)).replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (_, key: string) => {
     const value = variables[key] ?? "";
     return variants || key.startsWith("minister_") ? value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;") : value;
   });

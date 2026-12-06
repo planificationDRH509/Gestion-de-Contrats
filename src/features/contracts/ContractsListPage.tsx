@@ -1,3 +1,4 @@
+import { AnimatedCount, ResultRows, useSearchSnapshot } from "../../app/ui/resultMotion";
 import { X } from "lucide-react";
 import { contractMandateWarning } from "./ContractMandateAlert";
 import { useFiscalYearFilter } from "../../lib/useFiscalYearFilter";
@@ -11,6 +12,7 @@ import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../auth/auth";
 import {
+  fetchContractsList,
   useAssignContractsToDossier,
   useContractsByIds,
   useContractsList,
@@ -59,7 +61,6 @@ import {
 } from "../tasks/taskMentions";
 import { ContractSyncIndicator } from "./ContractSyncIndicator";
 import { usePinnedContracts } from "./pinnedContracts";
-import { listContractsPinnedFirst } from "./pinnedContractOrdering";
 import { getPendingOutbox } from "../../data/local/offlineStore";
 import { syncSupabaseOutbox } from "../../data/supabase/supabaseProvider";
 import { ContractTaskIndicator } from "./ContractTaskIndicator";
@@ -78,8 +79,14 @@ import { ContractActionsMenu, contractContextTargets } from "./ContractActionsMe
 import { ListAssignmentDialog } from "../lists/ListAssignmentDialog";
 import { useIsMobileViewport } from "../../lib/useIsMobileViewport";
 import { ContractsScopeButton } from "./ContractsScopeButton";
+import { useWiderContractSearch } from "./useWiderContractSearch";
 
 type ContractsView = "contracts" | "dossiers";
+type ContractMenuView = "main" | "dossiers" | "status" | "export" | "tags" | "duration";
+type ContractMenu = { id: string; scope?: "selection" } & (
+  { trigger: HTMLButtonElement } | { trigger?: undefined; x: number; y: number }
+);
+const formatContractTotal = new Intl.NumberFormat("fr-FR").format;
 const CONTRACT_PAGE_SIZE_OPTIONS = [25, 50, 100, 250] as const;
 const DURATION_FILTER_OPTIONS = Array.from({ length: 12 }, (_, index) => `${index + 1} mois`);
 
@@ -153,6 +160,13 @@ export function ContractsListPage() {
   const [selectedCommunes, setSelectedCommunes] = useState<string[]>([]);
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
   const [query, setQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
+  useEffect(() => {
+    if (!query.trim()) { setDebouncedQuery(""); return; }
+    const timer = window.setTimeout(() => setDebouncedQuery(query), 140);
+    return () => window.clearTimeout(timer);
+  }, [query]);
+  const search = query.trim() ? debouncedQuery : "";
   const [sort, setSort] = useState<ContractSort>("createdAt_desc");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(readContractsPageSize);
@@ -160,19 +174,14 @@ export function ContractsListPage() {
   const listPrintRequest = useRef<AbortController | null>(null);
   useEffect(() => () => listPrintRequest.current?.abort(), [selected, workspaceId]);
   const [exportWithPrepositions, setExportWithPrepositions] = useState(true);
-  const [contextMenu, setContextMenu] = useState<{
-    id: string;
-    x: number;
-    y: number;
-    scope?: "selection";
-  } | null>(null);
+  const [contextMenu, setContextMenu] = useState<ContractMenu | null>(null);
   const [bulkDuration, setBulkDuration] = useState<number | "">("");
   const [bulkComment, setBulkComment] = useState("");
   const appendComments = useAppendContractComments();
   const [pendingAssignIds, setPendingAssignIds] = useState<string[] | null>(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [menuView, setMenuView] = useState<"main" | "dossiers" | "status" | "export" | "tags" | "duration">("main");
+  const [menuView, setMenuView] = useState<ContractMenuView>("main");
   const [dossierSubmenu, setDossierSubmenu] = useState<"others" | "archived" | "classified" | null>(null);
   const [menuMode, setMenuMode] = useState<"main" | "status">("main");
   const [tagSearch, setTagSearch] = useState("");
@@ -185,19 +194,49 @@ export function ContractsListPage() {
   useLayoutEffect(() => {
     const menu = contextMenuRef.current;
     if (!contextMenu || !menu) return;
-    const bounds = menu.getBoundingClientRect();
-    const x = Math.max(8, Math.min(contextMenu.x, window.innerWidth - bounds.width - 8));
-    const y = Math.max(8, Math.min(contextMenu.y, window.innerHeight - bounds.height - 8));
-    if (x !== contextMenu.x || y !== contextMenu.y) setContextMenu(current => current ? { ...current, x, y } : null);
+    const position = () => {
+      const margin = 8;
+      const maxX = window.innerWidth - menu.offsetWidth - margin;
+      if (contextMenu.trigger) {
+        const rect = contextMenu.trigger.getBoundingClientRect();
+        const below = window.innerHeight - rect.bottom - 2 * margin;
+        const above = rect.top - 2 * margin;
+        const opensAbove = menu.scrollHeight + (menu.offsetHeight - menu.clientHeight) > below && above > below;
+        menu.style.maxHeight = `${Math.max(0, opensAbove ? above : below)}px`;
+        menu.style.top = `${opensAbove ? rect.top - margin - menu.offsetHeight : rect.bottom + margin}px`;
+        menu.style.left = `${Math.max(margin, Math.min(rect.left - 160, maxX))}px`;
+      } else {
+        menu.style.maxHeight = "calc(100dvh - 16px)";
+        menu.style.top = `${Math.max(margin, Math.min(contextMenu.y, window.innerHeight - menu.offsetHeight - margin))}px`;
+        menu.style.left = `${Math.max(margin, Math.min(contextMenu.x, maxX))}px`;
+      }
+    };
+    position();
     const first = menu.querySelector<HTMLElement>(menuView === "tags" ? "input" : "button:not(:disabled)");
-    if (!menu.contains(document.activeElement)) first?.focus();
+    if (!menu.contains(document.activeElement)) first?.focus({ preventScroll: true });
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(position);
+    observer?.observe(menu);
+    if (contextMenu.trigger) observer?.observe(contextMenu.trigger);
+    document.addEventListener("scroll", position, true);
+    return () => {
+      observer?.disconnect();
+      document.removeEventListener("scroll", position, true);
+    };
   }, [contextMenu, menuView, menuMode]);
 
   useEffect(() => {
     if (!contextMenu) return;
     const close = () => setContextMenu(null);
+    const outside = (event: PointerEvent) => {
+      const target = event.target as Node;
+      if (!contextMenu.trigger?.contains(target) && !contextMenuRef.current?.contains(target)) close();
+    };
+    document.addEventListener("pointerdown", outside);
     window.addEventListener("resize", close);
-    return () => window.removeEventListener("resize", close);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      window.removeEventListener("resize", close);
+    };
   }, [contextMenu]);
 
   useEffect(() => {
@@ -205,19 +244,6 @@ export function ContractsListPage() {
     const timeout = window.setTimeout(() => setActionMessage(null), 5000);
     return () => window.clearTimeout(timeout);
   }, [actionMessage]);
-
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (contextMenuRef.current && !contextMenuRef.current.contains(event.target as Node)) {
-        setContextMenu(null);
-        setMenuView("main");
-        setDossierSubmenu(null);
-        setTagSearch("");
-      }
-    }
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
 
   const selectContractsScope = (nextShowAll: boolean) => {
     setShowAll(nextShowAll);
@@ -271,7 +297,7 @@ export function ContractsListPage() {
 
   const queryParams = useMemo(() => ({
     workspaceId,
-    query: query.trim() ? query : undefined,
+    query: search || undefined,
     sort,
     page,
     pageSize,
@@ -301,7 +327,7 @@ export function ContractsListPage() {
     page,
     pageSize,
     pinnedContracts.ids,
-    query,
+    search,
     selectedPositions,
     selectedDurations,
     selectedUserIds,
@@ -313,7 +339,14 @@ export function ContractsListPage() {
     workspaceId
   ]);
 
-  const { data, isLoading, isFetching } = useContractsList(queryParams);
+  const result = useContractsList(queryParams);
+  const { isLoading, isFetching } = result;
+  const filteredData = result.isPlaceholderData ? undefined : result.data;
+  const wider = useWiderContractSearch(queryParams, filteredData, activeView === "contracts" ? query : "");
+  const { data, pending } = useSearchSnapshot(
+    { data: wider.data, isFetching, isPlaceholderData: result.isPlaceholderData, isError: result.isError },
+    JSON.stringify(queryParams), workspaceId + "/" + userId, query.trim() !== search.trim()
+  );
   const { data: privateTasks = [] } = usePrivateTasks();
   const privateTasksByNif = useMemo(
     () => indexTasksByContractNif(privateTasks.filter(task => task.kind !== "note")),
@@ -342,16 +375,14 @@ export function ContractsListPage() {
   useEffect(() => {
     // Prioritize refreshing the visible cached page before using the network
     // for speculative work.
-    if (!isFetching && data && data.page * data.pageSize < data.total) {
+    if (!wider.expanded && !pending && !isFetching && filteredData && filteredData.page * filteredData.pageSize < filteredData.total) {
       const nextPageParams = { ...queryParams, page: page + 1 };
       queryClient.prefetchQuery({
         queryKey: ["contracts", nextPageParams],
-        queryFn: () => listContractsPinnedFirst(
-          (listParams) => getDataProvider().contracts.list(listParams), nextPageParams
-        ),
+        queryFn: () => fetchContractsList(nextPageParams),
       });
     }
-  }, [data, isFetching, page, queryParams, queryClient]);
+  }, [filteredData, isFetching, pending, page, queryParams, queryClient, wider.expanded]);
 
   const printJob = usePrintJob();
   const assignToDossier = useAssignContractsToDossier();
@@ -833,6 +864,8 @@ export function ContractsListPage() {
     });
     setMenuMode("main");
     setMenuView("main");
+    setDossierSubmenu(null);
+    setTagSearch("");
   }
 
 
@@ -843,88 +876,22 @@ export function ContractsListPage() {
     await assignContracts(ids, dossierId);
   }
 
-  function handleContextFromButton(
-    event: React.MouseEvent,
-    contractId: string,
-    mode: "main" | "status" = "main"
-  ) {
+  function toggleContextMenu(event: React.MouseEvent<HTMLButtonElement>, id: string, view: ContractMenuView = "main") {
     event.stopPropagation();
-    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
-    const estHeight =
-      contractId === "date-filter-trigger"
-        ? 470
-        : contractId === "filter-trigger"
-          ? 320
-          : contractId === "sort-trigger"
-            ? 240
-            : contractId === "export-trigger"
-              ? 170
-            : mode === "status"
-              ? 230
-              : 360;
-    const padding = 12;
-    const spaceBelow = window.innerHeight - rect.bottom;
-    
-    let y = rect.bottom + 8;
-    if (spaceBelow < estHeight) {
-      y = rect.top - estHeight - 8;
+    const trigger = event.currentTarget;
+    if (contextMenu?.trigger === trigger) {
+      setContextMenu(null);
+      return;
     }
-
+    const selection = id === "selection-actions";
+    const compactStatus = view === "status" && !selection;
     setContextMenu({
-      id: contractId,
-      x: Math.min(window.innerWidth - 260, Math.max(padding, rect.left - 160)),
-      y: Math.max(padding, y),
-      scope: contractId === "selection-actions" || (mode === "main" && selected.includes(contractId)) ? "selection" : undefined
+      id, trigger,
+      scope: selection || (view === "main" && selected.includes(id)) ? "selection" : undefined
     });
-    setMenuView(
-      contractId === "export-trigger"
-          ? "export"
-          : "main"
-    );
+    setMenuView(compactStatus ? "main" : view);
+    setMenuMode(compactStatus ? "status" : "main");
     setDossierSubmenu(null);
-    setMenuMode(mode);
-  }
-
-  function openDossierMenu(event: React.MouseEvent, contractId: string) {
-    event.stopPropagation();
-    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
-    const estHeight = 260;
-    const padding = 12;
-    const spaceBelow = window.innerHeight - rect.bottom;
-    let y = rect.bottom + 8;
-    if (spaceBelow < estHeight) {
-      y = rect.top - estHeight - 8;
-    }
-
-    setContextMenu({
-      id: contractId,
-      x: Math.min(window.innerWidth - 260, Math.max(padding, rect.left - 160)),
-      y: Math.max(padding, y)
-    });
-    setMenuView("dossiers");
-    setDossierSubmenu(null);
-    setMenuMode("main");
-  }
-
-  function openTagMenu(event: React.MouseEvent, contractId: string) {
-    event.stopPropagation();
-    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
-    const estimatedHeight = 360;
-    const padding = 12;
-    const spaceBelow = window.innerHeight - rect.bottom;
-    const y =
-      spaceBelow < estimatedHeight
-        ? rect.top - estimatedHeight - 8
-        : rect.bottom + 8;
-
-    setContextMenu({
-      id: contractId,
-      x: Math.min(window.innerWidth - 320, Math.max(padding, rect.left - 180)),
-      y: Math.max(padding, y)
-    });
-    setMenuView("tags");
-    setDossierSubmenu(null);
-    setMenuMode("main");
     setTagSearch("");
   }
 
@@ -1254,9 +1221,9 @@ export function ContractsListPage() {
                 className="contracts-total-badge"
                 role="status"
                 aria-label="Nombre de contrats"
-                aria-busy={isFetching}
+                aria-busy={pending || isFetching || wider.loading}
               >
-                {data ? data.total.toLocaleString("fr-FR") : "…"}
+                {data ? <AnimatedCount value={data.total} format={formatContractTotal} /> : "…"}
               </span>
               <button
                 className={`view-pill-unified ${activeView === "dossiers" ? "active" : ""}`}
@@ -1293,10 +1260,10 @@ export function ContractsListPage() {
                 >
                   <span className="material-symbols-rounded" aria-hidden="true">today</span><span>Aujourd'hui</span>
                 </button>
-                <button className={`toolbar-action-button ${tagFilterId ? "active" : ""}`} onClick={(e) => handleContextFromButton(e, "tag-filter-trigger")}>
+                <button className={`toolbar-action-button ${tagFilterId ? "active" : ""}`} onClick={(e) => toggleContextMenu(e, "tag-filter-trigger")}>
                   <span className="material-symbols-rounded">label</span><span>Tag</span>
                 </button>
-                <button className="toolbar-action-button" onClick={(e) => handleContextFromButton(e, "sort-trigger")}>
+                <button className="toolbar-action-button" onClick={(e) => toggleContextMenu(e, "sort-trigger")}>
                   <span className="material-symbols-rounded">sort</span><span>Trier</span>
                 </button>
                 <button
@@ -1351,10 +1318,10 @@ export function ContractsListPage() {
                       ))}
                     </select>
                   </div>
-                  <button className={`toolbar-action-button ${statusFilter !== "all" ? "active" : ""}`} onClick={(e) => handleContextFromButton(e, "filter-trigger")}>
+                  <button className={`toolbar-action-button ${statusFilter !== "all" ? "active" : ""}`} onClick={(e) => toggleContextMenu(e, "filter-trigger")}>
                     <span className="material-symbols-rounded">filter_list</span><span>État</span>
                   </button>
-                  <button className={`toolbar-action-button ${dateFilterMode !== "all" ? "active" : ""}`} onClick={(e) => handleContextFromButton(e, "date-filter-trigger")}>
+                  <button className={`toolbar-action-button ${dateFilterMode !== "all" ? "active" : ""}`} onClick={(e) => toggleContextMenu(e, "date-filter-trigger")}>
                     <span className="material-symbols-rounded">event</span><span>Date</span>
                   </button>
                   <MultiSelectDropdown
@@ -1569,10 +1536,10 @@ export function ContractsListPage() {
 
           {/* Bulk actions bar removed from here and moved to bottom as floating overlay */}
 
-          {isLoading ? (
+          {isLoading && !data ? (
             <div className="empty-state">Chargement en cours…</div>
           ) : (
-            <div className="contracts-list">
+            <div className="contracts-list" aria-busy={pending} ref={node => { if (node) node.inert = pending; }}>
               {items.length === 0 ? (
                 <>
                   <div className="contracts-header">
@@ -1588,7 +1555,6 @@ export function ContractsListPage() {
                     </button>
                     {renderPrintHistoryButton()}
                   </div>
-                  <div className="empty-state">Aucun contrat trouvé.</div>
                 </>
               ) : (
                 <>
@@ -1626,6 +1592,9 @@ export function ContractsListPage() {
                     </button>
                     {renderPrintHistoryButton()}
                   </div>
+                </>
+              )}
+              <ResultRows key={workspaceId + "/" + userId} empty={!pending && !isFetching && <div className="empty-state">Aucun contrat trouvé.</div>}>
                   {items.map((contract) => {
                     const displayedStatus = contract.status;
                     const hasComment = Boolean(contract.commentaire?.trim());
@@ -1753,7 +1722,7 @@ export function ContractsListPage() {
                               aria-label={can("dossiers.manage") ? "Ajouter au dossier" : "Sans dossier"}
                               onClick={(event) => {
                                 if (can("dossiers.manage")) {
-                                  openDossierMenu(event, contract.id);
+                                  toggleContextMenu(event, contract.id, "dossiers");
                                 }
                               }}
                               disabled={!can("dossiers.manage")}
@@ -1769,7 +1738,7 @@ export function ContractsListPage() {
                             style={{ fontSize: "11px", padding: "2px 8px" }}
                             onClick={(event) => {
                               if (displayedStatus !== "liste" && can("contracts.change_status")) {
-                                handleContextFromButton(event, contract.id, "status");
+                                toggleContextMenu(event, contract.id, "status");
                               }
                             }}
                             disabled={displayedStatus === "liste" || !can("contracts.change_status")}
@@ -1804,7 +1773,7 @@ export function ContractsListPage() {
                             <button
                               type="button"
                               className="badge contract-tag-add"
-                              onClick={(event) => openTagMenu(event, contract.id)}
+                              onClick={(event) => toggleContextMenu(event, contract.id, "tags")}
                               aria-label={`Ajouter un tag au contrat de ${contract.firstName} ${contract.lastName}`}
                               title="Ajouter un tag"
                             >
@@ -1897,7 +1866,7 @@ export function ContractsListPage() {
                           {can("contracts.change_status") || can("dossiers.manage") || can("contracts.delete") ? (
                             <button
                               className="icon-btn"
-                              onClick={(event) => handleContextFromButton(event, contract.id)}
+                              onClick={(event) => toggleContextMenu(event, contract.id)}
                               aria-label="Actions autorisées"
                               title="Plus d'actions"
                             >
@@ -1909,7 +1878,23 @@ export function ContractsListPage() {
                       </div>
                     );
                   })}
-                </>
+              </ResultRows>
+              {query.trim() && query.trim() === search.trim() && filteredData && !pending && !result.isError && (
+                <div className="contracts-search-more">
+                  <button
+                    type="button"
+                    aria-expanded={wider.expanded}
+                    aria-disabled={wider.loading}
+                    onClick={wider.loading ? undefined : wider.failed ? wider.retry : wider.toggle}
+                  >
+                    <span className="material-symbols-rounded" aria-hidden="true">
+                      {wider.failed ? "refresh" : wider.expanded ? "expand_less" : "expand_more"}
+                    </span>
+                    {wider.failed ? "Réessayer la recherche élargie" : wider.loading ? "Recherche en cours…" :
+                      wider.expanded ? "Revenir aux résultats filtrés" : "Voir plus de résultats"}
+                  </button>
+                  {wider.extraCount === 0 && <span role="status">Aucun résultat supplémentaire.</span>}
+                </div>
               )}
               {contextMenu && (
                 <div
@@ -1917,7 +1902,7 @@ export function ContractsListPage() {
                   className="context-menu contracts-context-menu"
                   aria-label={contextMenu.scope === "selection" ? `Actions sur ${selected.length} contrats sélectionnés` : "Actions du contrat"}
                   onKeyDown={event => {
-                    if (event.key === "Escape") { event.preventDefault(); setContextMenu(null); return; }
+                    if (event.key === "Escape") { event.preventDefault(); contextMenu.trigger?.focus({ preventScroll: true }); setContextMenu(null); return; }
                     if (event.key === "Tab") { setContextMenu(null); return; }
                     if ((event.target as HTMLElement).matches("input, textarea, select")) return;
                     const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"));
@@ -1929,8 +1914,6 @@ export function ContractsListPage() {
                     }
                   }}
                   style={{ 
-                    top: contextMenu.y, 
-                    left: contextMenu.x, 
                     width:
                       contextMenu.id === "date-filter-trigger"
                         ? "260px"
@@ -2244,7 +2227,7 @@ export function ContractsListPage() {
                           <button
                             key={tag.id}
                             type="button"
-                            className="context-menu-item"
+                            className="context-menu-item search-options-enter"
                             disabled={tagActionsDisabled}
                             aria-label={`Ajouter ${tag.name}`}
                             onClick={() => {
@@ -2554,10 +2537,10 @@ export function ContractsListPage() {
 
           {data ? (
             <Pagination
-              page={page}
+              page={data.page}
               pageSize={pageSize}
               total={data.total}
-              onPageChange={setPage}
+              onPageChange={wider.expanded && !wider.failed ? wider.setPage : setPage}
               pageSizeOptions={CONTRACT_PAGE_SIZE_OPTIONS}
               onPageSizeChange={handlePageSizeChange}
             />
@@ -2609,13 +2592,13 @@ export function ContractsListPage() {
               {can("contracts.edit") && <button className="btn btn-outline selection-bar-button" type="button" aria-label="Attribuer la sélection à une liste" aria-haspopup="dialog" onClick={() => { setContextMenu(null); setListAssignmentMode("assign"); setListAssignmentIds([...selected]); }}>
                 <span className="material-symbols-rounded" aria-hidden="true">inventory_2</span>Listes
               </button>}
-              {can("dossiers.manage") && <button className="btn btn-outline selection-bar-button" type="button" aria-label="Changer le dossier de la sélection" aria-haspopup="menu" aria-expanded={contextMenu?.id === "selection-actions" && menuView === "dossiers"} onClick={event => { handleContextFromButton(event, "selection-actions"); setMenuView("dossiers"); }}>
+              {can("dossiers.manage") && <button className="btn btn-outline selection-bar-button" type="button" aria-label="Changer le dossier de la sélection" aria-haspopup="menu" aria-expanded={contextMenu?.id === "selection-actions" && menuView === "dossiers"} onClick={event => toggleContextMenu(event, "selection-actions", "dossiers")}>
                 <span className="material-symbols-rounded" aria-hidden="true">folder_open</span>Dossier<span className="material-symbols-rounded selection-bar-chevron" aria-hidden="true">expand_more</span>
               </button>}
-              {can("contracts.change_status") && <button className="btn btn-outline selection-bar-button" type="button" aria-label="Changer l’état de la sélection" aria-haspopup="menu" aria-expanded={contextMenu?.id === "selection-actions" && menuView === "status"} onClick={event => { handleContextFromButton(event, "selection-actions"); setMenuView("status"); }}>
+              {can("contracts.change_status") && <button className="btn btn-outline selection-bar-button" type="button" aria-label="Changer l’état de la sélection" aria-haspopup="menu" aria-expanded={contextMenu?.id === "selection-actions" && menuView === "status"} onClick={event => toggleContextMenu(event, "selection-actions", "status")}>
                 <span className="material-symbols-rounded" aria-hidden="true">rule</span>État<span className="material-symbols-rounded selection-bar-chevron" aria-hidden="true">expand_more</span>
               </button>}
-              {can("contracts.edit") && <button className="btn btn-outline selection-bar-button" type="button" aria-label="Gérer les tags de la sélection" aria-haspopup="menu" aria-expanded={contextMenu?.id === "selection-actions" && menuView === "tags"} onClick={event => { handleContextFromButton(event, "selection-actions"); setTagSearch(""); setMenuView("tags"); }}>
+              {can("contracts.edit") && <button className="btn btn-outline selection-bar-button" type="button" aria-label="Gérer les tags de la sélection" aria-haspopup="menu" aria-expanded={contextMenu?.id === "selection-actions" && menuView === "tags"} onClick={event => toggleContextMenu(event, "selection-actions", "tags")}>
                 <span className="material-symbols-rounded" aria-hidden="true">label</span>Tags<span className="material-symbols-rounded selection-bar-chevron" aria-hidden="true">expand_more</span>
               </button>}
               {can("contracts.edit") && <form className="selection-bar-duration" onSubmit={event => { event.preventDefault(); void handleApplyBulkDuration(); }}>
@@ -2633,7 +2616,7 @@ export function ContractsListPage() {
                   </button>
                 </form>
               )}
-              {can("contracts.export") && <button className="btn btn-outline selection-bar-button" type="button" aria-label="Exporter la sélection" aria-haspopup="menu" aria-expanded={contextMenu?.id === "selection-actions" && menuView === "export"} onClick={event => { handleContextFromButton(event, "selection-actions"); setMenuView("export"); }}>
+              {can("contracts.export") && <button className="btn btn-outline selection-bar-button" type="button" aria-label="Exporter la sélection" aria-haspopup="menu" aria-expanded={contextMenu?.id === "selection-actions" && menuView === "export"} onClick={event => toggleContextMenu(event, "selection-actions", "export")}>
                 <span className="material-symbols-rounded" aria-hidden="true">download</span>Export<span className="material-symbols-rounded selection-bar-chevron" aria-hidden="true">expand_more</span>
               </button>}
             </div>

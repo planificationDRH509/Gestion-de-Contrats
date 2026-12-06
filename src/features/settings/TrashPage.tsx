@@ -1,3 +1,4 @@
+import { ResultRows } from "../../app/ui/resultMotion";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import type { Contract, ContractStatus } from "../../data/types";
@@ -133,7 +134,8 @@ export function TrashPage() {
               Réessayer
             </button>
           </div>
-        ) : contracts.length === 0 ? (
+        ) : (
+          <ResultRows className="trash-list" empty={
           <div className="trash-empty">
             <span className="material-symbols-rounded">delete_sweep</span>
             <h2>{query.trim() ? "Aucun résultat" : "La corbeille est vide"}</h2>
@@ -142,9 +144,7 @@ export function TrashPage() {
                 ? "Aucun contrat supprimé ne correspond à cette recherche."
                 : "Les contrats supprimés apparaîtront ici."}
             </p>
-          </div>
-        ) : (
-          <div className="trash-list">
+          </div>}>
             {contracts.map((contract) => (
               <article className="trash-contract" key={contract.id}>
                 <div className="trash-contract-icon" aria-hidden="true">
@@ -211,7 +211,7 @@ export function TrashPage() {
                 </div>
               </article>
             ))}
-          </div>
+          </ResultRows>
         )}
       </section>
     </div>

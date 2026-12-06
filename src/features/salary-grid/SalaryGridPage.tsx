@@ -1,3 +1,4 @@
+import { AnimatedCount, ResultRows } from "../../app/ui/resultMotion";
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../auth/auth';
 import { useSalaryGrid } from './salaryGridApi';
@@ -42,14 +43,13 @@ export function SalaryGridPage() {
     <div className="salary-grid-toolbar">
       <input className="input" aria-label="Rechercher un titre" placeholder="Rechercher un titre" value={search} onChange={e => setSearch(e.target.value)} />
       <select className="input" aria-label="Type de personnel" value={category} onChange={e => setCategory(e.target.value)}><option value="">Tous les types</option>{categories.map(c => <option key={c}>{c}</option>)}</select>
-      <span>{rows.length} {rows.length === 1 ? "titre" : "titres"}</span>
+      <span><AnimatedCount value={rows.length} /> {rows.length === 1 ? "titre" : "titres"}</span>
     </div>
     {isLoading && <p role="status">Chargement…</p>}
     {error && <div role="alert">Grille indisponible. <button className="btn" onClick={() => void refetch()}>Réessayer</button></div>}
-    <div className="salary-grid-table"><table><thead><tr><th>Titre masculin</th><th>Titre féminin</th><th>Type de personnel</th><th>Type de poste</th><th>Salaires (HTG)</th><th>Modèle de contrat</th><th>Statut</th>{can('settings.manage') && <th aria-label="Actions" />}</tr></thead><tbody>
+    <div className="salary-grid-table"><table><thead><tr><th>Titre masculin</th><th>Titre féminin</th><th>Type de personnel</th><th>Type de poste</th><th>Salaires (HTG)</th><th>Modèle de contrat</th><th>Statut</th>{can('settings.manage') && <th aria-label="Actions" />}</tr></thead><ResultRows as="tbody" empty={!isLoading && <tr><td colSpan={can('settings.manage') ? 8 : 7}>Aucun titre</td></tr>}>
       {rows.map(entry => <tr key={entry.id} className={entry.active ? '' : 'salary-grid-inactive'}><td>{entry.masculine}</td><td>{entry.feminine}</td><td>{entry.category}</td><td>{entry.jobType}</td><td className="salary-grid-money">{entry.salaries.map(s => s.toLocaleString('fr-HT')).join(' / ')}</td><td>{CONTRACT_DRAFTS_2026.find(draft => draft.id === salaryDraftId(entry))?.name}</td><td>{entry.active ? 'Actif' : 'À valider / inactif'}</td>{can('settings.manage') && <td><button className="btn" aria-label={`Modifier ${entry.masculine}`} onClick={() => edit(entry)}>Modifier</button><button type="button" className="btn salary-grid-delete" aria-label={`Supprimer ${entry.masculine}`} title="Supprimer le titre" onClick={() => { setRemoving(entry); setFailure(''); }}><span className="material-symbols-rounded" aria-hidden="true">delete</span></button></td>}</tr>)}
-      {!isLoading && !rows.length && <tr><td colSpan={can('settings.manage') ? 8 : 7}>Aucun titre</td></tr>}
-    </tbody></table></div>
+    </ResultRows></table></div>
     {removing && <DeleteTitleDialog entry={removing} pending={deleting} failure={failure} onCancel={() => setRemoving(null)} onConfirm={() => void deleteTitle()} />}
     {editing && <div className="salary-grid-overlay"><form className="salary-grid-editor" role="dialog" aria-modal="true" aria-labelledby="salary-grid-edit-title" onSubmit={submit} onKeyDown={event => { if(event.key==='Escape' && !saving) setEditing(null); }}>
       <h2 id="salary-grid-edit-title">{editing.version ? 'Modifier le titre' : 'Ajouter un titre'}</h2>

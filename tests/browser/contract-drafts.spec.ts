@@ -86,7 +86,7 @@ test('prints each 2026 draft and its gender variants on four pages with no orpha
     workspace_id: 'workspace_default', nif: `100-200-30${index}-${variant}`, draft_id: LEGACY_DRAFT.id, ministre_id: LEGACY_MINISTER.id,
     status: 'saisie', duree_contrat: 6, annee_fiscale: '2026-2027', salaire_en_chiffre: 45500.75,
     titre: [variant ? 'Messager' : 'Messagère', 'Membre de cabinet', 'Assistant administratif'][index],
-    lieu_affectation: 'Direction de l’Organisation des Services de Santé',
+    lieu_affectation: variant ? 'aux Services départementaux de santé' : 'Direction de l’Organisation des Services de Santé',
     created_at: '2026-12-01T12:00:00Z', updated_at: '2026-12-01T12:00:00Z', deleted_at: null, contract_tags: [],
     identification: { ...names[(index + variant) % names.length], sexe: gender, ninu: `10020030${index}${variant}`, adresse: '12, Rue des Palmes, Port-au-Prince' }
   })));
@@ -146,9 +146,16 @@ test('prints each 2026 draft and its gender variants on four pages with no orpha
     await expect(sheets).toHaveCount(4);
     const feminine = contract.identification.sexe === 'Femme';
     await expect(sheets.first()).toContainText(`${feminine ? 'Madame' : 'Monsieur'} ${contract.identification.prenom} ${contract.identification.nom}`);
+    if (contract.titre !== 'Membre de cabinet') {
+      const subjectAndVerb = feminine ? 'la Direction de l’Organisation des Services de Santé a besoin' : 'les Services départementaux de santé ont besoin';
+      const complement = feminine ? 'de la Direction de l’Organisation des Services de Santé' : 'des Services départementaux de santé';
+      await expect(sheets.first()).toContainText(`Considérant que ${subjectAndVerb}`);
+      await expect(sheets.first().getByText(/^L’Employeur engage /)).toContainText(`au sein ${complement}.`);
+      await expect(document).toContainText(`avec la mission ${complement} ou`);
+    }
     if (contract.titre === 'Assistant administratif') {
       await expect(sheets.first().getByText(/^L’Employeur engage /)).toHaveText(
-        /à titre d['’]Assistant(?:e)? administrati(?:f|ve), au sein de la Direction de l’Organisation des Services de Santé\.$/
+        /à titre d['’]Assistant(?:e)? administrati(?:f|ve), au sein /
       );
     }
     await expect(sheets.last()).toContainText('45,500.75');

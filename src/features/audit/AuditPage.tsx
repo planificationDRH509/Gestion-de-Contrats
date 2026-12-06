@@ -1,3 +1,4 @@
+import { AnimatedCount, ResultRows } from "../../app/ui/resultMotion";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import type {
@@ -161,7 +162,7 @@ export function AuditPage() {
           </div>
         </div>
         <div className="audit-summary-card">
-          <strong>{filteredEvents.length}</strong>
+          <strong><AnimatedCount value={filteredEvents.length} /></strong>
           <span>événement{filteredEvents.length > 1 ? "s" : ""}</span>
         </div>
       </header>
@@ -204,13 +205,12 @@ export function AuditPage() {
 
       {isLoading ? (
         <div className="card audit-empty">Chargement du journal…</div>
-      ) : filteredEvents.length === 0 ? (
+      ) : (
+        <ResultRows className="audit-timeline" empty={
         <div className="card audit-empty">
           <span className="material-symbols-rounded">history_toggle_off</span>
           Aucun événement ne correspond aux filtres.
-        </div>
-      ) : (
-        <div className="audit-timeline">
+        </div>}>
           {filteredEvents.map((event) => {
             const actorName = displayActorName(event.actor, usersById);
             return (
@@ -264,7 +264,7 @@ export function AuditPage() {
               </article>
             );
           })}
-        </div>
+        </ResultRows>
       )}
     </div>
   );

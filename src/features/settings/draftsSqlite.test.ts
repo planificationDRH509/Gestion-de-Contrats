@@ -36,6 +36,20 @@ it('renames the stored reference draft and restores its protection', () => {
   expect(db.prepare('SELECT draft_id FROM contrat WHERE id_contrat=?').get('old')?.draft_id).toBe(LEGACY_DRAFT.id);
   expect(() => db.exec("UPDATE contract_drafts SET html='changed'")).toThrow(/nouveau draft/);
 });
+it.each([false, true])('updates the stored cabinet draft (male pronouns already corrected: %s)', maleCorrected => {
+  const cabinet = CONTRACT_DRAFTS_2026.find(draft => draft.id === 'contract-membre-cabinet-2026-v1')!;
+  const previousFemale = cabinet.html.replace(', au sein du Ministère', ', au sein de Ministère');
+  const previousHtml = maleCorrected ? previousFemale : previousFemale
+    .replace('qu’il produit', 'qu’il/elle produit')
+    .replace('dont il a connaissance', 'dont il/elle a connaissance');
+  expect(previousHtml).not.toBe(cabinet.html);
+  db.exec('DROP TRIGGER draft_content_immutable');
+  db.prepare('UPDATE contract_drafts SET html=? WHERE id=?').run(previousHtml, cabinet.id);
+
+  initializeDrafts(db);
+  expect(readDrafts(db).drafts.find(draft => draft.id === cabinet.id)).toEqual(cabinet);
+  expect(() => db.exec("UPDATE contract_drafts SET html='changed'")).toThrow(/nouveau draft/);
+});
 it('selects a new draft while preserving previous contracts, offline references and immutable content', () => {
   manageDrafts(db, { action: 'add', draft: next }, 'admin');
   expect(readDrafts(db).currentDraftId).toBe(LEGACY_DRAFT.id);

@@ -1,3 +1,4 @@
+import { AnimatedCount, useSearchSnapshot } from "../ui/resultMotion";
 import {
   useEffect,
   useMemo,
@@ -72,7 +73,7 @@ function ContractSearchDialog({ inputRef, onClose }: {
   const [activeIndex, setActiveIndex] = useState(0);
 
   const normalizedQuery = debouncedQuery.trim();
-  const { data, isFetching, isError } = useContractsList(
+  const result = useContractsList(
     {
       workspaceId: user?.workspaceId ?? "",
       query: normalizedQuery || undefined,
@@ -82,6 +83,10 @@ function ContractSearchDialog({ inputRef, onClose }: {
     },
     { enabled: Boolean(user?.workspaceId) && Boolean(normalizedQuery) }
   );
+  const hasQuery = Boolean(query.trim());
+  const waitingForDebounce = query.trim() !== normalizedQuery;
+  const { data, pending } = useSearchSnapshot(result, query.trim(), user?.workspaceId + "/" + user?.id, waitingForDebounce);
+  const { isFetching, isError } = result;
   const results = useMemo(() => data?.items ?? [], [data?.items]);
 
   useEffect(() => {
@@ -122,7 +127,7 @@ function ContractSearchDialog({ inputRef, onClose }: {
       return;
     }
 
-    if (query.trim() !== normalizedQuery || isFetching || isError || results.length === 0) return;
+    if (!hasQuery || pending || isFetching || isError || results.length === 0) return;
 
     if (event.key === "ArrowDown") {
       event.preventDefault();
@@ -135,9 +140,6 @@ function ContractSearchDialog({ inputRef, onClose }: {
       openContract(results[Math.min(activeIndex, results.length - 1)]);
     }
   };
-
-  const hasQuery = Boolean(query.trim());
-  const waitingForDebounce = query.trim() !== normalizedQuery;
 
   return (
     <div className="global-contract-search-layer" role="presentation" onMouseDown={onClose}>
@@ -189,19 +191,20 @@ function ContractSearchDialog({ inputRef, onClose }: {
               <span className="material-symbols-rounded" aria-hidden="true">manage_search</span>
               <p>Recherchez dans tous les contrats par identité, fonction, affectation ou année fiscale.</p>
             </div>
-          ) : isError ? (
+          ) : isError && !waitingForDebounce ? (
             <div className="global-contract-search-state" role="alert">La recherche est momentanément indisponible.</div>
           ) : !waitingForDebounce && !isFetching && results.length === 0 ? (
             <div className="global-contract-search-state">Aucun contrat trouvé pour « {query.trim()} ».</div>
           ) : (
-            (!hasQuery || waitingForDebounce || isFetching ? [] : results).map((contract, index) => (
+            results.map((contract, index) => (
               <button
                 key={contract.id}
                 id={`global-contract-result-${contract.id}`}
                 type="button"
-                className={`global-contract-search-result${index === activeIndex ? " is-active" : ""}`}
+                className={`global-contract-search-result search-options-enter${index === activeIndex ? " is-active" : ""}`}
                 role="option"
                 tabIndex={-1}
+                disabled={pending || isFetching}
                 aria-selected={index === activeIndex}
                 onMouseEnter={() => setActiveIndex(index)}
                 onClick={() => openContract(contract)}
@@ -225,7 +228,7 @@ function ContractSearchDialog({ inputRef, onClose }: {
           <span><kbd>↑</kbd><kbd>↓</kbd> naviguer</span>
           <span><kbd>Entrée</kbd> ouvrir</span>
           <span><kbd>Échap</kbd> fermer</span>
-          {hasQuery && data ? <strong>{data.total} résultat{data.total !== 1 ? "s" : ""}</strong> : null}
+          {hasQuery && data ? <strong><AnimatedCount value={data.total} /> résultat{data.total !== 1 ? "s" : ""}</strong> : null}
         </footer>
       </section>
     </div>
