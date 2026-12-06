@@ -191,7 +191,7 @@ describe("ContractsPrintPage", () => {
     act(() => window.dispatchEvent(new Event("afterprint")));
 
     expect(window.confirm).toHaveBeenCalledWith(
-      'Voulez-vous changer l’état de ces 2 contrats en « Impression partielle » ?'
+      'Voulez-vous changer l’étape de ces 2 contrats en « Impression partielle » ?'
     );
     expect(mocks.mutate).toHaveBeenCalledWith({
       workspaceId: "workspace-1",
@@ -285,7 +285,7 @@ describe("ContractsPrintPage", () => {
     act(() => window.dispatchEvent(new Event("afterprint")));
 
     expect(window.confirm).toHaveBeenCalledWith(
-      'Voulez-vous changer l’état de ce contrat en « Imprimé » ?'
+      'Voulez-vous changer l’étape de ce contrat en « Imprimé » ?'
     );
     expect(mocks.mutate).toHaveBeenCalledWith({
       workspaceId: "workspace-1",

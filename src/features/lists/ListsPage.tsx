@@ -48,7 +48,7 @@ export function ListsPage() {
           <div className="lists-search"><ListIcon name="search" /><input type="search" aria-label="Rechercher une liste" placeholder="Nom, visa, personne, NIF…" value={search} onChange={event => { setSearch(event.target.value); selectList(); }} />
             {search && <button className="lists-icon-button" aria-label="Effacer la recherche" onClick={() => { setSearch(""); selectList(); }}><ListIcon name="close" /></button>}
           </div>
-          <div className="lists-status-tabs" role="group" aria-label="État des listes">
+          <div className="lists-status-tabs" role="group" aria-label="Étapes des listes">
             {([{ value: "all", label: "Toutes", count: lists.length }, { value: "open", label: "En préparation", count: lists.filter(list => !list.sealedAt).length }, { value: "sealed", label: "Scellées", count: lists.filter(list => list.sealedAt).length }] as const).map(item =>
               <button key={item.value} aria-pressed={filter === item.value} onClick={() => { setFilter(item.value); selectList(); }}>{item.label}<span>{item.count}</span></button>)}
           </div>

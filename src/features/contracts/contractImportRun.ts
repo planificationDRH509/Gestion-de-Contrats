@@ -66,7 +66,7 @@ function previousContractNote(contract: Contract) {
     ["Sexe", contract.gender], ["NIF", contract.nif || contract.applicantId], ["NINU", contract.ninu],
     ["Adresse", contract.address], ["Poste", contract.position], ["Affectation", contract.assignment],
     ["Salaire", contract.salaryNumber], ["Durée (mois)", contract.durationMonths],
-    ["Année fiscale", getContractFiscalYear(contract)], ["Statut", contract.status],
+    ["Année fiscale", getContractFiscalYear(contract)], ["Étape", contract.status],
     ["Dossier", contract.dossierId], ["Créé le", contract.createdAt], ["Modifié le", contract.updatedAt],
     ["Responsable", contract.createdBy], ["Ministre", contract.minister?.fullName || contract.ministerId],
     ["Commentaire", contract.commentaire]

@@ -143,7 +143,7 @@ export function getTaskErrorMessage(error: unknown) {
     return "Ce compte n’est plus disponible.";
   }
   if (/TASK_STATUS_INVALID/.test(message)) {
-    return "Cet état de tâche n’est pas valide.";
+    return "L’étape de la tâche n’est pas valide.";
   }
   return message || "Une erreur inattendue est survenue.";
 }

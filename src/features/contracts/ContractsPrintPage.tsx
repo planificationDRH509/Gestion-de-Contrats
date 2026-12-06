@@ -177,8 +177,8 @@ export function ContractsPrintPage() {
       if (can("contracts.change_status")) {
         const shouldMarkAsPrinted = window.confirm(
           printableContracts.length === 1
-            ? `Voulez-vous changer l’état de ce contrat en « ${nextStatusLabel} » ?`
-            : `Voulez-vous changer l’état de ces ${printableContracts.length} contrats en « ${nextStatusLabel} » ?`
+            ? `Voulez-vous changer l’étape de ce contrat en « ${nextStatusLabel} » ?`
+            : `Voulez-vous changer l’étape de ces ${printableContracts.length} contrats en « ${nextStatusLabel} » ?`
         );
         if (shouldMarkAsPrinted) {
           changeContractsStatus.mutate({

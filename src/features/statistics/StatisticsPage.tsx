@@ -896,14 +896,14 @@ export function StatisticsPage() {
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <label style={{ fontSize: '13px', color: 'var(--ink-muted)', fontWeight: 600 }}>Statut</label>
+              <label style={{ fontSize: '13px', color: 'var(--ink-muted)', fontWeight: 600 }}>Étape</label>
               <select 
                 value={statusFilter} 
                 onChange={e => setStatusFilter(e.target.value)}
                 className="accent-select"
                 style={{ height: '38px', minWidth: '150px' }}
               >
-                <option value="all">Tous les statuts</option>
+                <option value="all">Toutes les étapes</option>
                 {Object.entries(statusLabels).map(([val, label]) => (
                   <option key={val} value={val}>{label}</option>
                 ))}
@@ -1399,7 +1399,7 @@ export function StatisticsPage() {
               style={{ gridColumn: "span 4" }}
             >
               <div style={{ marginBottom: "28px" }}>
-                <h3 style={{ fontSize: '18px', fontWeight: '900', color: 'var(--ink)', margin: 0, fontFamily: 'var(--font-heading)', letterSpacing: '-0.02em' }}>État d'Avancement</h3>
+                <h3 style={{ fontSize: '18px', fontWeight: '900', color: 'var(--ink)', margin: 0, fontFamily: 'var(--font-heading)', letterSpacing: '-0.02em' }}>Avancement des contrats</h3>
                 <span style={{ fontSize: '12px', color: 'var(--ink-muted)', fontWeight: 500 }}>Classement par étapes du flux de signature</span>
               </div>
               <div style={{ height: Math.max(360, statusData.length * 54 + 40) }}>

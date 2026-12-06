@@ -1042,7 +1042,7 @@ class SupabaseContractRepository implements ContractRepository {
   ): Promise<Contract> {
     const existing = await this.getById(id, true);
     if (!existing || existing.workspaceId !== workspaceId) {
-      throw new Error(`Conflit d’état : le contrat ${id} a été supprimé ou n’est plus accessible. Le changement local est conservé.`);
+      throw new Error(`Conflit d’étape : le contrat ${id} a été supprimé ou n’est plus accessible. Le changement local est conservé.`);
     }
     // A lost response may mean this exact transition already reached the server.
     if (existing.status === status && !existing.deletedAt) return existing;
@@ -1060,9 +1060,9 @@ class SupabaseContractRepository implements ContractRepository {
     update = existing.remoteUpdatedAt === null ? update.is("updated_at", null)
       : update.eq("updated_at", existing.remoteUpdatedAt ?? existing.updatedAt);
     const { data, error } = await update.select("*, identification(*), contract_tags(tags(*))").maybeSingle();
-    if (error) throw repositoryError("Impossible de synchroniser l’état du contrat.", error);
+    if (error) throw repositoryError("Impossible de synchroniser l’étape du contrat.", error);
     if (!data) {
-      throw new Error(`Conflit d’état pour le contrat ${id} : le contrat a changé pendant la synchronisation. Le changement local est conservé.`);
+      throw new Error(`Conflit d’étape pour le contrat ${id} : le contrat a changé pendant la synchronisation. Le changement local est conservé.`);
     }
     return mapContract(data);
   }
@@ -1082,7 +1082,7 @@ class SupabaseContractRepository implements ContractRepository {
       "status",
       () => ({ status }),
       () => ({ status }),
-      "Impossible de modifier l'état des contrats."
+      "Impossible de modifier l’étape des contrats."
     );
   }
 

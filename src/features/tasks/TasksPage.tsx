@@ -709,7 +709,7 @@ export function TasksPage() {
                 ? "Aucune tâche terminée"
                 : filter === "all"
                   ? "Votre liste est à jour"
-                  : "Aucune tâche dans cet état"}
+                  : "Aucune tâche à cette étape"}
             </h3>
 
           </div>}>
@@ -924,7 +924,7 @@ function TaskStatusSelect({
       <select
         value={task.status}
         disabled={disabled}
-        aria-label={`État de la tâche : ${task.content}`}
+        aria-label={`Étape de la tâche : ${task.content}`}
         onChange={(event) => onChange(event.target.value as TaskStatus)}
       >
         {TASK_COLUMNS.map((column) => (

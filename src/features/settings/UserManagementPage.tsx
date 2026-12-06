@@ -361,7 +361,7 @@ export function UserManagementPage() {
         <div className="permission-grid">
           <div><strong>Administrateur</strong><span>Accès complet, paramètres et comptes.</span></div>
           <div><strong>Agent de saisie</strong><span>Création, modification, dossiers, imports et identifications.</span></div>
-          <div><strong>Contrôleur</strong><span>Correction, statuts et audit.</span></div>
+          <div><strong>Contrôleur</strong><span>Correction, étapes des contrats et audit.</span></div>
           <div><strong>Lecture seule</strong><span>Consultation, statistiques et impression.</span></div>
         </div>
       </section>

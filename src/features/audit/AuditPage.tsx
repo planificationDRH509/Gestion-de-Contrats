@@ -25,7 +25,7 @@ type AuditEvent = {
 const ACTION_LABELS: Record<ContractAuditAction, string> = {
   creation: "Création",
   modification: "Modification",
-  status: "Changement de statut",
+  status: "Changement d’étape",
   dossier: "Changement de dossier",
   duration: "Changement de durée",
   comment: "Commentaire",

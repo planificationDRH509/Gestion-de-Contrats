@@ -195,6 +195,10 @@ export function ContractsListPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(readContractsPageSize);
   const [selected, setSelected] = useState<string[]>([]);
+  const [resultSelection, setResultSelection] = useState<{ scope: string; ids: string[] } | null>(null);
+  const [selectingResults, setSelectingResults] = useState(false);
+  const resultSelectionRequest = useRef<AbortController | null>(null);
+  const selectPageCheckbox = useRef<HTMLInputElement>(null);
   const listPrintRequest = useRef<AbortController | null>(null);
   useEffect(() => () => listPrintRequest.current?.abort(), [selected, workspaceId]);
   const [exportWithPrepositions, setExportWithPrepositions] = useState(true);
@@ -367,6 +371,29 @@ export function ContractsListPage() {
   const { isLoading, isFetching } = result;
   const filteredData = result.isPlaceholderData ? undefined : result.data;
   const wider = useWiderContractSearch(queryParams, filteredData, activeView === "contracts" ? query : "");
+  const selectionScope = JSON.stringify({
+    ...queryParams,
+    page: undefined,
+    pageSize: undefined,
+    sort: undefined,
+    pinnedIds: undefined,
+    query: query.trim(),
+    activeView,
+    expanded: Boolean(wider.allItems)
+  });
+  useLayoutEffect(() => {
+    setSelectingResults(false);
+    return () => { resultSelectionRequest.current?.abort(); };
+  }, [selectionScope, selected]);
+  useLayoutEffect(() => {
+    if (!resultSelection) return;
+    if (selected.length > 0 && resultSelection.scope === selectionScope) return;
+    setResultSelection(null);
+    if (selected.length > 0) {
+      setSelected([]);
+      setContextMenu(null);
+    }
+  }, [resultSelection, selected, selectionScope]);
   const { data, pending } = useSearchSnapshot(
     { data: wider.data, isFetching, isPlaceholderData: result.isPlaceholderData, isError: result.isError },
     JSON.stringify(queryParams), workspaceId + "/" + userId, query.trim() !== search.trim()
@@ -511,10 +538,11 @@ export function ContractsListPage() {
     ? items.find((contract) => contract.id === commentOpen) ?? null
     : null;
   const hasSelection = selected.length > 0;
-  const allSelected = useMemo(
-    () => items.length > 0 && items.every((contract) => selected.includes(contract.id)),
-    [items, selected]
-  );
+  const selectedIds = useMemo(() => new Set(selected), [selected]);
+  const pageSelected = items.length > 0 && items.every(contract => selectedIds.has(contract.id));
+  const resultsSelected = resultSelection?.scope === selectionScope &&
+    resultSelection.ids.length === data?.total && resultSelection.ids.every(id => selectedIds.has(id));
+  const canSelectResults = Boolean(data && data.total > items.length && pageSelected && !resultsSelected && !wider.loading);
   const dossiersById = useMemo(
     () => new Map(dossiers.map((dossier) => [dossier.id, dossier])),
     [dossiers]
@@ -581,15 +609,42 @@ export function ContractsListPage() {
     );
   }
 
-  function toggleSelectAll() {
-    if (allSelected) {
-      const remaining = selected.filter((id) => !items.some((item) => item.id === id));
-      setSelected(remaining);
+  function toggleSelectPage() {
+    const pageIds = items.map(contract => contract.id);
+    if (pageSelected) {
+      const pageIdSet = new Set(pageIds);
+      setSelected(previous => previous.filter(id => !pageIdSet.has(id)));
       return;
     }
-    const next = new Set(selected);
-    items.forEach((item) => next.add(item.id));
-    setSelected(Array.from(next));
+    setSelected(previous => Array.from(new Set([...previous, ...pageIds])));
+  }
+
+  async function selectAllResults(button: HTMLButtonElement) {
+    if (!data || !canSelectResults || pending || selectingResults) return;
+    const request = new AbortController();
+    resultSelectionRequest.current = request;
+    setSelectingResults(true);
+    setActionError(null);
+    try {
+      const matchingItems = wider.allItems ?? (await fetchContractsList({ ...queryParams, page: 1, all: true })).items;
+      if (request.signal.aborted) return;
+      const ids = Array.from(new Set(matchingItems.map(contract => contract.id)));
+      if (ids.length !== data.total) {
+        void queryClient.invalidateQueries({ queryKey: ["contracts", queryParams], exact: true });
+        throw new Error("Le nombre de résultats a changé.");
+      }
+      if (document.activeElement === button) selectPageCheckbox.current?.focus();
+      setResultSelection({ scope: selectionScope, ids });
+      setSelected(ids);
+      setContextMenu(null);
+    } catch {
+      if (!request.signal.aborted) setActionError("Impossible de sélectionner tous les résultats. Réessaie.");
+    } finally {
+      if (resultSelectionRequest.current === request) {
+        resultSelectionRequest.current = null;
+        if (!request.signal.aborted) setSelectingResults(false);
+      }
+    }
   }
 
   async function handlePrint(ids: string[]) {
@@ -827,10 +882,10 @@ export function ContractsListPage() {
         status: newStatus
       });
       const label = getContractStatusLabel(newStatus);
-      setActionMessage(`${updatedCount} contrat(s) passé(s) à l'état "${label}".${navigator.onLine ? "" : " Changement enregistré sur cet appareil ; synchronisation au retour de la connexion."}`);
+      setActionMessage(`${updatedCount} contrat(s) passé(s) à l’étape "${label}".${navigator.onLine ? "" : " Changement enregistré sur cet appareil ; synchronisation au retour de la connexion."}`);
     } catch (error) {
       console.error(error);
-      setActionError("Impossible de modifier l'état des contrats sélectionnés.");
+      setActionError("Impossible de modifier l’étape des contrats sélectionnés.");
     }
   }
 
@@ -1343,7 +1398,7 @@ export function ContractsListPage() {
                     </select>
                   </div>
                   <button className={`toolbar-action-button ${statusFilter !== "all" ? "active" : ""}`} onClick={(e) => toggleContextMenu(e, "filter-trigger")}>
-                    <span className="material-symbols-rounded">filter_list</span><span>État</span>
+                    <span className="material-symbols-rounded">filter_list</span><span>Étape</span>
                   </button>
                   <button className={`toolbar-action-button ${dateFilterMode !== "all" ? "active" : ""}`} onClick={(e) => toggleContextMenu(e, "date-filter-trigger")}>
                     <span className="material-symbols-rounded">event</span><span>Date</span>
@@ -1583,16 +1638,29 @@ export function ContractsListPage() {
               ) : (
                 <>
                   <div className="contracts-header">
-                    <label className="contracts-import" title="Sélectionner tout">
-                      <input
-                        type="checkbox"
-                        className="checkbox"
-                        checked={allSelected}
-                        onChange={toggleSelectAll}
-                        aria-label="Tout sélectionner"
-                      />
-                      <span>Sélectionner tout</span>
-                    </label>
+                    <div className="contracts-selection-controls">
+                      <label className="contracts-import">
+                        <input
+                          ref={selectPageCheckbox}
+                          type="checkbox"
+                          className="checkbox"
+                          checked={pageSelected}
+                          onChange={toggleSelectPage}
+                        />
+                        <span>Sélectionner cette page</span>
+                      </label>
+                      {canSelectResults && data && (
+                        <button
+                          type="button"
+                          className="contracts-select-results"
+                          aria-disabled={selectingResults}
+                          aria-busy={selectingResults}
+                          onClick={event => void selectAllResults(event.currentTarget)}
+                        >
+                          Sélectionner {formatContractTotal(data.total)}
+                        </button>
+                      )}
+                    </div>
                     {can("contracts.import") ? (
                       <button
                         type="button"
@@ -1640,7 +1708,7 @@ export function ContractsListPage() {
                           <input
                             type="checkbox"
                             className="checkbox"
-                            checked={selected.includes(contract.id)}
+                            checked={selectedIds.has(contract.id)}
                             onChange={() => toggleSelection(contract.id)}
                             aria-label={`Sélectionner ${contract.firstName} ${contract.lastName}`}
                           />
@@ -1713,6 +1781,22 @@ export function ContractsListPage() {
                           <ContractSyncIndicator contract={contract} pending={pendingSync} online={syncOnline}
                             cloudEnabled={(import.meta.env.VITE_DATA_PROVIDER ?? "local") === "supabase"}
                             onRetry={retryContractSync} />
+                          <button
+                            type="button"
+                            className={`badge has-tooltip ${getContractStatusBadgeClass(displayedStatus)}`}
+                            style={{ fontSize: "11px", padding: "2px 8px" }}
+                            onClick={(event) => {
+                              if (displayedStatus !== "liste" && can("contracts.change_status")) {
+                                toggleContextMenu(event, contract.id, "status");
+                              }
+                            }}
+                            disabled={displayedStatus === "liste" || !can("contracts.change_status")}
+                            data-tooltip={getStatusTooltip(contract)}
+                            tabIndex={0}
+                          >
+                            <span className="material-symbols-rounded" style={{ fontSize: "14px" }}>monitoring</span>
+                            {getContractStatusLabel(displayedStatus)}
+                          </button>
                           {contract.dossierId ? (
                             <button
                               type="button"
@@ -1748,22 +1832,6 @@ export function ContractsListPage() {
                               <span className="material-symbols-rounded" style={{ fontSize: "14px" }} aria-hidden="true">create_new_folder</span>
                             </button>
                           )}
-                          <button
-                            type="button"
-                            className={`badge has-tooltip ${getContractStatusBadgeClass(displayedStatus)}`}
-                            style={{ fontSize: "11px", padding: "2px 8px" }}
-                            onClick={(event) => {
-                              if (displayedStatus !== "liste" && can("contracts.change_status")) {
-                                toggleContextMenu(event, contract.id, "status");
-                              }
-                            }}
-                            disabled={displayedStatus === "liste" || !can("contracts.change_status")}
-                            data-tooltip={getStatusTooltip(contract)}
-                            tabIndex={0}
-                          >
-                            <span className="material-symbols-rounded" style={{ fontSize: "14px" }}>monitoring</span>
-                            {getContractStatusLabel(displayedStatus)}
-                          </button>
                           
                           {listsByContract.has(contract.id) ? (
                             <button type="button" className={`badge list-contract-badge ${listsByContract.get(contract.id)!.sealedAt ? "list-sealed" : ""}`}
@@ -1951,7 +2019,7 @@ export function ContractsListPage() {
                     <>
                       <div className="context-menu-header-main" style={{ padding: "8px 12px", borderBottom: "1px solid var(--border)", background: "var(--panel-muted)" }}>
                         <div style={{ fontSize: "10px", textTransform: "uppercase", color: "var(--ink-muted)", fontWeight: 700, letterSpacing: "0.05em" }}>
-                          {contextMenu.id === "filter-trigger" ? "Filtrer par état" : "Choisir l'état"}
+                          {contextMenu.id === "filter-trigger" ? "Filtrer par étape" : "Choisir l’étape"}
                         </div>
                       </div>
                       <div className="context-menu-scroll" style={{ padding: "4px" }}>
@@ -2287,7 +2355,7 @@ export function ContractsListPage() {
                   ) : menuMode === "status" ? (
                     <>
                       <div className="context-menu-header-main" style={{ padding: "8px 12px", borderBottom: "1px solid var(--border)", background: "var(--panel-muted)" }}>
-                        <div style={{ fontSize: "10px", textTransform: "uppercase", color: "var(--ink-muted)", fontWeight: 700, letterSpacing: "0.05em" }}>Changer l'état</div>
+                        <div style={{ fontSize: "10px", textTransform: "uppercase", color: "var(--ink-muted)", fontWeight: 700, letterSpacing: "0.05em" }}>Changer l’étape</div>
                       </div>
                       <div className="context-menu-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "2px", padding: "4px" }}>
                         {STATUS_MENU_OPTIONS.map((st) => (
@@ -2340,7 +2408,7 @@ export function ContractsListPage() {
                         >
                           <span className="material-symbols-rounded" style={{ fontSize: "18px" }}>arrow_back</span>
                         </button>
-                        <div style={{ fontSize: "10px", textTransform: "uppercase", color: "var(--ink-muted)", fontWeight: 700 }}>Changer l'état</div>
+                        <div style={{ fontSize: "10px", textTransform: "uppercase", color: "var(--ink-muted)", fontWeight: 700 }}>Changer l’étape</div>
                       </div>
 
                       <div className="context-menu-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "2px", padding: "4px" }}>
@@ -2598,7 +2666,7 @@ export function ContractsListPage() {
               <button
                 className="icon-btn selection-clear-button"
                 type="button"
-                onClick={() => { setSelected([]); setContextMenu(null); }}
+                onClick={() => { setSelected([]); setResultSelection(null); setContextMenu(null); }}
                 title="Tout désélectionner"
                 aria-label="Tout désélectionner"
               >
@@ -2612,8 +2680,8 @@ export function ContractsListPage() {
               {can("dossiers.manage") && <button className="btn btn-outline selection-bar-button" type="button" aria-label="Changer le dossier de la sélection" aria-haspopup="menu" aria-expanded={contextMenu?.id === "selection-actions" && menuView === "dossiers"} onClick={event => toggleContextMenu(event, "selection-actions", "dossiers")}>
                 <span className="material-symbols-rounded" aria-hidden="true">folder_open</span>Dossier<span className="material-symbols-rounded selection-bar-chevron" aria-hidden="true">expand_more</span>
               </button>}
-              {can("contracts.change_status") && <button className="btn btn-outline selection-bar-button" type="button" aria-label="Changer l’état de la sélection" aria-haspopup="menu" aria-expanded={contextMenu?.id === "selection-actions" && menuView === "status"} onClick={event => toggleContextMenu(event, "selection-actions", "status")}>
-                <span className="material-symbols-rounded" aria-hidden="true">rule</span>État<span className="material-symbols-rounded selection-bar-chevron" aria-hidden="true">expand_more</span>
+              {can("contracts.change_status") && <button className="btn btn-outline selection-bar-button" type="button" aria-label="Changer l’étape de la sélection" aria-haspopup="menu" aria-expanded={contextMenu?.id === "selection-actions" && menuView === "status"} onClick={event => toggleContextMenu(event, "selection-actions", "status")}>
+                <span className="material-symbols-rounded" aria-hidden="true">rule</span>Étape<span className="material-symbols-rounded selection-bar-chevron" aria-hidden="true">expand_more</span>
               </button>}
               {can("contracts.edit") && <button className="btn btn-outline selection-bar-button" type="button" aria-label="Gérer les tags de la sélection" aria-haspopup="menu" aria-expanded={contextMenu?.id === "selection-actions" && menuView === "tags"} onClick={event => toggleContextMenu(event, "selection-actions", "tags")}>
                 <span className="material-symbols-rounded" aria-hidden="true">label</span>Tags<span className="material-symbols-rounded selection-bar-chevron" aria-hidden="true">expand_more</span>

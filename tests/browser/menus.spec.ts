@@ -52,7 +52,7 @@ for (const touch of [false, true]) {
       await checkToggle(button('Mes contrats'));
       const filters = toolbar.getByRole('button', { name: /Filtres/ });
       await activate(filters);
-      await checkToggle(button(/filter_list État/));
+      await checkToggle(button(/filter_list Étape/));
       await checkToggle(button(/event Date/));
       await checkToggle(button(/Tous les utilisateurs/), page.getByRole('searchbox', { name: 'Rechercher dans Utilisateurs' }));
       await activate(filters);
@@ -61,6 +61,7 @@ for (const touch of [false, true]) {
       const dossier = card.getByRole('button', { name: 'Ajouter au dossier' });
       const tags = card.getByRole('button', { name: 'Ajouter un tag au contrat de Marie Jean' });
       await expect(dossier).toHaveText('create_new_folder');
+      await expect(dossier.locator('xpath=preceding-sibling::button[1]')).toContainText('Saisie');
       await checkToggle(dossier);
       await activate(dossier);
       await checkToggle(menu.getByRole('button', { name: /Autres dossiers/ }), menu.getByRole('button', { name: /Campagne/ }));
@@ -76,7 +77,9 @@ for (const touch of [false, true]) {
       await expect(menu).toBeHidden();
 
       const assignedCard = page.locator('.contracts-row').filter({ hasText: 'Paul Louis' });
-      await expect(assignedCard.getByRole('button', { name: 'Filtrer par dossier' })).toContainText('Campagne');
+      const assignedDossier = assignedCard.getByRole('button', { name: 'Filtrer par dossier' });
+      await expect(assignedDossier).toContainText('Campagne');
+      await expect(assignedDossier.locator('xpath=preceding-sibling::button[1]')).toContainText('Saisie');
       const assignedActions = assignedCard.getByRole('button', { name: 'Actions autorisées' });
       await activate(assignedActions);
       await expect(menu.getByRole('menuitem')).toHaveCount(6);
@@ -98,10 +101,10 @@ for (const touch of [false, true]) {
         await expect(menu).toBeHidden();
       }
       const selectionDossier = button('Changer le dossier de la sélection');
-      const selectionStatus = button('Changer l’état de la sélection');
+      const selectionStatus = button('Changer l’étape de la sélection');
       await activate(selectionDossier);
       await activate(selectionStatus);
-      await expect(menu.getByText("Changer l'état")).toBeVisible();
+      await expect(menu.getByText("Changer l’étape")).toBeVisible();
       await activate(selectionStatus);
       await expect(menu).toBeHidden();
       for (const trigger of [selectionDossier, button('Gérer les tags de la sélection'), button('Exporter la sélection')]) {

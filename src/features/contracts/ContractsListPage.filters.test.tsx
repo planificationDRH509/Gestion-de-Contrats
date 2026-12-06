@@ -74,7 +74,7 @@ describe("contract list filters", () => {
     expect(screen.getByRole("button", { name: "Tous les contrats" })).toBeInTheDocument();
     await userEvent.clear(screen.getByRole("searchbox", { name: "Rechercher dans Utilisateurs" }));
     await userEvent.click(screen.getByRole("checkbox", { name: "Jean Pierre" }));
-    await userEvent.click(screen.getByRole("button", { name: /État/ }));
+    await userEvent.click(screen.getByRole("button", { name: /Étape/ }));
     await userEvent.click(screen.getByRole("button", { name: /Signé/ }));
     expectParams({ createdByIds: ["marie", "jean"], status: "signe", durations: [6], query: "Louis", dateFilterMode: "day" });
     await userEvent.click(screen.getByTitle("Retirer le filtre utilisateurs"));
@@ -113,7 +113,7 @@ describe("contract list filters", () => {
     expect(screen.getByRole("button", { name: /Listé/ })).toBeDisabled();
     expect(screen.queryByText("Signé")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /Filtres/ }));
-    await userEvent.click(screen.getByRole("button", { name: /État/ }));
+    await userEvent.click(screen.getByRole("button", { name: /Étape/ }));
     await userEvent.click(screen.getByRole("button", { name: /Signé/ }));
     expectParams({ status: "signe" });
     mocks.lists = [];
@@ -127,7 +127,7 @@ describe("contract list filters", () => {
     mocks.lists = [{ id: "lot", members: [{ id: "c1" }, { id: "c2" }] } as ContractList];
     setup();
     await userEvent.click(screen.getByRole("button", { name: /Filtres/ }));
-    await userEvent.click(screen.getByRole("button", { name: /État/ }));
+    await userEvent.click(screen.getByRole("button", { name: /Étape/ }));
     await userEvent.click(screen.getByRole("button", { name: /Listé/ }));
     expectParams({ status: "liste", page: 1 });
     mocks.lists = [];
@@ -231,7 +231,7 @@ describe("contract list filters", () => {
     await userEvent.click(screen.getByRole("checkbox", { name: "6 mois" }));
     await userEvent.click(screen.getByRole("checkbox", { name: "12 mois" }));
     expectParams({ durations: [6, 12], page: 1 });
-    await userEvent.click(screen.getByRole("button", { name: /État/ }));
+    await userEvent.click(screen.getByRole("button", { name: /Étape/ }));
     await userEvent.click(screen.getByRole("button", { name: /Imp\. Part\./ }));
     expectParams({ durations: [6, 12], status: "impression_partiel" });
     await userEvent.click(screen.getByTitle("Retirer le filtre durée"));
@@ -258,7 +258,7 @@ describe("contract list filters", () => {
     await userEvent.click(screen.getByRole("button", { name: /Toutes les fonctions/ }));
     await userEvent.click(screen.getByRole("checkbox", { name: "Infirmière" }));
     expectParams({ positions: ["Infirmière"], page: 1 });
-    await userEvent.click(screen.getByRole("button", { name: /État/ }));
+    await userEvent.click(screen.getByRole("button", { name: /Étape/ }));
     await userEvent.click(screen.getByRole("button", { name: /Imp\. Part\./ }));
     expectParams({ positions: ["Infirmière"], status: "impression_partiel", page: 1 });
   });

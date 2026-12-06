@@ -58,7 +58,7 @@ export function ContractActionsMenu(props: Props) {
     </div>}
     {(showStatus || showTags || onDuration) && <div className="contract-menu-group" role="group" aria-label="Suivi">
       <div className="contract-menu-label">Suivi</div>
-      {showStatus && <Action icon="rule" label="Changer l’état" submenu onClick={props.onStatus} />}
+      {showStatus && <Action icon="rule" label="Changer l’étape" submenu onClick={props.onStatus} />}
       {showTags && <Action icon="label" label={single ? "Ajouter un tag" : "Gérer les tags"} submenu onClick={props.onTags} />}
       {onDuration && <Action icon="timer" label="Modifier la durée" submenu onClick={onDuration} />}
     </div>}

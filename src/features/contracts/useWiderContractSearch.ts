@@ -55,7 +55,7 @@ export function useWiderContractSearch(
   }
 
   return {
-    data, expanded, extraCount: merged?.extra,
+    data, expanded, allItems: merged?.items, extraCount: merged?.extra,
     loading: expanded && !merged && queries.some(result => result.isFetching),
     failed: expanded && !merged && queries.some(result => result.isError),
     retry: () => { for (const result of queries) if (result.isError) void result.refetch(); },

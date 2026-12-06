@@ -683,7 +683,7 @@ export function IdentificationSpreadsheetView({
           } as React.CSSProperties}
         >
           <div className="contracts-sheet-header-shell">
-            <div className="contracts-sheet-state-head" title="État de synchronisation">
+            <div className="contracts-sheet-state-head" title="Synchronisation">
               <span className="material-symbols-rounded">sync</span>
             </div>
             <div className="contracts-sheet-header" style={{ gridTemplateColumns }}>

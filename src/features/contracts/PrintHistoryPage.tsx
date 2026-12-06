@@ -265,7 +265,7 @@ export function PrintHistoryPage() {
           <Search size={17} aria-hidden="true" />
           <input type="search" aria-label="Rechercher dans l’historique" placeholder="Rechercher un nom, un NIF, un titre…" value={search} onChange={event => setSearch(event.target.value)} />
         </div>
-        <div className="history-table-head" aria-hidden="true"><span>Impression</span><span>Date</span><span>État</span><span /></div>
+        <div className="history-table-head" aria-hidden="true"><span>Impression</span><span>Date</span><span>Étape</span><span /></div>
         <ResultRows className="history-page-list">
           {groups.map(group => {
             const entry = group.entries[0];

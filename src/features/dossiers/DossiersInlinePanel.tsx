@@ -140,7 +140,7 @@ export function DossiersInlinePanel({ workspaceId, canManage, onDossierCreated, 
       </div>
     </div>
     <div className="dossiers-navigation">
-      <div className="dossiers-tabs" role="group" aria-label="État des dossiers">
+      <div className="dossiers-tabs" role="group" aria-label="Étapes des dossiers">
         {views.map(item => <button key={item.id} type="button" aria-pressed={view === item.id}
           className={view === item.id ? "is-active" : ""} onClick={() => setView(item.id)}>
           {item.label}<span>{byView[item.id].length}</span>

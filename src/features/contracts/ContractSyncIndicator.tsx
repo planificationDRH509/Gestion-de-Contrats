@@ -4,9 +4,10 @@ import { FloatingOverlay } from "../../app/ui/FloatingOverlay";
 import type { Contract, OutboxItem } from "../../data/types";
 import { contractSyncInfo } from "../../data/local/outboxDependencies";
 import { resolveOfflineConflict } from "../../data/local/resolveConflict";
+import { formatContractStepError } from "../../lib/contractStepError";
 
 const fieldLabels: Record<string, string> = { firstName: "Prénom", lastName: "Nom", gender: "Sexe", ninu: "NINU", address: "Adresse", phone: "Téléphone", position: "Poste", assignment: "Affectation", salaryNumber: "Salaire",
-  salaryText: "Salaire en lettres", durationMonths: "Durée", dossierId: "Dossier", status: "État",
+  salaryText: "Salaire en lettres", durationMonths: "Durée", dossierId: "Dossier", status: "Étape",
   commentaire: "Commentaire", nif: "NIF", applicantId: "Identification", name: "Nom", deletedAt: "Suppression" };
 
 export function ContractSyncIndicator({ contract, pending, online, cloudEnabled, onRetry }: {
@@ -48,7 +49,7 @@ export function ContractSyncIndicator({ contract, pending, online, cloudEnabled,
       <span ref={panelRef} style={{ display: "contents" }}>
       <strong>{info.label}</strong>
       <span>{info.detail}</span>
-      {error && <span>{error}</span>}
+      {error && <span>{formatContractStepError(error)}</span>}
       {conflict?.conflict && <>
         {conflict.conflict.fields.map(field => <label key={field}>
           {fieldLabels[field] ?? field}
