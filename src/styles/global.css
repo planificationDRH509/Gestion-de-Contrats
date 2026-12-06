@@ -2195,6 +2195,58 @@ img {
   letter-spacing: 0.04em;
 }
 
+.contract-card-pay {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 4px;
+}
+
+.contract-card-pay-amount {
+  display: inline-flex;
+  align-items: baseline;
+  min-width: 0;
+  gap: 6px;
+}
+
+.contract-draft-badge {
+  --draft-badge-color: var(--ink-muted);
+  display: inline-grid;
+  place-items: center;
+  align-self: center;
+  flex: none;
+  width: 32px;
+  height: 14px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--draft-badge-color) 13%, var(--panel));
+  color: color-mix(in srgb, var(--ink-muted) 85%, var(--ink));
+  font-size: 9px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.contract-draft-badge.is-support {
+  --draft-badge-color: #78b99f;
+}
+
+.contract-draft-badge.is-other {
+  --draft-badge-color: #8fa7df;
+}
+
+.contract-draft-badge.is-cabinet {
+  --draft-badge-color: #bf99d7;
+}
+
+.contract-draft-badge.is-legacy {
+  background: var(--panel-muted);
+}
+
+.contract-draft-badge:focus-visible {
+  outline: 1px solid currentColor;
+  outline-offset: 2px;
+}
+
 .contracts-dossier {
   margin-top: 2px;
 }
@@ -8643,6 +8695,10 @@ body,
     letter-spacing: 0.015em;
   }
 
+  .contract-draft-badge {
+    display: none;
+  }
+
   .contracts-page .contracts-badges {
     min-width: 0;
   }
@@ -10220,6 +10276,7 @@ body,
 .contract-action > .material-symbols-rounded { font-size: 18px; flex-shrink: 0; }
 .contract-action-chevron { margin-left: auto; color: var(--ink-muted); }
 .context-menu-item.contract-action.is-danger { color: var(--danger, #dc2626); }
+.context-menu-item.contract-action:disabled { color: var(--ink-muted); opacity: .55; background: transparent; cursor: default; }
 .contracts-context-menu button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; background: var(--panel-muted); }
 .contract-menu-back { border-bottom: 1px solid var(--border); font-size: 12px; }
 .list-dialog-modes { display: flex; gap: 4px; padding: 4px; background: var(--panel-muted); border: 1px solid var(--border); border-radius: 10px; margin: 18px 0; }

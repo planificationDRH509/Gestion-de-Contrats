@@ -21,7 +21,8 @@ for (const touch of [false, true]) {
         localStorage.setItem('contribution_last_activity', String(Date.now()));
         const dossier = { id: 'campagne', name: 'Campagne', workspaceId: user.workspaceId, createdBy: 'collègue',
           status: 'active', priority: 'normal', createdAt: contract.createdAt, updatedAt: contract.updatedAt };
-        localStorage.setItem('contribution_local_db', JSON.stringify({ contracts: [contract], dossiers: [dossier] }));
+        const assigned = { ...contract, id: 'contract2', firstName: 'Paul', lastName: 'Louis', nif: '1234567891', dossierId: dossier.id };
+        localStorage.setItem('contribution_local_db', JSON.stringify({ contracts: [contract, assigned], dossiers: [dossier] }));
       }, { user, contract });
       await page.route('**/*.supabase.co/**', route => route.abort('internetdisconnected'));
       await page.goto('http://127.0.0.1:5179/app/contrats');
@@ -59,13 +60,30 @@ for (const touch of [false, true]) {
       const card = page.locator('.contracts-row').filter({ hasText: 'Marie' });
       const dossier = card.getByRole('button', { name: 'Ajouter au dossier' });
       const tags = card.getByRole('button', { name: 'Ajouter un tag au contrat de Marie Jean' });
+      await expect(dossier).toHaveText('create_new_folder');
       await checkToggle(dossier);
+      await activate(dossier);
+      await checkToggle(menu.getByRole('button', { name: /Autres dossiers/ }), menu.getByRole('button', { name: /Campagne/ }));
+      await activate(dossier);
       await checkToggle(card.getByRole('button', { name: /Saisie/ }));
       const actions = card.getByRole('button', { name: 'Actions autorisées' });
       await activate(actions);
-      await activate(menu.getByRole('menuitem', { name: 'Attribuer à un dossier' }));
-      await checkToggle(menu.getByRole('button', { name: /Autres dossiers/ }), menu.getByRole('button', { name: /Campagne/ }));
+      await expect(menu.getByRole('menuitem')).toHaveCount(3);
+      await expect(menu.getByRole('menuitem', { name: 'Afficher les informations' })).toBeEnabled();
+      await expect(menu.getByRole('menuitem', { name: 'Lettre d’affectation' })).toBeDisabled();
+      await expect(menu.getByRole('menuitem', { name: 'Supprimer le contrat…' })).toBeEnabled();
       await activate(actions);
+      await expect(menu).toBeHidden();
+
+      const assignedCard = page.locator('.contracts-row').filter({ hasText: 'Paul Louis' });
+      await expect(assignedCard.getByRole('button', { name: 'Filtrer par dossier' })).toContainText('Campagne');
+      const assignedActions = assignedCard.getByRole('button', { name: 'Actions autorisées' });
+      await activate(assignedActions);
+      await expect(menu.getByRole('menuitem')).toHaveCount(6);
+      for (const name of ['Attribuer à un dossier', 'Créer un dossier…', 'Retirer du dossier']) {
+        await expect(menu.getByRole('menuitem', { name })).toBeEnabled();
+      }
+      await activate(assignedActions);
       await expect(menu).toBeHidden();
       await activate(tags);
       await expect(menu.getByText('Tags du contrat')).toBeVisible();

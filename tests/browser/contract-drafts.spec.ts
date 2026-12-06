@@ -3,6 +3,74 @@ import { CONTRACT_DRAFTS_2026, CONTRACT_DRAFT_IDS_2026 } from '../../src/lib/con
 import { LEGACY_DRAFT, type DraftRegistry } from '../../src/lib/drafts';
 import { LEGACY_MINISTER } from '../../src/lib/ministers';
 
+test('shows the applied draft beside the salary in contract cards', async ({ page }, testInfo) => {
+  const cases = [
+    { name: 'SOUTIEN', position: 'Brancardière', year: '2026-2027', badge: 'PS', tooltip: 'Personnels de soutien' },
+    { name: 'AUTRES', position: 'Infirmière', year: '2026-2027', badge: 'AC', tooltip: 'Autres catégories' },
+    { name: 'CABINET', position: 'Conseillère', year: '2026-2027', badge: 'MC', tooltip: 'Membre de cabinet' }
+  ];
+  await page.addInitScript(() => {
+    localStorage.setItem('contribution_auth', JSON.stringify({ id: 'draft-card-test', username: 'reader', name: 'Test', role: 'reader', workspaceId: 'workspace_default', taskSessionToken: 'test-session' }));
+    localStorage.setItem('contribution_last_activity', String(Date.now()));
+    sessionStorage.setItem('contracts_fiscal_year_filter:workspace_default:draft-card-test', '2026-2027');
+  });
+  await page.route('**/*.supabase.co/**', async route => {
+    const path = new URL(route.request().url()).pathname;
+    let body: unknown = [];
+    if (path.endsWith('/app_users')) body = { role: 'reader' };
+    if (path.endsWith('/read_salary_grid')) body = [{
+      id: 'counselor', masculine: 'Conseiller', feminine: 'Conseillère', category: 'Personnel de décision', jobType: 'Universitaire',
+      draftId: CONTRACT_DRAFT_IDS_2026.cabinet, salaries: [35000], aliases: [], notes: '', source: '', sourceRows: [], active: true, version: 1
+    }];
+    if (path.endsWith('/contrat')) body = [...cases, { name: 'HISTORIQUE', position: 'Conseillère', year: '2025-2026' }].map((example, index) => ({
+      id_contrat: `badge-${index}`, nif: `123456789${index}`, workspace_id: 'workspace_default',
+      draft_id: LEGACY_DRAFT.id, status: 'saisie', duree_contrat: 12, annee_fiscale: example.year,
+      salaire_en_chiffre: 35000, titre: example.position, lieu_affectation: 'Direction générale',
+      created_at: '2026-12-01T12:00:00Z', updated_at: '2026-12-01T12:00:00Z', created_by: 'draft-card-test', deleted_at: null, contract_tags: [],
+      identification: { prenom: 'Marie', nom: example.name, sexe: 'Femme', ninu: `100200300${index}` }
+    }));
+    const count = Array.isArray(body) ? body.length : 1;
+    await route.fulfill({ json: body, headers: { 'content-range': `0-${Math.max(0, count - 1)}/${count}` } });
+  });
+
+  await page.setViewportSize({ width: 1280, height: 850 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('http://127.0.0.1:5179/app/contrats');
+  const badges = page.locator('.contract-draft-badge');
+  await expect(badges).toHaveCount(cases.length);
+  const dimensions = { width: 32, height: 14 };
+  const colors = new Set<string>();
+  for (const example of cases) {
+    const card = page.locator('.contracts-row').filter({ hasText: `Marie ${example.name}` });
+    const salary = card.locator('.contract-card-pay');
+    await expect(salary).toContainText('35,000.00');
+    const badge = salary.getByText(example.badge, { exact: true });
+    await badge.hover();
+    await expect(page.getByRole('tooltip')).toHaveText(example.tooltip);
+    expect(await badge.boundingBox()).toMatchObject(dimensions);
+    colors.add(await badge.evaluate(element => getComputedStyle(element).backgroundColor));
+  }
+  expect(colors.size).toBe(3);
+  await page.mouse.move(0, 0);
+  const cabinet = badges.filter({ hasText: 'MC' });
+  await cabinet.focus();
+  await expect(page.getByRole('tooltip')).toHaveText('Membre de cabinet');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+  await page.screenshot({ path: testInfo.outputPath('contract-draft-badges-desktop.png') });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator('.contract-draft-badge:visible')).toHaveCount(0);
+  await expect(page.locator('.contract-card-pay strong:visible')).toHaveText(cases.map(() => '35,000.00'));
+
+  await page.setViewportSize({ width: 1280, height: 850 });
+  await expect(cabinet).toBeVisible();
+  await page.getByRole('button', { name: /Filtres/ }).click();
+  await page.getByLabel('Exercice fiscal').selectOption('2025-2026');
+  await expect(badges).toHaveText(['Ancien']);
+  expect(await badges.boundingBox()).toMatchObject(dimensions);
+});
+
 test('saves drafts and applies the fiscal rule independently of the selected editor draft', async ({ page }) => {
   const registry: DraftRegistry = { drafts: [{ ...LEGACY_DRAFT }], currentDraftId: LEGACY_DRAFT.id };
   const now = new Date().toISOString();

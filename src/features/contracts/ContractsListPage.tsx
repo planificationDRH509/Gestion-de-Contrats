@@ -7,6 +7,9 @@ import { findContractMinister } from "../../lib/ministers";
 import { numberToFrenchWords } from "../../lib/numberToFrenchWords";
 import { useSalaryGrid } from "../salary-grid/salaryGridApi";
 import { salaryOutsideGrid, genderedTitle, gridPositions, type SalaryGridEntry } from "../salary-grid/salaryGrid";
+import { CONTRACT_DRAFT_IDS_2026 } from "../../lib/contractDrafts2026";
+import { LEGACY_DRAFT } from "../../lib/drafts";
+import { resolveContractDraft } from "./contractDraftSelection";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
@@ -116,13 +119,34 @@ const STATUS_MENU_OPTIONS: { id: ContractStatus; label: string }[] = [
   { id: "classe", label: "Classé" }
 ];
 
-const ContractSalary = memo(function ContractSalary({ position, salary, grid }: {
-  position: string;
-  salary: number;
+const contractDraftBadges: Record<string, { label: string; tone: string }> = {
+  [CONTRACT_DRAFT_IDS_2026.support]: { label: "PS", tone: "support" },
+  [CONTRACT_DRAFT_IDS_2026.other]: { label: "AC", tone: "other" },
+  [CONTRACT_DRAFT_IDS_2026.cabinet]: { label: "MC", tone: "cabinet" },
+  [LEGACY_DRAFT.id]: { label: "Ancien", tone: "legacy" }
+};
+
+const ContractSalary = memo(function ContractSalary({ contract, grid }: {
+  contract: Contract;
   grid?: SalaryGridEntry[];
 }) {
-  const outsideGrid = grid !== undefined && salaryOutsideGrid(grid, position, salary);
-  return <strong style={outsideGrid ? { color: "#dc2626" } : undefined}>{formatCurrency(salary)}</strong>;
+  const { position, assignment, salaryNumber } = contract;
+  const outsideGrid = grid !== undefined && salaryOutsideGrid(grid, position, salaryNumber);
+  const draft = resolveContractDraft(contract, undefined, grid);
+  const badge = draft && contractDraftBadges[draft.id];
+  return (
+    <span className="contract-card-pay has-tooltip" data-tooltip={`Poste: ${position || "—"} · Affectation: ${assignment || "—"}`} tabIndex={0}>
+      Salaire:
+      <span className="contract-card-pay-amount">
+        <strong style={outsideGrid ? { color: "#dc2626" } : undefined}>{formatCurrency(salaryNumber)}</strong>
+        {draft && badge && (
+          <span className={`contract-draft-badge has-tooltip is-${badge.tone}`} data-tooltip={draft.name} tabIndex={0}>
+            {badge.label}
+          </span>
+        )}
+      </span>
+    </span>
+  );
 });
 
 export function ContractsListPage() {
@@ -1657,13 +1681,7 @@ export function ContractsListPage() {
                             {contract.ninu && (
                               <span>NINU: <strong>{contract.ninu}</strong></span>
                             )}
-                            <span
-                              className="has-tooltip"
-                              data-tooltip={`Poste: ${contract.position || "—"} · Affectation: ${contract.assignment || "—"}`}
-                              tabIndex={0}
-                            >
-                              Salaire: <ContractSalary position={contract.position} salary={contract.salaryNumber} grid={salaryGridData !== undefined ? salaryGrid : undefined} />
-                            </span>
+                            <ContractSalary contract={contract} grid={salaryGridData} />
                           </div>
                         ) : null}
 
@@ -1727,9 +1745,7 @@ export function ContractsListPage() {
                               }}
                               disabled={!can("dossiers.manage")}
                             >
-                              <span className="material-symbols-rounded" style={{ fontSize: "14px" }}>folder</span>
-                              <span className="material-symbols-rounded" style={{ fontSize: "14px" }}>add</span>
-                              {getDossierLabel(contract.dossierId)}
+                              <span className="material-symbols-rounded" style={{ fontSize: "14px" }} aria-hidden="true">create_new_folder</span>
                             </button>
                           )}
                           <button
@@ -2296,6 +2312,7 @@ export function ContractsListPage() {
                       count={contextTargetIds.length}
                       singleContractAvailable={Boolean(contextContract)}
                       documentActionsAvailable={!isMobile}
+                      card={contextMenu.trigger ? contextContract ?? undefined : undefined}
                       label={contextTargetIds.length === 1 && contextContract ? `${contextContract.firstName} ${contextContract.lastName}` : undefined}
                       can={can}
                       expanded={Boolean(contextContract && isExpanded(contextContract.id))}
