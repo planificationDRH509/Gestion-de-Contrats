@@ -60,7 +60,7 @@ for (const touch of [false, true]) {
       const card = page.locator('.contracts-row').filter({ hasText: 'Marie' });
       const dossier = card.getByRole('button', { name: 'Ajouter au dossier' });
       const tags = card.getByRole('button', { name: 'Ajouter un tag au contrat de Marie Jean' });
-      await expect(dossier).toHaveText('create_new_folder');
+      await expect(dossier).toHaveText(/create_new_folder\s*Dossier$/);
       await expect(dossier.locator('xpath=preceding-sibling::button[1]')).toContainText('Saisie');
       await checkToggle(dossier);
       await activate(dossier);

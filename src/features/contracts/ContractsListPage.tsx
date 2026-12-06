@@ -1830,6 +1830,7 @@ export function ContractsListPage() {
                               disabled={!can("dossiers.manage")}
                             >
                               <span className="material-symbols-rounded" style={{ fontSize: "14px" }} aria-hidden="true">create_new_folder</span>
+                              Dossier
                             </button>
                           )}
                           
