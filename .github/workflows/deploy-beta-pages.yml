@@ -101,7 +101,8 @@ jobs:
       - name: Update the BETA hosting repository
         run: |
           test "$(cat dist/revision.txt)" = "$GITHUB_SHA"
-          rsync -a --delete --exclude='/.git/' --exclude='/.github/' dist/ beta-site/
+          rsync -a --checksum --delete --exclude='/.git/' --exclude='/.github/' dist/ beta-site/
+          test "$(cat beta-site/revision.txt)" = "$GITHUB_SHA"
           touch beta-site/.nojekyll
           cd beta-site
           git add --all
