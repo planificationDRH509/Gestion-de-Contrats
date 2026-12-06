@@ -24,6 +24,7 @@ import { IdentificationPage } from "../features/identification/IdentificationPag
 import { RequirePermission } from "../features/auth/RequirePermission";
 import { AuditPage } from "../features/audit/AuditPage";
 import { TasksPage } from "../features/tasks/TasksPage";
+import { TaskContractPage } from "../features/tasks/TaskContractPage";
 import { TrashPage } from "../features/settings/TrashPage";
 import { DesktopOnlyContractFeature } from "../features/contracts/DesktopOnlyContractFeature";
 
@@ -51,6 +52,7 @@ export function AppRoutes() {
         <Route path="grille-salariale" element={<Navigate to="/app/parametres/grille-salariale" replace />} />
         <Route path="listes" element={<ListsPage />} />
         <Route path="taches" element={<TasksPage />} />
+        <Route path="taches/contrat/:nif" element={<TaskContractPage />} />
         <Route path="dossiers" element={<Navigate to="/app/contrats" replace />} />
         <Route path="contrats/nouveau" element={<RequirePermission permission="contracts.create"><ContractNewPage /></RequirePermission>} />
         <Route path="contrats/preview" element={<RequirePermission permission="contracts.create"><DesktopOnlyContractFeature><ContractPreviewPage /></DesktopOnlyContractFeature></RequirePermission>} />

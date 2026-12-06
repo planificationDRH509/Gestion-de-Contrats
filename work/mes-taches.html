@@ -1,0 +1,128 @@
+<div class="viz-carousel" id="mt-views" aria-label="Organisation de Mes tâches" data-previous-label="Précédent" data-next-label="Suivant">
+  <section data-variant="Tableau de suivi" aria-label="Tableau de suivi"><div class="mt-surface"></div></section>
+  <section data-variant="Liste de travail" aria-label="Liste de travail" hidden><div class="mt-surface"></div></section>
+</div>
+<style>
+  #mt-views .mt-surface { --paper:light-dark(#fff,#161616); --text:light-dark(#20201f,#f3f1ed); --quiet:light-dark(#66655f,#b5b4af); --line:light-dark(#e5e4df,#383835); --wash:light-dark(#f6f6f3,#252523); --working:light-dark(#975509,#ecb063); --finished:light-dark(#186b4d,#77cbab); min-height:325px; background:var(--paper); color:var(--text); font:14px/1.5 Inter,system-ui,sans-serif; padding:18px; }
+  #mt-views .mt-head,#mt-views .mt-tabs,#mt-views .mt-line,#mt-views .mt-col h3 { display:flex; align-items:center; gap:10px; }
+  #mt-views .mt-head { justify-content:space-between; flex-wrap:wrap; }
+  #mt-views .mt-head h2 { margin:0; font-size:26px; font-weight:700; letter-spacing:-.045em; }
+  #mt-views .mt-surface button { font:inherit; background:transparent; color:inherit; border:0; padding:8px; }
+  #mt-views .mt-head .mt-create { background:var(--text); color:var(--paper); border-radius:9px; padding:9px 14px; }
+  #mt-views .mt-tabs { border-bottom:1px solid var(--line); margin:12px 0 14px; }
+  #mt-views .mt-tabs button { border-bottom:2px solid transparent; color:var(--quiet); }
+  #mt-views .mt-tabs [aria-pressed=true] { border-color:var(--text); color:var(--text); }
+  #mt-views .mt-lines { border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+  #mt-views .mt-line { padding:var(--row-pad,12px); }
+  #mt-views .mt-line + .mt-line { border-top:1px solid var(--line); }
+  #mt-views .mt-line .mt-name { flex:1; }
+  #mt-views .mt-name { display:grid; gap:3px; overflow-wrap:anywhere; }
+  #mt-views .mt-name strong { font-size:14px; font-weight:600; }
+  #mt-views .mt-name small { color:var(--quiet); }
+  #mt-views .mt-check {display:flex;align-items:center;gap:6px;padding:3px 0}
+  #mt-views .mt-check input:checked + span {color:var(--quiet);text-decoration:line-through}
+  #mt-views .mt-status { font:inherit; font-size:12px; color:var(--text); background:var(--wash); border:1px solid var(--line); padding:6px; border-radius:8px; }
+  #mt-views .mt-board { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:9px; }
+  #mt-views .mt-col { border-radius:10px; padding:8px; background:var(--wash); }
+  #mt-views .mt-col h3 { margin:4px 0 10px; font-size:14px; }
+  #mt-views .mt-col h3::before { content:""; height:8px; width:8px; border-radius:50%; background:var(--quiet); }
+  #mt-views .mt-col:nth-child(2) h3::before { background:var(--working); }
+  #mt-views .mt-col:nth-child(3) h3::before { background:var(--finished); }
+  #mt-views .mt-col .mt-line { display:grid; border:1px solid var(--line); background:var(--paper); border-radius:8px; margin-bottom:6px; }
+  #mt-views .mt-col .mt-status { justify-self:start; }
+  #mt-views .mt-form { display:grid; gap:10px; }
+  #mt-views .mt-form textarea { font:inherit; background:var(--paper); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:10px; }
+  #mt-views .mt-form footer { display:flex; justify-content:end; gap:6px; }
+  @media(max-width:540px){#mt-views .mt-board{grid-template-columns:1fr} #mt-views .mt-line{flex-wrap:wrap} #mt-views .mt-surface{min-height:460px; padding:10px}}
+</style>
+<script>
+(() => {
+  const root = document.getElementById('mt-views');
+  const stages = ['À faire', 'En cours', 'Terminée'];
+  for (const surface of root.querySelectorAll('.mt-surface')) {
+    const isBoard = surface.closest('section').dataset.variant === 'Tableau de suivi';
+    const tasks = [
+      {name:'Relire les contrats du service financier', detail:'Personnelle', stage:0, checks:[{label:'Rassembler les pièces',checked:true},{label:'Vérifier les signatures',checked:false}]},
+      {name:'Vérifier le dossier de renouvellement', detail:'Reçue de Marie Noël', stage:1},
+      {name:'Transmettre la liste pour signature', detail:'Personnelle', stage:2}
+    ];
+    const notes = [{name:'Réunion du lundi', detail:'Confirmer les pièces à joindre aux dossiers.',checks:[{label:'Appeler le secrétariat',checked:false}]}];
+    let showNotes = false;
+    function render() {
+      surface.innerHTML = '<header class="mt-head"><h2>Mes tâches</h2><button class="mt-create cursor-interaction"></button></header><nav class="mt-tabs" aria-label="Espace personnel"><button class="cursor-interaction"></button><button class="cursor-interaction"></button></nav><div class="mt-content"></div>';
+      const add = surface.querySelector('.mt-create');
+      add.textContent = showNotes ? '+ Nouvelle note' : '+ Nouvelle tâche';
+      add.onclick = () => edit();
+      [...surface.querySelector('nav').children].forEach((tab, i) => {
+        tab.textContent = i ? 'Notes · ' + notes.length : 'Tâches · ' + tasks.length;
+        tab.setAttribute('aria-pressed', String(Boolean(i) === showNotes));
+        tab.onclick = () => {showNotes = Boolean(i); render()};
+      });
+      const area = surface.querySelector('.mt-content');
+      area.className += isBoard && !showNotes ? ' mt-board' : ' mt-lines';
+      const columns = isBoard && !showNotes ? ['À faire','En cours','Terminées'].map(label => {
+        const column = document.createElement('section');
+        column.className = 'mt-col';
+        const title = document.createElement('h3');
+        title.textContent = label;
+        column.append(title);
+        area.append(column);
+        return column;
+      }) : [];
+      (showNotes ? notes : tasks).forEach(item => {
+        const row = document.createElement('div');
+        row.className = 'mt-line';
+        const name = document.createElement('div');
+        name.className = 'mt-name';
+        const text = document.createElement('strong');
+        text.textContent = item.name;
+        const detail = document.createElement('small');
+        detail.textContent = item.detail;
+        name.append(text, detail);
+        for (const itemCheck of item.checks || []) {
+          const label = document.createElement('label');
+          label.className = 'mt-check cursor-interaction';
+          const check = document.createElement('input');
+          check.type = 'checkbox';
+          check.checked = itemCheck.checked;
+          check.onchange = () => {itemCheck.checked = check.checked};
+          const caption = document.createElement('span');
+          caption.textContent = itemCheck.label;
+          label.append(check, caption);
+          name.append(label);
+        }
+        row.append(name);
+        if (!showNotes) {
+          const select = document.createElement('select');
+          select.className = 'mt-status cursor-interaction';
+          select.setAttribute('aria-label','Étape de ' + item.name);
+          stages.forEach((stage, i) => select.add(new Option(stage, String(i), false, item.stage === i)));
+          select.onchange = () => { item.stage = Number(select.value); render() };
+          row.append(select);
+        }
+        (columns[item.stage] || area).append(row);
+      });
+    }
+    function edit() {
+      surface.innerHTML = '<section class="mt-form"><header class="mt-head"><h2></h2></header><textarea required rows="4"></textarea><footer><button type="button" class="cursor-interaction">Annuler</button><button type="button" class="cursor-interaction mt-save">Enregistrer</button></footer></section>';
+      const label = showNotes ? 'Nouvelle note' : 'Nouvelle tâche';
+      surface.querySelector('h2').textContent = label;
+      const field = surface.querySelector('textarea');
+      field.setAttribute('aria-label', label);
+      field.focus();
+      surface.querySelector('[type="button"]').onclick = render;
+      surface.querySelector('.mt-save').onclick = () => {
+        if (!field.value.trim()) return;
+        (showNotes ? notes : tasks).unshift({name:field.value.trim(), detail:'Personnelle', stage:0});
+        render();
+      };
+    }
+    render();
+    if (globalThis.Tweak) {
+      const layout = {espacement:12};
+      const tweak = new Tweak({container:surface, onChange:() => surface.style.setProperty('--row-pad',layout.espacement+'px')});
+      tweak.addSlider(layout,'espacement',{label:'Espacement des lignes',min:8,max:20,step:2,unit:'px'});
+    }
+  }
+})();
+</script>

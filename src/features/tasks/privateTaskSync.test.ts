@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import { flushPrivateTaskOutbox } from './privateTaskSync';
-import { queueOfflineTaskCreation, queueOfflineTaskEdit, queueOfflineTaskDeletion, readPrivateTaskOfflineState } from './privateTaskOffline';
+import { queueOfflineChecklistChange, queueOfflineTaskCreation, queueOfflineTaskEdit, queueOfflineTaskDeletion, readPrivateTaskOfflineState } from './privateTaskOffline';
 
 const rpc = vi.hoisted(() => vi.fn());
 vi.mock('../../data/supabase/supabaseClient', () => ({ getSupabaseClient: () => ({ rpc }) }));
@@ -16,6 +16,24 @@ beforeEach(() => {
   vi.stubGlobal('navigator', { onLine: true });
 });
 afterEach(() => vi.unstubAllGlobals());
+
+it('synchronizes a note and its offline checkmarks using the assigned remote ID', async () => {
+  vi.stubGlobal('navigator', { onLine: false });
+  const note = await queueOfflineTaskCreation(user.taskSessionToken, {
+    userId: user.id, userName: 'Test', username: 'test', content: 'Dossier', kind: 'note',
+    notes: 'Dossier\n\n- [ ] Signer', assigneeId: null
+  });
+  await queueOfflineChecklistChange(user.id, user.taskSessionToken, note.id, { index: 0, label: 'Signer', checked: true });
+  expect(await flushPrivateTaskOutbox(user)).toBe(0);
+  vi.stubGlobal('navigator', { onLine: true });
+  rpc.mockResolvedValue({ data: 'remote-note', error: null });
+  expect(await flushPrivateTaskOutbox(user)).toBe(2);
+  expect(rpc.mock.calls.map(call => call[1].p_operation)).toMatchObject([
+    { type: 'create', kind: 'note', notes: 'Dossier\n\n- [ ] Signer' },
+    { type: 'edit', taskId: 'remote-note', notes: 'Dossier\n\n- [x] Signer' }
+  ]);
+  expect((await state()).tasks[0]).toMatchObject({ id: 'remote-note', notes: 'Dossier\n\n- [x] Signer' });
+});
 
 it('can dismiss a task deleted on another device without losing its pending edit beforehand', async () => {
   const { replaceCachedPrivateTasks } = await import('./privateTaskOffline');
