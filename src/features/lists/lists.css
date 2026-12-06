@@ -9,7 +9,7 @@
 .lists-browser { position: sticky; top: 12px; min-width: 0; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; background: var(--panel); }
 .lists-browser-controls { display: grid; gap: 16px; padding: 16px; border-bottom: 1px solid var(--border); }
 .lists-search { display: flex; align-items: center; gap: 7px; min-width: 0; height: 40px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); }
-.lists-search:focus-within { border-color: var(--ink); }
+.lists-search:focus-within { border-color: var(--border-strong); }
 .lists-search > .material-symbols-rounded { font-size: 19px; color: var(--ink-muted); }
 .lists-search input { min-width: 0; width: 100%; padding: 0; border: 0; outline: 0; color: var(--ink); background: transparent; font: inherit; font-size: 12px; }
 .lists-search input::-webkit-search-cancel-button { display: none; }

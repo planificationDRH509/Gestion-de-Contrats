@@ -43,6 +43,12 @@ test('tasks and independent notes remain usable on desktop and mobile', async ({
   await page.getByRole('button', { name: 'Tableau', exact: true }).click();
   await expect(task).toBeVisible();
   const search = page.getByRole('searchbox', { name: 'Rechercher les tâches' });
+  await search.click();
+  await expect(search).toHaveCSS('outline-color', 'rgba(0, 0, 0, 0)');
+  await search.press('Tab');
+  await page.keyboard.press('Shift+Tab');
+  await expect(search).toBeFocused();
+  await expect(search).toHaveCSS('box-shadow', /0px -2px 0px 0px inset/);
   await search.fill('renouvellement');
   await expect(task).toHaveCount(0);
   await notesLink.click();
@@ -65,6 +71,9 @@ test('tasks and independent notes remain usable on desktop and mobile', async ({
     await page.getByRole('button', { name: 'Nouvelle tâche', exact: true }).click();
     const composer = page.getByRole('textbox', { name: 'Description de la tâche' });
     await expect(composer).toBeFocused();
+    await composer.click();
+    await expect(composer).toHaveCSS('outline-color', 'rgba(0, 0, 0, 0)');
+    await expect(composer).toHaveCSS('box-shadow', /0px -2px 0px 0px inset/);
     await composer.fill('À vérifier');
     await page.getByRole('button', { name: 'Lier un contrat' }).click();
     await expect(composer).toHaveValue('À vérifier #');

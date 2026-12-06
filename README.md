@@ -76,16 +76,13 @@ npm run test      # tests unitaires
 - Manifest + icones placeholders incluses.
 - Service worker genere via `vite-plugin-pwa`.
 
-## DRAFT HTML (template contrat)
+## DRAFTS
 
-Dans l'application, ouvrez **Parametres -> DRAFT HTML** pour modifier le HTML/CSS du contrat.
+Sur ordinateur, **Paramètres → DRAFTS** réunit les modèles de contrat et les documents locaux. Chaque fiche donne accès à l’aperçu féminin ou masculin, au HTML et au CSS.
 
-- Les variables disponibles (ex : `{{first_name}}`, `{{salary_text}}`) sont listees dans l'ecran.
-- Chaque draft de contrat est enregistré en base dans `contract_drafts` (identifiant, nom, HTML, CSS). `current_contract_draft` conserve la sélection actuelle.
-- **Nouveau draft**, **Enregistrer**, puis **Définir comme actuel** permettent de préparer et d’activer une nouvelle version. Enregistrer une modification crée une nouvelle version ; les drafts enregistrés restent immuables.
-- Chaque contrat conserve son `draft_id`, y compris dans les aperçus, imports et demandes de synchronisation hors connexion. Les contrats existants sont rattachés à `contract-reference-v1`. Changer le draft actuel ne modifie pas les contrats déjà créés.
-- Les lots peuvent contenir plusieurs drafts ; leurs styles restent limités aux documents correspondants. Un draft manquant bloque l’impression du lot.
-- Le registre est partagé par SQLite ou Supabase et conservé sur l’appareil pour l’impression et la création hors connexion. L’ajout et la sélection d’un draft partagé nécessitent une connexion en mode Supabase. Les modèles de lettre d’affectation et de nomination gardent leur stockage existant.
+- Avant l’exercice 2026-2027, le contrat utilise **Ancien**. À partir de 2026-2027, la grille salariale détermine le modèle applicable à la fonction et au salaire. Les trois modèles intégrés restent consultables même avec un catalogue partagé incomplet.
+- **Nouveau draft** et **Enregistrer une version** ajoutent une version au catalogue partagé. La sélection **Définir par défaut sans exercice fiscal** concerne la création d’un contrat sans exercice renseigné. Le choix du modèle par fonction se fait dans **Grille salariale**.
+- SQLite et Supabase conservent les versions enregistrées. En mode de compatibilité avec un ancien serveur Supabase, les modèles de contrat se consultent en lecture seule. La lettre d’affectation, la nomination et les anciens modèles personnalisés enregistrés sur l’appareil conservent leur stockage local.
 
 Appliquer `supabase/migrations/20261105022323_contract_drafts.sql` avant de déployer ce client. SQLite migre automatiquement, sans modifier les dates ni l’historique des contrats. Les nouvelles tables Supabase ont RLS activé ; les RPC contrôlent la session et réservent les écritures aux administrateurs. Vérifications : `supabase/tests/contract_drafts.sql`, tests des drafts, `tests/browser/contract-drafts.spec.ts` et `npm run test:print`.
 

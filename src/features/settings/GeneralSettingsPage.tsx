@@ -1,4 +1,3 @@
-import { DraftsSettings } from "./DraftsSettings";
 import { useMemo, useState } from "react";
 import { useFiscalYear } from "./settingsApi";
 import { MinistersSettings } from "./MinistersSettings";
@@ -105,7 +104,6 @@ export function GeneralSettingsPage() {
         </div>
       </div>
       <MinistersSettings />
-      <DraftsSettings />
     </div>
   );
 }

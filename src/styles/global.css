@@ -831,7 +831,7 @@ img {
 
 .search-field-unified .input:focus {
   background: var(--panel);
-  border-color: var(--accent);
+  border-color: var(--border-strong);
 }
 
 .search-field-unified .icon {
@@ -1160,13 +1160,13 @@ img {
   font-size: 12px;
   height: 32px;
   outline: none;
-  transition: all 0.2s ease;
+  transition: border-color 0.2s ease, background-color 0.2s ease;
   font-weight: 500;
 }
 
 .defaults-select:focus,
 .defaults-input-mini:focus {
-  border-color: var(--accent);
+  border-color: var(--border-strong);
   background: var(--panel);
 }
 
@@ -1877,13 +1877,12 @@ img {
   background: transparent !important;
   font-size: 13px;
   padding: 0 10px !important;
-  box-shadow: none !important;
+  box-shadow: none;
   color: var(--ink);
 }
 
 .contracts-sheet-input:focus {
   background: #fff !important;
-  box-shadow: inset 0 0 0 1px rgba(16, 185, 129, 0.45) !important;
 }
 
 .contracts-sheet-input:last-child {
@@ -2571,9 +2570,7 @@ img {
 }
 
 .contracts-import-cell-input:focus {
-  outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  border-color: var(--border-strong);
 }
 
 .contracts-import-cell-input:disabled {
@@ -2772,8 +2769,7 @@ img {
 }
 
 .dossier-search-field:focus-within {
-  border-color: var(--ink);
-  box-shadow: 0 0 0 1px var(--ink);
+  border-color: var(--border-strong);
 }
 
 .dossier-search-field > .material-symbols-rounded {
@@ -3357,8 +3353,7 @@ img {
 }
 
 .contract-tag-menu-form:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  border-color: var(--border-strong);
 }
 
 .contract-tag-menu-form > .material-symbols-rounded {
@@ -3563,7 +3558,7 @@ img {
   width: 100%;
   background: var(--panel);
   color: var(--ink);
-  transition: all 0.2s ease;
+  transition: border-color 0.2s ease, background-color 0.2s ease;
   box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.02);
 }
 
@@ -3571,10 +3566,7 @@ img {
 .select:focus,
 .textarea:focus,
 .color-input:focus {
-  outline: none;
-  border-color: var(--accent);
   background: var(--panel);
-  box-shadow: 0 0 0 4px var(--accent-soft), inset 0 1px 2px rgba(0, 0, 0, 0.02);
 }
 
 /* Standardized Form Fields */
@@ -3600,7 +3592,7 @@ img {
 
 .search-field-container .input:focus {
   background: var(--panel);
-  border-color: var(--accent);
+  border-color: var(--border-strong);
 }
 
 .btn:focus-visible {
@@ -5612,8 +5604,7 @@ button {
 .select:focus,
 .textarea:focus,
 .color-input:focus {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
+  border-color: var(--border-strong);
 }
 
 .field {
@@ -6641,9 +6632,8 @@ button {
 }
 
 .contract-editor-page .contract-quick-form .contract-tag-selector-input:focus {
-  border-color: var(--accent);
-  outline: none;
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
+  border-color: var(--border-strong);
+  box-shadow: inset 0 -2px var(--ink-muted);
 }
 
 .contract-editor-page .contract-quick-form .form-actions {
@@ -7757,28 +7747,6 @@ button {
 .settings-detail-page .sug-item {
   border-radius: 9px;
   box-shadow: none;
-}
-
-.editor-layout-grid {
-  gap: 14px !important;
-}
-
-.toolbox-sidebar,
-.editor-workspace,
-.model-selector-bar {
-  border-radius: 12px !important;
-  background: var(--panel) !important;
-  box-shadow: none !important;
-}
-
-.editor-workspace,
-.code-editor,
-.w-tab.active {
-  background: var(--panel) !important;
-}
-
-.workspace-tabs {
-  background: var(--panel-muted) !important;
 }
 
 @media (max-width: 1100px) {
@@ -9862,9 +9830,8 @@ body,
   font-size: 16px;
 }
 
-.contracts-controls-row :is(button, input):focus-visible,
-.contracts-scope-menu button:focus-visible,
-.contracts-filter-grid .accent-select:focus-visible {
+.contracts-controls-row :is(button, input[type="checkbox"], input[type="radio"]):focus-visible,
+.contracts-scope-menu button:focus-visible {
   outline: 2px solid var(--accent) !important;
   outline-offset: 3px;
 }
@@ -10025,8 +9992,9 @@ body,
 }
 
 .contracts-fiscal-filter:focus-within {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  outline: 2px solid transparent;
+  outline-offset: -2px;
+  box-shadow: inset 0 -2px var(--ink-muted);
 }
 
 .contracts-filter-shortcuts .multi-select-menu {
@@ -10191,7 +10159,7 @@ body,
   color: var(--ink-muted); background: var(--panel);
 }
 .tasks-search-field .material-symbols-rounded { font-size: 18px; }
-.tasks-search-field:focus-within { border-color: var(--ink-muted); }
+.tasks-search-field:focus-within { border-color: var(--border-strong); }
 .tasks-search-field input { border: 0; min-width: 0; width: 100%; color: var(--ink); background: transparent; font: inherit; font-size: 14px; }
 .task-view-switch { padding: 3px; background: var(--panel-muted); border: 1px solid var(--border); border-radius: 10px; }
 .task-view-switch button, .tasks-stage-filters button {
@@ -10426,7 +10394,6 @@ body,
 .history-page-content { border: 1px solid var(--border); border-radius: 16px; background: var(--panel); overflow: hidden; box-shadow: 0 4px 24px color-mix(in srgb, var(--ink) 3%, transparent); }
 .history-page-filter { display: flex; align-items: center; gap: 10px; padding: 20px 24px; color: var(--ink-muted); border-bottom: 1px solid var(--border); }
 .history-page-filter input { width: 100%; border: 0; outline: none; background: transparent; color: var(--ink); font: inherit; font-size: 13px; }
-.history-page-filter:focus-within { box-shadow: inset 0 -2px var(--accent); }
 .history-table-head,
 .print-history-page .history-page-row { display: grid; grid-template-columns: minmax(200px, 1fr) 230px 100px 76px; align-items: center; gap: 24px; padding: 18px 24px; }
 .history-table-head { padding-block: 12px; color: var(--ink-muted); background: var(--panel-muted); font-size: 11px; font-weight: 600; }
@@ -10489,6 +10456,14 @@ button.history-entry-name:hover { color: var(--accent); text-decoration: underli
 :is(.app-content, .global-contract-search) :where(button, a, input, select, textarea):focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
+}
+
+/* Browsers also match :focus-visible on text fields focused by a click or tap. */
+:is(textarea, select, input:not([type="checkbox"], [type="radio"], [type="range"],
+    [type="button"], [type="submit"], [type="reset"], [type="image"], [type="file"])):focus {
+  outline: 2px solid transparent;
+  outline-offset: -2px;
+  box-shadow: inset 0 -2px var(--ink-muted);
 }
 @media (max-width: 960px) {
   .global-contract-search-input-row input { font-size: 16px; }

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { devices, expect, test } from '@playwright/test';
 import { CONTRACT_DRAFTS_2026, CONTRACT_DRAFT_IDS_2026 } from '../../src/lib/contractDrafts2026';
 import { LEGACY_DRAFT, type DraftRegistry } from '../../src/lib/drafts';
 import { LEGACY_MINISTER } from '../../src/lib/ministers';
@@ -71,7 +71,7 @@ test('shows the applied draft beside the salary in contract cards', async ({ pag
   expect(await badges.boundingBox()).toMatchObject(dimensions);
 });
 
-test('saves drafts and applies the fiscal rule independently of the selected editor draft', async ({ page }) => {
+test('saves drafts and applies the fiscal rule independently of the selected editor draft', async ({ page }, testInfo) => {
   const registry: DraftRegistry = { drafts: [{ ...LEGACY_DRAFT }], currentDraftId: LEGACY_DRAFT.id };
   const now = new Date().toISOString();
   await page.addInitScript(() => {
@@ -104,30 +104,53 @@ test('saves drafts and applies the fiscal rule independently of the selected edi
   });
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto('http://127.0.0.1:5179/app/parametres/draft-html');
-  await expect(page.getByLabel('Draft', { exact: true })).toHaveValue(LEGACY_DRAFT.id);
-  await expect(page.getByLabel('Nom du draft', { exact: true })).toHaveValue('Ancien');
-  await page.getByRole('button', { name: 'Nouveau draft', exact: true }).click();
+  await expect(page).toHaveURL(/\/app\/parametres\/drafts$/);
+  await expect(page.getByRole('heading', { name: 'DRAFTS', exact: true })).toBeVisible();
+  for (const name of [...CONTRACT_DRAFTS_2026.map(d => d.name), 'Ancien', "Lettre d'affectation", 'Nomination']) {
+    await expect(page.getByRole('link', { name, exact: true })).toBeVisible();
+  }
+  await page.screenshot({ path: testInfo.outputPath('catalogue-desktop.png') });
+  await page.getByRole('link', { name: 'Personnels de soutien', exact: true }).click();
+  const preview = page.frameLocator('iframe[title="Aperçu du draft"]');
+  await expect(preview.locator('.contract-sheet')).toHaveCount(4);
+  await expect(preview.locator('body')).toContainText('Madame Nadine PIERRE');
+  await page.getByLabel('Sexe pour l’aperçu').selectOption('Homme');
+  await expect(preview.locator('body')).toContainText('Monsieur Jean PIERRE');
+  await page.screenshot({ path: testInfo.outputPath('apercu-desktop.png') });
+  await page.getByRole('link', { name: 'Tous les drafts' }).click();
+  await page.getByRole('link', { name: 'Nouveau draft', exact: true }).click();
   await page.getByLabel('Nom du draft', { exact: true }).fill('Contrat — deuxième version');
-  await page.locator('textarea.code-editor').fill(LEGACY_DRAFT.html.replace('CONTRAT DE SERVICE', 'CONTRAT VERSION DEUX') + '<style>.contract-title { letter-spacing: 1px; }</style>');
+  await page.getByLabel('HTML du draft').fill(LEGACY_DRAFT.html.replace('CONTRAT DE SERVICE', 'CONTRAT VERSION DEUX') + '<style>.contract-title { letter-spacing: 1px; }</style>');
   await page.getByRole('button', { name: 'CSS', exact: true }).click();
   await page.getByLabel('CSS du draft').fill(LEGACY_DRAFT.css + '\n.draft-doc[data-contract-layout] .contract-sheet p.contract-title { font-style: italic; }');
-  await page.getByRole('button', { name: /Enregistrer$/ }).click();
-  await expect(page.getByLabel('Draft', { exact: true }).locator('option')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Contrat — deuxième version' })).toBeVisible();
+  await expect(preview.locator('body')).toContainText('CONTRAT VERSION DEUX');
   await expect.poll(() => registry.drafts.length).toBe(2);
   expect(registry.currentDraftId).toBe(LEGACY_DRAFT.id);
+  await page.getByRole('button', { name: 'Définir par défaut sans exercice fiscal' }).click();
+  await expect(page.getByText('Par défaut sans exercice fiscal', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByText('Par défaut sans exercice fiscal', { exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Tous les drafts' }).click();
+  await expect(page.getByRole('link', { name: 'Contrat — deuxième version' })).toBeVisible();
+
+  await page.getByRole('link', { name: 'Nomination', exact: true }).click();
+  await page.getByRole('button', { name: 'HTML', exact: true }).click();
+  await page.getByLabel('HTML du draft').fill('<p>Nomination de {{first_name}}</p>');
+  await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Draft enregistré.' })).toBeVisible();
+  await page.reload();
+  await expect(preview.locator('body')).toHaveText('Nomination de Nadine');
+  expect(registry.drafts).toHaveLength(2);
+
   await page.goto('http://127.0.0.1:5179/app/parametres/general');
   await expect(page.getByRole('heading', { name: 'Année fiscale', exact: true })).toBeVisible();
   await expect(page.getByLabel('Ministre actuel', { exact: true })).toBeVisible();
-  await expect(page.getByLabel('Draft actuel', { exact: true })).toHaveValue(LEGACY_DRAFT.id);
-  await page.getByLabel('Draft actuel', { exact: true }).selectOption(registry.drafts[1].id);
-  await page.getByRole('button', { name: 'Définir comme draft actuel', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Définir comme draft actuel', exact: true })).toBeDisabled();
-  await page.reload();
-  await expect(page.getByLabel('Draft actuel', { exact: true })).toHaveValue(registry.drafts[1].id);
-  await page.goto('http://127.0.0.1:5179/app/parametres/draft-html');
-  await page.reload();
-  await expect(page.getByLabel('Draft', { exact: true })).toHaveValue(registry.currentDraftId);
-  await page.screenshot({ path: '/tmp/contribution-drafts-editor.png' });
+  await expect(page.getByLabel('Draft actuel', { exact: true })).toHaveCount(0);
+  await page.getByRole('link', { name: /Retour/ }).click();
+  await page.getByRole('link', { name: /DRAFTS/ }).click();
+  await expect(page.getByRole('heading', { name: 'DRAFTS', exact: true })).toBeVisible();
   await page.goto('http://127.0.0.1:5179/app/contrats/print?ids=old,new');
   const old = page.locator('#print-contract-old');
   const newer = page.locator('#print-contract-new');
@@ -140,6 +163,55 @@ test('saves drafts and applies the fiscal rule independently of the selected edi
   await page.reload();
   await expect(old).toHaveAttribute('data-contract-draft', LEGACY_DRAFT.id);
   await expect(newer).toHaveAttribute('data-contract-draft', CONTRACT_DRAFT_IDS_2026.other);
+});
+
+test('keeps shipped contracts and documents saved on this device available without a shared catalogue', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('contribution_auth', JSON.stringify({ id: 'legacy-admin', username: 'admin', name: 'Test', role: 'admin', workspaceId: 'workspace_default', taskSessionToken: 'test-session' }));
+    localStorage.setItem('contribution_last_activity', String(Date.now()));
+    localStorage.setItem('contribution_contract_template', JSON.stringify({ html: '<p>Contrat local de {{first_name}}</p>', css: '' }));
+  });
+  await page.route('**/*.supabase.co/**', async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/read_contract_drafts')) {
+      await route.fulfill({ status: 404, json: { code: 'PGRST202', message: 'Catalogue indisponible' } });
+      return;
+    }
+    await route.fulfill({ json: path.endsWith('/app_users') ? { role: 'admin' } : [] });
+  });
+  await page.goto('http://127.0.0.1:5179/app/parametres/drafts');
+  for (const draft of [LEGACY_DRAFT, ...CONTRACT_DRAFTS_2026]) {
+    await expect(page.getByRole('link', { name: draft.name, exact: true })).toBeVisible();
+  }
+  await page.getByRole('link', { name: 'Membre de cabinet', exact: true }).click();
+  await expect(page.frameLocator('iframe').locator('.contract-sheet')).toHaveCount(4);
+  await page.getByRole('button', { name: 'HTML', exact: true }).click();
+  await expect(page.getByLabel('HTML du draft')).toHaveJSProperty('readOnly', true);
+  await page.getByRole('link', { name: 'Tous les drafts' }).click();
+  await page.getByRole('link', { name: 'Contrat personnalisé (local)' }).click();
+  await expect(page.frameLocator('iframe').locator('body')).toHaveText('Contrat local de Nadine');
+});
+
+test.describe('DRAFTS on phones', () => {
+  test.use({ userAgent: devices['Pixel 7'].userAgent, hasTouch: true, isMobile: true });
+
+  test('hides the settings entry and redirects direct links in portrait and landscape', async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem('contribution_auth', JSON.stringify({ id: 'phone-admin', username: 'admin', name: 'Test', role: 'admin', workspaceId: 'workspace_default', taskSessionToken: 'test-session' }));
+      localStorage.setItem('contribution_last_activity', String(Date.now()));
+    });
+    await page.route('**/*.supabase.co/**', route => route.fulfill({ json: route.request().url().includes('/app_users') ? { role: 'admin' } : [] }));
+    for (const viewport of [{ width: 390, height: 844 }, { width: 844, height: 390 }]) {
+      await page.setViewportSize(viewport);
+      for (const path of ['drafts', 'drafts?contrat=' + LEGACY_DRAFT.id, 'draft-html']) {
+        await page.goto('http://127.0.0.1:5179/app/parametres/' + path);
+        await expect(page).toHaveURL(/\/app\/parametres$/);
+        await expect(page.getByRole('heading', { name: 'Paramètres', exact: true })).toBeVisible();
+        await expect(page.getByRole('link', { name: /DRAFTS/ })).toHaveCount(0);
+        await expect(page.getByRole('link', { name: /Général/ })).toBeVisible();
+      }
+    }
+  });
 });
 
 test('prints each 2026 draft and its gender variants on four pages with no orphaned headings', async ({ page }, testInfo) => {
@@ -173,10 +245,10 @@ test('prints each 2026 draft and its gender variants on four pages with no orpha
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body), headers: { 'content-range': `0-${Array.isArray(body) ? Math.max(0, body.length - 1) : 0}/${Array.isArray(body) ? body.length : 1}` } });
   });
 
-  await page.goto('http://127.0.0.1:5179/app/parametres/general');
-  const current = page.getByLabel('Draft actuel', { exact: true });
-  await expect(current).toHaveValue(LEGACY_DRAFT.id);
-  await expect(current.locator('option')).toHaveText(['Ancien', 'Personnels de soutien', 'Membre de cabinet', 'Autres catégories']);
+  await page.goto('http://127.0.0.1:5179/app/parametres/drafts');
+  for (const draft of registry.drafts) {
+    await expect(page.getByRole('link', { name: draft.name, exact: true })).toHaveCount(1);
+  }
 
   await page.goto(`http://127.0.0.1:5179/app/contrats/print?ids=${contracts.map(contract => contract.id_contrat).join(',')}`);
   for (const media of ['screen', 'print'] as const) {

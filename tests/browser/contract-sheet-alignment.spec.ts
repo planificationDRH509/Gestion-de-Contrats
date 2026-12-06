@@ -260,7 +260,8 @@ test('contract spreadsheet aligns headers, cells and row actions across zoom and
   const focusedName = page.locator('.contracts-sheet-row-new [data-sheet-col="1"]').first();
   await focusedName.focus();
   await expect(page.locator('.contracts-sheet-head-cell').nth(1)).toHaveClass(/is-active-column/);
-  expect(await focusedName.locator('..').evaluate(cell => getComputedStyle(cell).outlineStyle)).toBe('solid');
+  await expect(focusedName).toHaveCSS('box-shadow', /0px -2px 0px 0px inset/);
+  await expect(focusedName.locator('..')).toHaveCSS('outline-style', 'none');
   await focusedName.press('Tab');
   await expect(page.locator('.contracts-sheet-head-cell').nth(2)).toHaveClass(/is-active-column/);
   await expect(page.locator('.contracts-sheet-head-cell').nth(1)).not.toHaveClass(/is-active-column/);

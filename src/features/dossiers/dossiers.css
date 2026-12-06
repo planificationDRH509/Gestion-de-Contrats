@@ -16,7 +16,7 @@
 .dossiers-toolbar > .select { width: auto; max-width: 220px; min-height: 42px; font-size: 12px; border-radius: 9px; }
 .dossiers-search { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 120px; height: 42px; border: 1px solid var(--border); border-radius: 9px; padding: 0 12px; background: var(--panel); }
 .dossiers-search > .material-symbols-rounded { font-size: 20px; color: var(--ink-muted); }
-.dossiers-search:focus-within { border-color: var(--ink); }
+.dossiers-search:focus-within { border-color: var(--border-strong); }
 .dossiers-search input { width: 100%; min-width: 0; background: none; border: 0; outline: 0; color: var(--ink); font: inherit; font-size: 13px; }
 .dossiers-search input::-webkit-search-cancel-button { display: none; }
 .dossiers-icon-button { display: inline-flex; justify-content: center; align-items: center; flex-shrink: 0; width: 36px; height: 36px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--ink-muted); cursor: pointer; }

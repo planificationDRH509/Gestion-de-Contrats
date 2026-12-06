@@ -12,7 +12,7 @@ import { PrintHistoryPage } from "../features/contracts/PrintHistoryPage";
 import { ContractsPrintPage } from "../features/contracts/ContractsPrintPage";
 import { ContractPreviewPage } from "../features/contracts/ContractPreviewPage";
 import { ContractEditPage } from "../features/contracts/ContractEditPage";
-import { DraftHtmlPage } from "../features/settings/DraftHtmlPage";
+import { DraftsPage } from "../features/settings/DraftsPage";
 import { SuggestionsSettingsPage } from "../features/settings/SuggestionsSettingsPage";
 import { SettingsPage } from "../features/settings/SettingsPage";
 import { BackupSqlPage } from "../features/settings/BackupSqlPage";
@@ -71,7 +71,8 @@ export function AppRoutes() {
         <Route path="parametres/institutions" element={<InstitutionsPage />} />
         <Route path="institutions" element={<Navigate to="/app/parametres/institutions" replace />} />
         <Route path="parametres/mot-de-passe" element={<PasswordSettingsPage />} />
-        <Route path="parametres/draft-html" element={<RequirePermission permission="settings.manage"><DraftHtmlPage /></RequirePermission>} />
+        <Route path="parametres/drafts" element={<RequirePermission permission="settings.manage"><DraftsPage /></RequirePermission>} />
+        <Route path="parametres/draft-html" element={<Navigate to="/app/parametres/drafts" replace />} />
         <Route path="parametres/suggestions" element={<RequirePermission permission="settings.manage"><SuggestionsSettingsPage /></RequirePermission>} />
         <Route path="parametres/backup-sql" element={<RequirePermission permission="settings.manage"><BackupSqlPage /></RequirePermission>} />
         <Route path="parametres/utilisateurs" element={<RequirePermission permission="users.manage"><UserManagementPage /></RequirePermission>} />
