@@ -3,8 +3,9 @@ import { createPortal } from "react-dom";
 
 type RowAction = { icon: string; label: string; onClick: () => void; danger?: boolean };
 
-export function SpreadsheetRowMenu({ rowKey, hasComment, actions, children }: {
+export function SpreadsheetRowMenu({ rowKey, hasComment, actions, children, label = "Actions de la ligne" }: {
   rowKey: string;
+  label?: string;
   hasComment?: boolean;
   actions: RowAction[];
   children?: React.ReactNode;
@@ -49,11 +50,11 @@ export function SpreadsheetRowMenu({ rowKey, hasComment, actions, children }: {
 
   return <div className="contracts-sheet-menu-cell">
     <button type="button" ref={triggerRef} className={`icon-btn contracts-sheet-menu-trigger${hasComment ? " has-comment" : ""}`}
-      aria-label="Actions de la ligne" title="Actions de la ligne" aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined}
+      aria-label={label} title={label} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined}
       onMouseDown={event => event.preventDefault()} onClick={() => setOpen(value => !value)}>
       <span className="material-symbols-rounded" aria-hidden="true">more_vert</span>
     </button>
-    {open && createPortal(<div ref={menuRef} id={menuId} role="menu" aria-label="Actions de la ligne"
+    {open && createPortal(<div ref={menuRef} id={menuId} role="menu" aria-label={label}
       className="contracts-sheet-row-menu" style={position}
       onClick={() => { setOpen(false); triggerRef.current?.focus(); }}
       onKeyDown={event => {

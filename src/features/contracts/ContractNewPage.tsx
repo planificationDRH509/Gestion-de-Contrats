@@ -1,3 +1,5 @@
+import { ContractAlertsDialog, alertsMenuLabel } from "./ContractAlertsDialog";
+import { SpreadsheetRowMenu } from "./SpreadsheetRowMenu";
 import { useContractFormDraft } from "./useContractFormDraft";
 import { RestrictionWarning } from "../restrictions/RestrictionRegistry";
 import { EditorMandateAlert } from "./ContractMandateAlert";
@@ -64,6 +66,7 @@ export function ContractNewPage() {
   const createDossier = useCreateDossier();
   const [serverError, setServerError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [alertsOpen, setAlertsOpen] = useState(false);
   const [selectedTags, setSelectedTags] = useState<Tag[]>([]);
   const assignTagToContract = useAssignTagToContract();
   const genderFocusRef = useRef<HTMLButtonElement | null>(null);
@@ -121,6 +124,7 @@ export function ContractNewPage() {
 
   const defaultValues = useMemo<ContractFormSchema>(
     () => ({
+      documentAlerts: [],
       gender: "",
       firstName: "",
       lastName: "",
@@ -160,6 +164,7 @@ export function ContractNewPage() {
   );
 
   const salaryNumber = watch("salaryNumber");
+  const documentAlerts = watch("documentAlerts");
   const genderValue = watch("gender");
   const durationValue = watch("durationMonths");
   const addressValue = watch("address");
@@ -473,6 +478,7 @@ export function ContractNewPage() {
       salaryNumber: salaryNumberValue,
       salaryText: values.salaryText,
       durationMonths: values.durationMonths,
+      documentAlerts: values.documentAlerts,
       annee_fiscale: fiscalYear
     } as const;
 
@@ -701,6 +707,8 @@ export function ContractNewPage() {
           <span className="page-eyebrow">Contrats</span>
           <div className="contract-title-line">
             <h1 className="section-title">Nouveau contrat</h1>
+            {!isSheetMode && <SpreadsheetRowMenu rowKey="new-contract-form" label="Actions du nouveau contrat"
+              actions={[{ icon: "warning", label: alertsMenuLabel(documentAlerts?.length), onClick: () => setAlertsOpen(true) }]} />}
             {!isSheetMode ? (
               <button
                 type="button"
@@ -734,6 +742,8 @@ export function ContractNewPage() {
         </div>
       </div>
 
+      {alertsOpen && <ContractAlertsDialog initial={documentAlerts} onClose={() => setAlertsOpen(false)}
+        onSave={alerts => setValue("documentAlerts", alerts, { shouldDirty: true })} />}
       {!isSheetMode ? (
       <form className={`card form-compact contract-quick-form ${fiscalYearIsPast ? "fiscal-year-past-outline" : ""}`} onSubmit={onSubmit("save")} onKeyDown={handleFormKeyDown}>
         <RestrictionWarning nif={nifValue} />
@@ -1091,6 +1101,7 @@ export function ContractNewPage() {
               userId={userId}
               contracts={spreadsheetData?.items ?? []}
               isLoading={spreadsheetLoading}
+              canEdit={can("contracts.edit")}
               canDelete={can("contracts.delete")}
               onPrintContract={can("contracts.print") ? contractId => navigate(`/app/contrats/print?ids=${encodeURIComponent(contractId)}`) : undefined}
               zoomMode={sheetZoomMode}

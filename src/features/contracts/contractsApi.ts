@@ -4,6 +4,7 @@ import { useAuth } from "../auth/auth";
 import { getDataProvider } from "../../data/dataProvider";
 import {
   Applicant,
+  Contract,
   ContractListParams,
   ContractListResult,
   ContractStatus,
@@ -232,15 +233,15 @@ export function useUpdateContract() {
   const queryClient = useQueryClient();
   return useMutation({
     networkMode: "always",
-    mutationFn: async ({ applicant, ...input }: UpdateContractInput & { applicant?: UpsertApplicantInput }) => {
-      if (!applicant) return provider.contracts.update(input);
+    mutationFn: async ({ applicant, expected, ...input }: UpdateContractInput & { applicant?: UpsertApplicantInput; expected?: Contract }) => {
+      if (!applicant) return provider.contracts.update(input, expected);
       const identity = { ...applicant, createdBy: user?.id };
       if (usesSupabase) return updateContractWithApplicantOffline(input, identity);
       const saved = await provider.applicants.upsert(identity);
       return provider.contracts.update({ ...input, applicantId: saved.id, nif: saved.nif, ninu: saved.ninu,
         firstName: saved.firstName, lastName: saved.lastName, gender: saved.gender, address: saved.address });
     },
-    onMutate: async ({ applicant: _applicant, ...updatedContract }) => {
+    onMutate: async ({ applicant: _applicant, expected: _expected, ...updatedContract }) => {
       await queryClient.cancelQueries({ queryKey: ["contracts"] });
       await queryClient.cancelQueries({ queryKey: ["contract", updatedContract.id] });
 

@@ -44,6 +44,7 @@ export function clearUnsavedDraft(key: string) {
 
 export function isContractFormDraftEmpty(values: ContractFormSchema) {
   return (
+    !values.documentAlerts?.length &&
     !values.gender &&
     !values.firstName.trim() &&
     !values.lastName.trim() &&

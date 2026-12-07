@@ -1,3 +1,4 @@
+import { describeDocumentAlerts, documentAlertsSchema } from "../src/lib/contractDocumentAlerts";
 import { initializeDrafts, readDrafts, selectContractDraft, manageDrafts } from "./drafts";
 import { initializeMinisters, readMinisters, readContractMinister, selectContractMinister, manageMinisters } from "./ministers";
 import { assertContractDuration } from "../src/lib/contractDuration";
@@ -102,6 +103,7 @@ type ContractRow = {
   updated_at: string;
   deleted_at: string | null;
   historique_saisie: string;
+  document_alerts: string;
   commentaire: string | null;
   created_by: string | null;
   nom: string;
@@ -193,6 +195,12 @@ function asNumber(value: unknown, fallback = 0): number {
 function asInteger(value: unknown, fallback = 0): number {
   const parsed = Math.trunc(asNumber(value, fallback));
   return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function readDocumentAlerts(value: unknown) {
+  const parsed = documentAlertsSchema.safeParse(value);
+  if (!parsed.success) throw new HttpError(400, "Pièce ou état d’alerte invalide.");
+  return parsed.data;
 }
 
 function parseBody(req: IncomingMessage): Promise<RawRecord> {
@@ -658,6 +666,7 @@ function mapContract(row: ContractRow) {
     updatedAt: row.updated_at,
     deletedAt: row.deleted_at,
     createdBy: row.created_by,
+    documentAlerts: JSON.parse(row.document_alerts),
     commentaire: row.commentaire,
     auditHistory: parseHistory(row.historique_saisie),
     tags: getTagsForContract(row.id_contrat)
@@ -952,6 +961,10 @@ function getDb(): DatabaseSync {
   ]);
   ensureColumns("contrat", [
     {
+      name: "document_alerts",
+      sql: "ALTER TABLE contrat ADD COLUMN document_alerts TEXT NOT NULL DEFAULT '[]';"
+    },
+    {
       name: "commentaire",
       sql: "ALTER TABLE contrat ADD COLUMN commentaire TEXT;"
     },
@@ -1169,6 +1182,7 @@ function buildContractRows(
         c.updated_at,
         c.deleted_at,
         c.historique_saisie,
+        c.document_alerts,
         c.commentaire,
         c.created_by,
         i.nom,
@@ -2337,6 +2351,7 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
         titre,
         lieu_affectation,
         historique_saisie,
+        document_alerts,
         commentaire,
         created_by,
         workspace_id,
@@ -2356,6 +2371,7 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
         :titre,
         :lieu_affectation,
         :historique_saisie,
+        :document_alerts,
         :commentaire,
         :created_by,
         :workspace_id,
@@ -2376,6 +2392,7 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
       titre: position,
       lieu_affectation: assignment,
       historique_saisie: JSON.stringify(history),
+      document_alerts: JSON.stringify(readDocumentAlerts(body.documentAlerts ?? [])),
       commentaire: asNullableString(body.commentaire),
       created_by: asNullableString(body.createdBy) ?? operator.id ?? null,
       workspace_id: workspaceId,
@@ -2402,6 +2419,7 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
           c.updated_at,
           c.deleted_at,
           c.historique_saisie,
+          c.document_alerts,
           c.commentaire,
           c.created_by,
           i.nom,
@@ -2739,6 +2757,7 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
           c.updated_at,
           c.deleted_at,
           c.historique_saisie,
+          c.document_alerts,
           c.commentaire,
           c.created_by,
           i.nom,
@@ -2833,6 +2852,8 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
       body.dossierId !== undefined
         ? asNullableString(body.dossierId)
         : asNullableString(current.dossier_id);
+    const previousAlerts = JSON.parse(asString(current.document_alerts));
+    const nextAlerts = body.documentAlerts === undefined ? previousAlerts : readDocumentAlerts(body.documentAlerts);
     const nextComment =
       body.commentaire !== undefined
         ? asNullableString(body.commentaire)
@@ -2850,6 +2871,7 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
         changes.push({ field, previousValue, newValue });
       }
     };
+    addChange("documentAlerts", describeDocumentAlerts(previousAlerts), describeDocumentAlerts(nextAlerts));
     addChange("createdAt", asString(current.created_at), nextCreatedAt);
     addChange("nif", asString(current.nif), nextNif);
     addChange("status", asString(current.status), nextStatus);
@@ -2887,6 +2909,7 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
           titre = :titre,
           lieu_affectation = :lieu_affectation,
           historique_saisie = :historique_saisie,
+          document_alerts = :document_alerts,
           commentaire = :commentaire,
           dossier_id = :dossier_id,
           status = :status,
@@ -2902,6 +2925,7 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
       titre: nextTitle,
       lieu_affectation: nextAssignment,
       historique_saisie: JSON.stringify(history),
+      document_alerts: JSON.stringify(nextAlerts),
       commentaire: nextComment,
       dossier_id: nextDossierId,
       status: nextStatus,
@@ -2927,6 +2951,7 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
           c.updated_at,
           c.deleted_at,
           c.historique_saisie,
+          c.document_alerts,
           c.commentaire,
           c.created_by,
           i.nom,

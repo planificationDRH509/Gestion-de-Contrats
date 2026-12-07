@@ -49,6 +49,8 @@ import { getUserDossierGroups } from "../../lib/dossier";
 import { createExcelClipboardText, createExcelWorkbookBlob, type ExcelCellValue } from "../../lib/excelExport";
 import { PersonAttachmentsDialog } from "../attachments/PersonAttachmentsDialog";
 import { PersonAttachmentsButton } from "../attachments/PersonAttachmentsButton";
+import { alertsMenuLabel, SavedContractAlertsDialog } from "./ContractAlertsDialog";
+import { describeDocumentAlerts } from "../../lib/contractDocumentAlerts";
 import { ContractCommentModal } from "./ContractCommentModal";
 import { ContractsImportModal } from "./ContractsImportModal";
 import { TagBadge } from "./TagBadge";
@@ -217,6 +219,7 @@ export function ContractsListPage() {
   const [tagSearch, setTagSearch] = useState("");
   const [expandedIds, setExpandedIds] = useState<string[]>([]);
   const [commentDraft, setCommentDraft] = useState<Record<string, string>>({});
+  const [alertsContract, setAlertsContract] = useState<Contract | null>(null);
   const [commentOpen, setCommentOpen] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const contextMenuRef = useRef<HTMLDivElement>(null);
@@ -1692,6 +1695,7 @@ export function ContractsListPage() {
                   {items.map((contract) => {
                     const displayedStatus = contract.status;
                     const hasComment = Boolean(contract.commentaire?.trim());
+                    const alertCount = contract.documentAlerts?.length ?? 0;
                     const contractFiscalYear = getContractFiscalYear(contract);
                     const mandateWarning = contractMandateWarning(contract, findContractMinister(contract, ministerRegistry));
                     const contractNif =
@@ -1757,6 +1761,9 @@ export function ContractsListPage() {
                         ) : null}
 
                         <div className="contracts-badges" style={{ marginTop: "6px" }}>
+                          {alertCount > 0 && <span className="badge contract-mandate-badge no-print" title={describeDocumentAlerts(contract.documentAlerts)}>
+                            {alertCount} alerte{alertCount > 1 ? "s" : ""}
+                          </span>}
                           {restriction && <span className="badge contract-mandate-badge" role="status">{restriction}</span>}
                           {mandateWarning && <span className="badge contract-mandate-badge" role="status" title={mandateWarning} aria-label={mandateWarning}>Hors mandat</span>}
                           {contractFiscalYear !== currentFiscalYear ? (
@@ -1952,7 +1959,7 @@ export function ContractsListPage() {
                             tasks={linkedTasks}
                             onOpenTasks={() => navigate("/app/taches")}
                           />
-                          {can("contracts.change_status") || can("dossiers.manage") || can("contracts.delete") ? (
+                          {can("contracts.edit") || alertCount > 0 || can("contracts.change_status") || can("dossiers.manage") || can("contracts.delete") ? (
                             <button
                               className="icon-btn"
                               onClick={(event) => toggleContextMenu(event, contract.id)}
@@ -2398,6 +2405,9 @@ export function ContractsListPage() {
                       onStatus={() => setMenuView("status")}
                       onDuration={contextMenu.scope === "selection" ? () => { setBulkDuration(""); setMenuView("duration"); } : undefined}
                       onExport={contextMenu.scope === "selection" ? () => setMenuView("export") : undefined}
+                      alertsLabel={alertsMenuLabel(contextContract?.documentAlerts?.length)}
+                      onAlerts={contextContract && (can("contracts.edit") || contextContract.documentAlerts?.length)
+                        ? () => { setAlertsContract(contextContract); setContextMenu(null); } : undefined}
                       onTags={() => { setTagSearch(""); setMenuView("tags"); }}
                       onLetter={() => { if (contextContract) handleAssignmentLetter(contextContract); setContextMenu(null); }}
                       onDelete={() => { if (contextContract) void handleDeleteContract(contextContract.id); setContextMenu(null); }}
@@ -2713,6 +2723,7 @@ export function ContractsListPage() {
           </div>
 
       {attachmentContract && <PersonAttachmentsDialog person={attachmentContract} onClose={() => setAttachmentContract(null)} />}
+      {alertsContract && <SavedContractAlertsDialog contract={alertsContract} readOnly={!can("contracts.edit")} onClose={() => setAlertsContract(null)} />}
       <ContractCommentModal
         isOpen={Boolean(activeCommentContract)}
         contractLabel={

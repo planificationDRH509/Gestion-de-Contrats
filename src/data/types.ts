@@ -1,3 +1,4 @@
+import type { DocumentAlert } from "../lib/contractDocumentAlerts";
 import type { AppRole } from "../features/auth/permissions";
 import type { Minister } from "../lib/ministers";
 
@@ -152,6 +153,7 @@ export type Contract = {
   remoteUpdatedAt?: string | null;
   deletedAt?: string | null;
   createdBy?: string | null;
+  documentAlerts?: DocumentAlert[];
   commentaire?: string | null;
   tags?: Tag[];
   auditHistory?: ContractAuditHistory;

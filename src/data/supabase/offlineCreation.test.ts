@@ -144,6 +144,30 @@ describe("offline contract creation and replay", () => {
     expect(loadDb().contracts.find(c => c.id === created.id)).toMatchObject({ ministerId: successor.id, minister: successor });
   });
 
+  it("replays document alerts on creation and clears them on a later edit", async () => {
+    const documentAlerts = [{ document: "CV", status: "missing" as const }];
+    online(false);
+    const provider = createSupabaseProvider();
+    const created = await provider.contracts.create({ ...input, documentAlerts });
+    const row = { ...contractRow(created.id), document_alerts: documentAlerts };
+    online(true);
+    const inserted = reply([row]);
+    mock.from.mockReturnValueOnce(reply(null)).mockReturnValueOnce(reply([])).mockReturnValueOnce(inserted);
+    await syncSupabaseOutbox();
+    expect(inserted.insert).toHaveBeenCalledWith([expect.objectContaining({ document_alerts: documentAlerts })]);
+    expect(loadDb().contracts.find(contract => contract.id === created.id)?.documentAlerts).toEqual(documentAlerts);
+
+    online(false);
+    await provider.contracts.update({ id: created.id, documentAlerts: [] });
+    online(true);
+    const cleared = reply({ ...row, document_alerts: [] });
+    mock.from.mockReturnValueOnce(reply(row)).mockReturnValueOnce(cleared);
+    await syncSupabaseOutbox();
+    expect(cleared.update).toHaveBeenCalledWith(expect.objectContaining({ document_alerts: [] }));
+    expect(getPendingOutbox()).toEqual([]);
+    expect(loadDb().contracts.find(contract => contract.id === created.id)?.documentAlerts).toEqual([]);
+  });
+
   it("replays the captured draft after the salary grid changes", async () => {
     const draftId = CONTRACT_DRAFT_IDS_2026.support;
     cacheDrafts({ drafts: [LEGACY_DRAFT, ...CONTRACT_DRAFTS_2026], currentDraftId: LEGACY_DRAFT.id });

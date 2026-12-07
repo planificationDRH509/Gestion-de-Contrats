@@ -49,7 +49,7 @@ const equalValue = (a: unknown, b: unknown) => (a ?? "") === (b ?? "");
 export function sameImportContract(a: Contract, b: Contract, checkDate = true) {
   const dateChangedByUser = !checkDate && Date.parse(a.createdAt) !== Date.parse(b.createdAt) &&
     a.auditHistory?.entries.some(entry => entry.changes.some(change => change.field === "createdAt"));
-  return !dateChangedByUser && contractFields.every(field => equalValue(a[field], b[field])) &&
+  return JSON.stringify(a.documentAlerts ?? []) === JSON.stringify(b.documentAlerts ?? []) && !dateChangedByUser && contractFields.every(field => equalValue(a[field], b[field])) &&
     (!checkDate || Date.parse(a.createdAt) === Date.parse(b.createdAt)) &&
     (a.draftId || LEGACY_DRAFT.id) === (b.draftId || LEGACY_DRAFT.id) &&
     (a.ministerId || "") === (b.ministerId || "") &&

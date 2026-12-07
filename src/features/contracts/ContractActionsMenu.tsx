@@ -16,6 +16,8 @@ type Props = {
   onNewDossier: () => void;
   onRemoveDossier: () => void;
   onStatus: () => void;
+  alertsLabel?: string;
+  onAlerts?: () => void;
   onTags: () => void;
   onLetter: () => void;
   onDelete: () => void;
@@ -37,6 +39,7 @@ export function ContractActionsMenu(props: Props) {
   const singleAvailable = single && props.singleContractAvailable !== false;
   const card = singleAvailable ? props.card : undefined;
   const showStatus = !card && can("contracts.change_status");
+  const showAlerts = singleAvailable && props.onAlerts;
   const showTags = !card && can("contracts.edit");
   const onDuration = can("contracts.edit") ? props.onDuration : undefined;
   const showPrint = !card && props.documentActionsAvailable !== false && can("contracts.print");
@@ -56,8 +59,9 @@ export function ContractActionsMenu(props: Props) {
       <Action icon="create_new_folder" label="Créer un dossier…" onClick={props.onNewDossier} />
       <Action icon="folder_off" label="Retirer du dossier" onClick={props.onRemoveDossier} />
     </div>}
-    {(showStatus || showTags || onDuration) && <div className="contract-menu-group" role="group" aria-label="Suivi">
+    {(showStatus || showTags || onDuration || showAlerts) && <div className="contract-menu-group" role="group" aria-label="Suivi">
       <div className="contract-menu-label">Suivi</div>
+      {showAlerts && <Action icon="warning" label={props.alertsLabel ?? "Alertes"} onClick={showAlerts} />}
       {showStatus && <Action icon="rule" label="Changer l’étape" submenu onClick={props.onStatus} />}
       {showTags && <Action icon="label" label={single ? "Ajouter un tag" : "Gérer les tags"} submenu onClick={props.onTags} />}
       {onDuration && <Action icon="timer" label="Modifier la durée" submenu onClick={onDuration} />}

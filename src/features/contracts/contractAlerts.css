@@ -1,0 +1,11 @@
+.document-alerts-body { gap: 12px; }
+.document-alert-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 12px; }
+.document-alert-row label, .document-alert-row strong { overflow-wrap: anywhere; font-weight: 600; }
+.document-alert-row .input { min-width: 0; width: 100%; }
+.document-alerts-body > button { align-self: flex-start; }
+
+@media print {
+  body:has(dialog[open] .document-alerts-body):not(:has(.contract-document)) {
+    display: none !important;
+  }
+}

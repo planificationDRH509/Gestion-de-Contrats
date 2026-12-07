@@ -51,6 +51,7 @@ import {
 } from "./contractUnsavedDrafts";
 import { getStoredFiscalYear } from "../settings/settingsApi";
 import { ContractCommentModal } from "./ContractCommentModal";
+import { ContractAlertsDialog, SavedContractAlertsDialog, alertsMenuLabel } from "./ContractAlertsDialog";
 import { SpreadsheetRowMenu } from "./SpreadsheetRowMenu";
 import { TagBadge } from "./TagBadge";
 import { useDossiersList } from "../dossiers/dossiersApi";
@@ -487,6 +488,7 @@ type ContractsSpreadsheetViewProps = {
   contracts: Contract[];
   isLoading: boolean;
   canDelete: boolean;
+  canEdit?: boolean;
   onPrintContract?: (contractId: string) => void;
   showToolbar?: boolean;
   controls?: React.ReactNode;
@@ -525,6 +527,7 @@ function toContractDraft(contract: Contract, phone?: string): SpreadsheetDraft {
 
 function isDraftEmpty(draft: SpreadsheetDraft): boolean {
   return (
+    !draft.documentAlerts?.length &&
     !draft.nif.trim() &&
     !draft.firstName.trim() &&
     !draft.lastName.trim() &&
@@ -539,6 +542,7 @@ function normalizeDraft(draft: SpreadsheetDraft): SpreadsheetDraft {
   const salaryNumber = normalizePastedValue("salaryNumber", draft.salaryNumber);
   const salaryText = computeSalaryText(salaryNumber);
   return {
+    documentAlerts: draft.documentAlerts,
     nif: formatNifInput(draft.nif),
     firstName: formatFirstName(draft.firstName),
     lastName: formatLastName(draft.lastName),
@@ -561,6 +565,7 @@ export function ContractsSpreadsheetView({
   contracts,
   isLoading,
   canDelete,
+  canEdit = false,
   onPrintContract,
   showToolbar = true,
   controls,
@@ -659,6 +664,8 @@ export function ContractsSpreadsheetView({
   const [useDefaultComment, setUseDefaultComment] = useState(preferences.useDefaultComment ?? false);
   const [defaultComment, setDefaultComment] = useState<string>(preferences.defaultComment ?? "");
 
+  const [alertsContract, setAlertsContract] = useState<Contract | null>(null);
+  const [alertsRowId, setAlertsRowId] = useState<string | null>(null);
   const [commentOpenContractId, setCommentOpenContractId] = useState<string | null>(null);
   const [commentOpenNewRowId, setCommentOpenNewRowId] = useState<string | null>(null);
   const [commentDraftById, setCommentDraftById] = useState<Record<string, string>>({});
@@ -1696,6 +1703,7 @@ export function ContractsSpreadsheetView({
         salaryNumber: salaryNumberValue,
         salaryText: candidate.salaryText,
         durationMonths: parseInt(candidate.durationMonths) || 12,
+        documentAlerts: candidate.documentAlerts,
         commentaire: candidate.comment
       });
 
@@ -1780,6 +1788,8 @@ export function ContractsSpreadsheetView({
       contract?: Contract;
       showCommentButton?: boolean;
       hasComment?: boolean;
+      alertsCount?: number;
+      onAlertsClick?: () => void;
       onCommentClick?: () => void;
       onAddClick?: () => void;
       addLabel?: string;
@@ -1802,6 +1812,7 @@ export function ContractsSpreadsheetView({
     const actions = [];
     const contractId = options.contract?.id;
     if (contractId && onPrintContract) actions.push({ icon: "print", label: "Imprimer le contrat", onClick: () => onPrintContract(contractId) });
+    if (options.onAlertsClick) actions.push({ icon: "warning", label: alertsMenuLabel(options.alertsCount), onClick: options.onAlertsClick });
     if (options.onCommentClick) actions.push({ icon: "chat_bubble", label: options.hasComment ? "Voir ou modifier le commentaire" : "Ajouter un commentaire", onClick: options.onCommentClick });
     actions.push({ icon: phoneVisible ? "visibility_off" : "phone", label: phoneVisible ? "Masquer le téléphone" : "Afficher le téléphone", onClick: () => setPhoneVisible(visible => !visible) });
     if (options.onAddClick) actions.push({ icon: "add", label: options.addLabel ?? "Ajouter une ligne en dessous", onClick: options.onAddClick });
@@ -1894,6 +1905,8 @@ export function ContractsSpreadsheetView({
                 onSaveClick: correctionIds.has(contract.id) ? () => { void saveExistingRow(contract.id); } : undefined,
                 showCommentButton: true,
                 hasComment: Boolean(contract.commentaire?.trim()),
+                alertsCount: contract.documentAlerts?.length,
+                onAlertsClick: (canEdit || contract.documentAlerts?.length) && !saving ? () => setAlertsContract(contract) : undefined,
                 onCommentClick: () => openCommentDialog(contract),
                 onDeleteClick: canDelete
                   ? () => {
@@ -1934,6 +1947,7 @@ export function ContractsSpreadsheetView({
   const activeCommentContract = commentOpenContractId
     ? visibleContracts.find((contract) => contract.id === commentOpenContractId) ?? null
     : null;
+  const alertsRow = newRows.find(row => row.id === alertsRowId);
   const activeCommentNewRow = newRows.find(row => row.id === commentOpenNewRowId);
 
   return (
@@ -2095,6 +2109,8 @@ export function ContractsSpreadsheetView({
                 <div className={`contracts-sheet-row-shell ${creating ? "is-saving" : ""}`}>
                   {renderRowStatusIcon(rowKey, syncState, label, {
                     hasComment: Boolean(row.draft.comment.trim()),
+                    alertsCount: row.draft.documentAlerts?.length,
+                    onAlertsClick: !creating ? () => setAlertsRowId(row.id) : undefined,
                     onCommentClick: () => openNewRowComment(row),
                     onAddClick: !hasValues && !creating ? () => insertNewRowAfter(row.id) : undefined,
                     addLabel: "Ajouter une ligne en dessous",
@@ -2327,6 +2343,19 @@ export function ContractsSpreadsheetView({
           </div>
         </div>
       </div>
+      {alertsContract && <SavedContractAlertsDialog contract={alertsContract} readOnly={!canEdit} onClose={() => setAlertsContract(null)} />}
+      {alertsRow && <ContractAlertsDialog initial={alertsRow.draft.documentAlerts}
+        name={`${alertsRow.draft.firstName} ${alertsRow.draft.lastName}`.trim()}
+        onClose={() => setAlertsRowId(null)} onSave={documentAlerts => {
+          const row = newRowsRef.current.find(item => item.id === alertsRow.id);
+          if (!row || creatingRowIdsRef.current.has(row.id)) throw new Error("La ligne est en cours d’enregistrement.");
+          const rowKey = getNewRowKey(row.id);
+          const draft = { ...row.draft, documentAlerts };
+          recordChanges([{ rowKey, before: row.draft, after: draft }], rowKey, 0);
+          const rows = newRowsRef.current.map(item => item.id === row.id ? { ...item, draft } : item);
+          newRowsRef.current = rows;
+          setNewRows(rows);
+        }} />}
       <ContractCommentModal
         isOpen={Boolean(activeCommentContract || activeCommentNewRow)}
         contractLabel={

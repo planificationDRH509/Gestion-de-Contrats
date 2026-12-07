@@ -200,6 +200,7 @@ export type Database = {
         Row: {
           modified_at: string | null
           annee_fiscale: string
+          document_alerts: Json
           commentaire: string | null
           created_at: string
           created_by: string | null
@@ -221,6 +222,7 @@ export type Database = {
         Insert: {
           modified_at?: string | null
           annee_fiscale: string
+          document_alerts?: Json
           commentaire?: string | null
           created_at?: string
           created_by?: string | null
@@ -242,6 +244,7 @@ export type Database = {
         Update: {
           modified_at?: string | null
           annee_fiscale?: string
+          document_alerts?: Json
           commentaire?: string | null
           created_at?: string
           created_by?: string | null

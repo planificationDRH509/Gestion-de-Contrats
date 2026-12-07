@@ -13,7 +13,7 @@ export function useContractFormDraft(
     if (!key) return;
     let previous: ContractFormSchema | undefined;
     const persist = (values: ContractFormSchema) => {
-      // All draft fields are scalar. Validation can notify twice for identical values.
+      // Validation can notify twice for identical values.
       const fields = Object.keys(values) as (keyof ContractFormSchema)[];
       const last = previous;
       if (last && fields.length === Object.keys(last).length &&

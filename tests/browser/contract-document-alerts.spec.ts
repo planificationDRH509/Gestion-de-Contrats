@@ -1,0 +1,103 @@
+import { expect, test, type Page } from "@playwright/test";
+import { LEGACY_MINISTER } from "../../src/lib/ministers";
+import { LEGACY_DRAFT } from "../../src/lib/drafts";
+
+const url = "http://127.0.0.1:5179/app/contrats";
+
+async function openRowAlerts(page: Page) {
+  await page.locator(".contracts-sheet-row-shell").filter({ has: page.locator(".contracts-sheet-row-new") })
+    .first().getByRole("button", { name: "Actions de la ligne" }).click();
+  await page.getByRole("menuitem", { name: /^Alertes/ }).click();
+}
+
+test.beforeEach(async ({ page }) => {
+  await page.route("**/*.supabase.co/**", route => route.abort());
+  await page.addInitScript(({ minister, draft }) => {
+    Object.defineProperty(navigator, "onLine", { get: () => false });
+    localStorage.setItem("contribution_auth", JSON.stringify({ id: "alert-user", username: "admin", role: "admin",
+      workspaceId: "workspace_default", taskSessionToken: "fixture", name: "Test" }));
+    localStorage.setItem("contribution_last_activity", String(Date.now()));
+    localStorage.setItem("contribution_ministers_v1:supabase", JSON.stringify({ ministers: [minister], currentMinisterId: minister.id }));
+    localStorage.setItem("contribution_drafts_v1:supabase", JSON.stringify({ drafts: [draft], currentDraftId: draft.id }));
+  }, { minister: LEGACY_MINISTER, draft: LEGACY_DRAFT });
+});
+
+test("conserve les alertes du tableur, puis permet de les lever depuis la carte", async ({ page }) => {
+  await page.goto(url + "/nouveau");
+  const dialog = page.getByRole("dialog");
+  await openRowAlerts(page);
+  await dialog.getByLabel("CV", { exact: true }).selectOption("missing");
+  await dialog.getByLabel("Matricule fiscal").selectOption("illegible");
+  await dialog.getByRole("button", { name: "Ajouter une pièce" }).click();
+  await dialog.getByRole("textbox").fill("Diplôme");
+  await page.emulateMedia({ media: "print" });
+  await expect(dialog).toBeHidden();
+  await expect(page.locator("body")).toBeHidden();
+  await page.emulateMedia({ media: "screen" });
+  await dialog.getByLabel("Diplôme", { exact: true }).selectOption("illegible");
+  await dialog.getByRole("button", { name: "Enregistrer" }).click();
+  await page.reload();
+  await openRowAlerts(page);
+  await expect(dialog.getByLabel("Diplôme", { exact: true })).toHaveValue("illegible");
+  await dialog.getByRole("button", { name: "Annuler" }).click();
+  await page.locator('.contracts-sheet-row-new [data-sheet-col="0"]').first().evaluate(el => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/plain", ["1234567890", "Marie", "Jean", "F", "", "Delmas", "Comptable", "Direction", "35000", "6"].join("\t"));
+    el.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData }));
+  });
+  await page.getByRole("button", { name: /Enregistrer les lignes collées/ }).click();
+  await expect(page.locator("#sheet-recent-contracts").getByRole("button", { name: "Actions de la ligne" })).toBeVisible();
+  await page.locator("#sheet-recent-contracts").getByRole("button", { name: "Actions de la ligne" }).click();
+  await page.getByRole("menuitem", { name: "Alertes (3)" }).click();
+  await expect(dialog.getByLabel("CV", { exact: true })).toHaveValue("missing");
+  await dialog.getByRole("button", { name: "Annuler" }).click();
+
+  await page.goto(url);
+  const card = page.locator(".contracts-row").filter({ hasText: "Marie" });
+  await expect(card.getByText("3 alertes")).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await card.getByRole("button", { name: "Actions autorisées" }).click();
+  await page.getByRole("menuitem", { name: "Alertes (3)" }).click();
+  for (const document of ["CV", "Matricule fiscal", "Diplôme"]) {
+    await dialog.getByLabel(document, { exact: true }).selectOption("");
+  }
+  await dialog.getByRole("button", { name: "Enregistrer" }).click();
+  await expect(dialog).toHaveCount(0);
+  await page.reload();
+  await card.getByRole("button", { name: "Actions autorisées" }).click();
+  await page.getByRole("menuitem", { name: "Alertes", exact: true }).click();
+  await expect(dialog.getByLabel("CV", { exact: true })).toHaveValue("");
+  await expect(dialog.getByRole("textbox")).toHaveCount(0);
+});
+
+test("le formulaire conserve une alerte à la création et réinitialise le contrat suivant", async ({ page }) => {
+  await page.goto(url + "/nouveau");
+  await page.getByRole("group", { name: "Mode de saisie" }).getByRole("button", { name: /Formulaire/ }).click();
+  await page.getByRole("button", { name: "Actions du nouveau contrat" }).click();
+  await page.getByRole("menuitem", { name: "Alertes", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Carte d’identification nationale").selectOption("missing");
+  await dialog.getByLabel("Déclaration définitive d’impôt").selectOption("illegible");
+  await dialog.getByRole("button", { name: "Enregistrer" }).click();
+  await page.reload();
+  await page.getByRole("button", { name: "Actions du nouveau contrat" }).click();
+  await page.getByRole("menuitem", { name: "Alertes (2)" }).click();
+  await expect(dialog.getByLabel("Carte d’identification nationale")).toHaveValue("missing");
+  await expect(dialog.getByLabel("Déclaration définitive d’impôt")).toHaveValue("illegible");
+  await dialog.getByRole("button", { name: "Annuler" }).click();
+  await page.locator('[name="nif"]').fill("2223334445");
+  await page.locator('[name="firstName"]').fill("Anne");
+  await page.locator('[name="lastName"]').fill("Paul");
+  await page.getByRole("radio", { name: /Femme/ }).click();
+  const fields = page.locator(".contract-quick-form");
+  await fields.locator('[name="address"]').fill("Delmas");
+  await fields.locator('[name="position"]').fill("Analyste");
+  await fields.locator('[name="assignment"]').fill("Direction");
+  await fields.locator('[name="salaryNumber"]').fill("35000");
+  await fields.locator('[type="submit"]').click();
+  await expect(page.getByText(/Prêt pour une nouvelle saisie|Contrat enregistré sur cet appareil/)).toBeVisible();
+  await page.getByRole("button", { name: "Actions du nouveau contrat" }).click();
+  await expect(page.getByRole("menuitem", { name: "Alertes", exact: true })).toBeVisible();
+  await page.goto(url);
+  await expect(page.locator(".contracts-row").filter({ hasText: "Anne" }).getByText("2 alertes")).toBeVisible();
+});

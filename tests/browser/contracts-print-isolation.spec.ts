@@ -28,6 +28,7 @@ test.beforeEach(async ({ page }) => {
       status: 'saisie', duree_contrat: 6, annee_fiscale: index ? '2026-2027' : '2025-2026', salaire_en_chiffre: 35000,
       titre: 'Infirmière', lieu_affectation: 'Direction générale', created_by: 'print-isolation-user',
       created_at: '2026-10-01T12:00:00Z', updated_at: '2026-10-01T12:00:00Z', deleted_at: null,
+      document_alerts: [{ document: "Pièce témoin confidentielle", status: "missing" }],
       contract_tags: [], identification: { nif: `123456789${index}`, prenom: 'Marie', nom, sexe: 'Femme', adresse: 'Delmas' }
     }));
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body), headers: {
@@ -51,6 +52,7 @@ for (const selection of [{ name: 'complete', pages: [1, 2, 3, 4] }, { name: 'par
     const sheets = page.locator('.contract-sheet:visible');
     await expect(sheets).toHaveCount(selection.pages.length * 2);
     const expectedText = await sheets.allTextContents();
+    expect(expectedText.join(" ")).not.toContain("Pièce témoin confidentielle");
     const options = { preferCSSPageSize: true, printBackground: true, tagged: false };
     const clean = await page.pdf({ ...options, path: testInfo.outputPath('contracts-clean.pdf') });
     expect(clean.toString('latin1').match(/\/Type \/Page\b/g)).toHaveLength(selection.pages.length * 2);

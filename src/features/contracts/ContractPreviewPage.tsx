@@ -34,6 +34,7 @@ export function ContractPreviewPage() {
       salaryNumber: draft.salaryNumber,
       salaryText: draft.salaryText,
       durationMonths: draft.durationMonths,
+      documentAlerts: draft.documentAlerts,
       annee_fiscale: fiscalYear
     });
     clearDraftContract();
