@@ -53,7 +53,7 @@ export function ContractActionsMenu(props: Props) {
       <Action icon="playlist_add" label="Attribuer à une liste…" onClick={() => props.onList("assign")} />
       <Action icon="add_box" label="Créer une liste avec la sélection…" onClick={() => props.onList("create")} />
     </div>}
-    {can("dossiers.manage") && (!card || card.dossierId) && <div className="contract-menu-group" role="group" aria-label="Dossiers">
+    {can("dossiers.manage") && !card && <div className="contract-menu-group" role="group" aria-label="Dossiers">
       <div className="contract-menu-label">Dossiers</div>
       <Action icon="folder_open" label="Attribuer à un dossier" submenu onClick={props.onDossiers} />
       <Action icon="create_new_folder" label="Créer un dossier…" onClick={props.onNewDossier} />

@@ -69,7 +69,8 @@ for (const touch of [false, true]) {
       await checkToggle(card.getByRole('button', { name: /Saisie/ }));
       const actions = card.getByRole('button', { name: 'Actions autorisées' });
       await activate(actions);
-      await expect(menu.getByRole('menuitem')).toHaveCount(3);
+      await expect(menu.getByRole('menuitem', { name: 'Alertes' })).toBeEnabled();
+      await expect(menu.getByRole('menuitem')).toHaveCount(4);
       await expect(menu.getByRole('menuitem', { name: 'Afficher les informations' })).toBeEnabled();
       await expect(menu.getByRole('menuitem', { name: 'Lettre d’affectation' })).toBeDisabled();
       await expect(menu.getByRole('menuitem', { name: 'Supprimer le contrat…' })).toBeEnabled();
@@ -82,9 +83,10 @@ for (const touch of [false, true]) {
       await expect(assignedDossier.locator('xpath=preceding-sibling::button[1]')).toContainText('Saisie');
       const assignedActions = assignedCard.getByRole('button', { name: 'Actions autorisées' });
       await activate(assignedActions);
-      await expect(menu.getByRole('menuitem')).toHaveCount(6);
+      await expect(menu.getByRole('menuitem', { name: 'Alertes' })).toBeEnabled();
+      await expect(menu.getByRole('menuitem')).toHaveCount(4);
       for (const name of ['Attribuer à un dossier', 'Créer un dossier…', 'Retirer du dossier']) {
-        await expect(menu.getByRole('menuitem', { name })).toBeEnabled();
+        await expect(menu.getByRole('menuitem', { name })).toHaveCount(0);
       }
       await activate(assignedActions);
       await expect(menu).toBeHidden();
