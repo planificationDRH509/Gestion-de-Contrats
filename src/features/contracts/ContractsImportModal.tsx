@@ -1,3 +1,4 @@
+import { restrictionWarning, useRestrictions } from "../restrictions/RestrictionRegistry";
 import { loadImportBatches, type ImportBatch } from "./contractImportBatch";
 import { contractMandateWarning } from "./ContractMandateAlert";
 import { useMinisters } from "../settings/ministersApi";
@@ -88,6 +89,7 @@ export function ContractsImportModal({
   onClose,
   onImported
 }: ContractsImportModalProps) {
+  const restrictions = useRestrictions();
   const { entries: salaryGrid, data: salaryGridData } = useSalaryGrid();
   const [batchId, setBatchId] = useState(() => createId());
   const [batches, setBatches] = useState<ImportBatch[]>([]);
@@ -688,6 +690,7 @@ export function ContractsImportModal({
           <>
 
 
+            {restrictions.unavailable && !restrictions.downloaded && <div role="status" className="contract-mandate-warning">Liste de restriction indisponible.</div>}
             {identityMatches.isError || history.isError ? (
               <div className="form-error">
                 Impossible de vérifier les doublons NIF/NINU dans la base. Corrigez la connexion puis réessayez.
@@ -845,11 +848,12 @@ export function ContractsImportModal({
                       mandateContract ?? { workspaceId, durationMonths: validation?.values?.durationMonths ?? NaN, annee_fiscale: targetFiscalYear },
                       mandateContract ? findContractMinister(mandateContract, ministerRegistry) : currentMinister
                     ) : null;
+                    const restriction = !row.excluded && restrictionWarning(restrictions.byNif, row.nif);
                     const stateClass = row.excluded || validation?.skipped
                       ? "excluded"
                       : validation?.errors.length || row.importError
                         ? "invalid"
-                        : validation?.warnings.length || mandateWarning
+                        : validation?.warnings.length || mandateWarning || restriction
                           ? "warning"
                           : "";
                     return (
@@ -1032,6 +1036,7 @@ export function ContractsImportModal({
                             </div>
                           </td></tr>
                         ) : null}
+                        {restriction && <tr className="warning"><td colSpan={15}><div className="contract-mandate-warning" role="status">Ligne {row.sourceRowNumber} · {restriction}</div></td></tr>}
                         {mandateWarning && <tr className="warning"><td colSpan={15}><div className="contract-mandate-warning" role="alert">Ligne {row.sourceRowNumber} · {mandateWarning}</div></td></tr>}
                         {Boolean(validation?.errors.length || rowError) && !row.importedContractId ? (
                           <tr className={stateClass}>

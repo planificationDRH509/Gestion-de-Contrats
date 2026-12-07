@@ -1,4 +1,5 @@
 import { useContractFormDraft } from "./useContractFormDraft";
+import { RestrictionWarning } from "../restrictions/RestrictionRegistry";
 import { EditorMandateAlert } from "./ContractMandateAlert";
 import { useSalaryGrid } from "../salary-grid/salaryGridApi";
 import { approvedSalaries, genderedTitle, gridPositions, salaryOutsideGrid } from "../salary-grid/salaryGrid";
@@ -403,6 +404,7 @@ export function ContractEditPage() {
       </div>
 
       <form className={`card form-compact ${fiscalYearIsPast ? "fiscal-year-past-outline" : ""}`} onSubmit={handleSubmit(onSubmit)} onKeyDown={handleFormKeyDown}>
+        <RestrictionWarning nif={nifValue} />
         <EditorMandateAlert contract={{ ...data, durationMonths: watch("durationMonths") }} />
         {fiscalYearIsPast ? (
           <div className="fiscal-year-contract-warning" role="alert">

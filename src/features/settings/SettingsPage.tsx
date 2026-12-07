@@ -28,6 +28,7 @@ export function SettingsPage() {
           title="Grille Salariale"
         />
         <SettingsCard to="/app/parametres/institutions" icon="domain" title="Institutions" />
+        <SettingsCard to="/app/parametres/restrictions" icon="report" title="Liste de restriction" />
         {can("settings.manage") ? (
           <>
             <SettingsCard

@@ -1,4 +1,6 @@
 import { lazy, Suspense } from "react";
+import { RestrictionRegistry } from "../features/restrictions/RestrictionRegistry";
+import { RestrictionsPage } from "../features/restrictions/RestrictionsPage";
 import { SalaryGridPage } from "../features/salary-grid/SalaryGridPage";
 import { InstitutionsPage } from "../features/institutions/InstitutionsPage";
 import { Navigate, Route, Routes } from "react-router-dom";
@@ -43,7 +45,7 @@ export function AppRoutes() {
         path="/app"
         element={
           <RequireAuth>
-            <AppLayout />
+            <RestrictionRegistry><AppLayout /></RestrictionRegistry>
           </RequireAuth>
         }
       >
@@ -68,6 +70,7 @@ export function AppRoutes() {
         <Route path="identification" element={<RequirePermission permission="identification.manage"><IdentificationPage /></RequirePermission>} />
         <Route path="parametres" element={<SettingsPage />} />
         <Route path="parametres/grille-salariale" element={<SalaryGridPage />} />
+        <Route path="parametres/restrictions" element={<RestrictionsPage />} />
         <Route path="parametres/institutions" element={<InstitutionsPage />} />
         <Route path="institutions" element={<Navigate to="/app/parametres/institutions" replace />} />
         <Route path="parametres/mot-de-passe" element={<PasswordSettingsPage />} />

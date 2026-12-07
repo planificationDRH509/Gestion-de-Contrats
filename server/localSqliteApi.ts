@@ -740,6 +740,15 @@ function getDb(): DatabaseSync {
       deleted_at TEXT
     );
 
+    CREATE TABLE IF NOT EXISTS restriction_entries (
+      nif TEXT NOT NULL CHECK (nif GLOB '[0-9][0-9][0-9]-[0-9][0-9][0-9]-[0-9][0-9][0-9]-[0-9]'),
+      nom TEXT NOT NULL CHECK (trim(nom) <> ''),
+      prenom TEXT NOT NULL CHECK (trim(prenom) <> ''),
+      categorie TEXT NOT NULL CHECK (trim(categorie) <> ''),
+      category_key TEXT NOT NULL,
+      PRIMARY KEY (nif, category_key)
+    );
+
     CREATE TABLE IF NOT EXISTS identification (
       nif TEXT PRIMARY KEY,
       nom TEXT NOT NULL,
@@ -1216,6 +1225,47 @@ function operatorFromRequest(req: IncomingMessage): AuditActor {
   };
 }
 
+async function handleRestrictions(req: IncomingMessage, res: ServerResponse, db: DatabaseSync, url: URL, method: string) {
+  const actor = operatorFromRequest(req);
+  if (!actor.id || !["admin", "agent", "controller", "reader"].includes(actor.role ?? "")) {
+    throw new HttpError(403, "Connexion requise.");
+  }
+  if (method === "GET") {
+    if (url.searchParams.has("count")) {
+      sendJson(res, 200, db.prepare("SELECT count(*) AS total FROM restriction_entries").get()?.total);
+      return;
+    }
+    const rows = db.prepare("SELECT nif, nom AS lastName, prenom AS firstName, categorie AS category FROM restriction_entries ORDER BY nif, category_key").all();
+    sendJson(res, 200, rows);
+    return;
+  }
+  if (method === "POST") {
+    if (actor.role !== "admin" && actor.role !== "agent") throw new HttpError(403, "Import non autorisé.");
+    const { rows } = await parseBody(req);
+    if (!Array.isArray(rows) || !rows.length || rows.length > 5000) throw new HttpError(400, "Lot de restrictions invalide.");
+    const insert = db.prepare("INSERT INTO restriction_entries (nif, nom, prenom, categorie, category_key) VALUES (?, ?, ?, ?, ?) ON CONFLICT (nif, category_key) DO NOTHING");
+    let added = 0;
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      for (const row of rows) {
+        const nif = asString(row?.nif);
+        const lastName = asString(row?.lastName).trim();
+        const firstName = asString(row?.firstName).trim();
+        const category = asString(row?.category).trim().normalize("NFC");
+        if (!/^\d{3}-\d{3}-\d{3}-\d$/.test(nif) || !lastName || !firstName || !category) throw new HttpError(400, "Ligne de restriction invalide.");
+        added += Number(insert.run(nif, lastName, firstName, category, category.toLowerCase()).changes);
+      }
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+    sendJson(res, 200, added);
+    return;
+  }
+  throw new HttpError(405, "Méthode non autorisée.");
+}
+
 async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
   const db = getDb();
   const method = (req.method ?? "GET").toUpperCase();
@@ -1239,6 +1289,10 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
       sendJson(res, 200, manageDrafts(db, input, operatorFromRequest(req).role));
       return;
     }
+  }
+
+  if (pathname === `${API_PREFIX}/restrictions`) {
+    return handleRestrictions(req, res, db, url, method);
   }
 
   if (pathname === `${API_PREFIX}/ministers`) {

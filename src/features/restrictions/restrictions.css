@@ -1,0 +1,8 @@
+.restriction-page .lists-page-heading { flex-wrap: wrap; }
+.restriction-source { min-width: 0; margin: 0; border: 0; }
+.restriction-source textarea { width: 100%; resize: vertical; }
+.restriction-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }
+.restriction-scroll { max-height: 65vh; overflow: auto; border: 1px solid var(--border); border-radius: 10px; }
+.restriction-scroll td:first-child { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.restriction-scroll .input { min-width: 105px; }
+.restriction-source .restriction-scroll { max-height: 40vh; }

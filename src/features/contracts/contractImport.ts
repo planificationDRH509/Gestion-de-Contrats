@@ -342,7 +342,7 @@ function getMappedValue(row: string[], mapping: ContractImportMapping, field: De
   return value;
 }
 
-function normalizeNif(value: string) {
+export function normalizeNif(value: string) {
   if (!/^[\d\s.\-]+$/.test(value.trim())) return null;
   const digits = value.replace(/\D/g, "");
   if (digits.length !== 10) return null;

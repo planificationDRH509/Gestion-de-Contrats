@@ -1,5 +1,6 @@
 import { AnimatedCount, ResultRows, useSearchSnapshot } from "../../app/ui/resultMotion";
 import { X } from "lucide-react";
+import { restrictionWarning, useRestrictions } from "../restrictions/RestrictionRegistry";
 import { contractMandateWarning } from "./ContractMandateAlert";
 import { useFiscalYearFilter } from "../../lib/useFiscalYearFilter";
 import { useMinisters } from "../settings/ministersApi";
@@ -158,6 +159,7 @@ export function ContractsListPage() {
   const listsByContract = useMemo(() => new Map((listsQuery.data ?? []).flatMap(list => list.members.map(member => [member.id, list] as const))), [listsQuery.data]);
   const [listAssignmentMode, setListAssignmentMode] = useState<"assign" | "create">("assign");
   const [listAssignmentIds, setListAssignmentIds] = useState<string[] | null>(null);
+  const restrictions = useRestrictions();
   const workspaceId = user?.workspaceId ?? "";
   const userId = user?.id ?? "";
   const pinnedContracts = usePinnedContracts();
@@ -1694,6 +1696,7 @@ export function ContractsListPage() {
                     const mandateWarning = contractMandateWarning(contract, findContractMinister(contract, ministerRegistry));
                     const contractNif =
                       contract.nif?.trim() || contract.applicantId?.trim() || "";
+                    const restriction = restrictionWarning(restrictions.byNif, contractNif);
                     const linkedTasks = contractNif
                       ? privateTasksByNif.get(normalizeContractNif(contractNif)) ?? []
                       : [];
@@ -1754,6 +1757,7 @@ export function ContractsListPage() {
                         ) : null}
 
                         <div className="contracts-badges" style={{ marginTop: "6px" }}>
+                          {restriction && <span className="badge contract-mandate-badge" role="status">{restriction}</span>}
                           {mandateWarning && <span className="badge contract-mandate-badge" role="status" title={mandateWarning} aria-label={mandateWarning}>Hors mandat</span>}
                           {contractFiscalYear !== currentFiscalYear ? (
                             <span className="contract-list-fiscal-year" title={`Année fiscale ${contractFiscalYear}`} aria-label={`Année fiscale ${contractFiscalYear}`}>

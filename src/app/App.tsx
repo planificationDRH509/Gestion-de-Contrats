@@ -96,7 +96,9 @@ export function App() {
             // Personal tasks must never be written to the shared offline cache.
             shouldDehydrateQuery: (query) =>
               query.queryKey[0] !== "private_tasks" &&
-              query.queryKey[0] !== "task_recipients"
+              query.queryKey[0] !== "task_recipients" &&
+              query.queryKey[0] !== "restrictions-device" &&
+              query.queryKey[0] !== "restrictions-sync"
           }
         }}
         onSuccess={() => {

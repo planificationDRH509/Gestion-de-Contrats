@@ -1,3 +1,4 @@
+import { RestrictionWarning } from "../restrictions/RestrictionRegistry";
 import { useNavigate, useParams } from "react-router-dom";
 import { useContract } from "./contractsApi";
 import { ContractDocument } from "./ContractDocument";
@@ -57,6 +58,7 @@ export function ContractDetailPage() {
         </div>
       </div>
 
+      <RestrictionWarning nif={data.nif || data.applicantId} />
       <div className="preview-stage" data-theme="light">
         <div className="paper-sheet">
           <ContractDocument contract={data} />

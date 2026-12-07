@@ -1,3 +1,4 @@
+import { RestrictionWarning } from "../restrictions/RestrictionRegistry";
 import { isContractCorrection, isCorrectionQueued } from "../../data/local/syncFailures";
 import { ContractSyncIndicator } from "./ContractSyncIndicator";
 import { syncSupabaseOutbox } from "../../data/supabase/supabaseProvider";
@@ -1910,6 +1911,7 @@ export function ContractsSpreadsheetView({
             />
           </div>
           {rowError ? <div className="contracts-sheet-inline-error">{rowError}</div> : null}
+          <RestrictionWarning nif={draft.nif} />
           <ContractMandateAlert contract={{ ...contract, durationMonths: Number(draft.durationMonths.trim() || 12) }} minister={findContractMinister(contract, ministerRegistry)} />
           {contract.tags && contract.tags.length > 0 && (
             <div style={{
@@ -2295,6 +2297,7 @@ export function ContractsSpreadsheetView({
                   </SpreadsheetRow>
                 </div>
                 {rowError ? <div className="contracts-sheet-inline-error">{rowError}</div> : null}
+                <RestrictionWarning nif={row.draft.nif} />
                 {hasValues && <ContractMandateAlert contract={{ workspaceId, durationMonths: Number(row.draft.durationMonths.trim() || 12), annee_fiscale: getStoredFiscalYear() }} minister={currentMinister} />}
                 {nifStatus?.type === "renewal" && (
                   <div style={{

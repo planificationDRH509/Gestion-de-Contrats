@@ -14,6 +14,12 @@ export type Database = {
   }
   public: {
     Tables: {
+      restriction_entries: {
+        Row: { nif: string; nom: string; prenom: string; categorie: string; category_key: string }
+        Insert: { nif: string; nom: string; prenom: string; categorie: string }
+        Update: { nif?: string; nom?: string; prenom?: string; categorie?: string }
+        Relationships: []
+      }
       app_users: {
         Row: {
           failed_password_attempts: number

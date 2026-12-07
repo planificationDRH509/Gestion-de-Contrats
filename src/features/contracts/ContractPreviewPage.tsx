@@ -1,3 +1,4 @@
+import { RestrictionWarning } from "../restrictions/RestrictionRegistry";
 import { useNavigate } from "react-router-dom";
 import { useCreateContract } from "./contractsApi";
 import { ContractDocument } from "./ContractDocument";
@@ -99,6 +100,7 @@ export function ContractPreviewPage() {
         </div>
       ) : null}
 
+      <RestrictionWarning nif={draft.nif || draft.applicantId} />
       <div className={`preview-stage ${fiscalYearIsPast ? "fiscal-year-past-outline" : ""}`} data-theme="light">
         <div className="paper-sheet">
           <ContractDocument contract={draft} />
