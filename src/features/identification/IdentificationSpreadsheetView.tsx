@@ -1,7 +1,8 @@
+import { AnimatedCount, ResultRows } from "../../app/ui/resultMotion";
 import { PersonAttachmentsDialog } from '../attachments/PersonAttachmentsDialog';
 import { PersonAttachmentsButton } from '../attachments/PersonAttachmentsButton';
 import { usePendingSync } from "../../lib/usePendingSync";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AutocompleteField, type AutocompleteItem } from "../../app/ui/AutocompleteField";
 import { Gender } from "../../data/types";
 import { formatFirstName, formatLastName } from "../../lib/format";
@@ -134,6 +135,82 @@ function validateDraft(draft: SpreadsheetDraft): string | null {
 type SyncState = "saved" | "saving" | "unsaved" | "error" | "empty" | "queued" | "local";
 export type IdentificationSpreadsheetZoomMode = "fit" | "custom";
 
+const ExistingIdentityRow = memo(function ExistingIdentityRow({
+  identity, workspaceId, saving, syncState, label, error, gridTemplateColumns,
+  onEdit, onAttachments, onDelete, onSave, onCancel, children
+}: {
+  identity: IdentificationRow;
+  workspaceId: string;
+  saving: boolean;
+  syncState: SyncState;
+  label: string;
+  error?: string;
+  gridTemplateColumns: string;
+  onEdit: (nif: string) => void;
+  onAttachments: (identity: IdentificationRow) => void;
+  onDelete: (input: { nif: string; workspaceId: string }) => void;
+  onSave?: () => void;
+  onCancel?: () => void;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="contracts-sheet-row-wrap">
+      <div className={`contracts-sheet-row-shell ${children ? 'is-editing' : ''}`}>
+        <div className={`contracts-sheet-state-cell ${syncState === "saved" ? "saved" : (syncState === "saving" || syncState === "queued" || syncState === "local") ? "pending" : syncState === "error" ? "error" : "unsaved"}`} title={label} aria-label={label}>
+          <span className={`material-symbols-rounded contracts-sheet-state-status-icon ${saving ? "is-spinning" : ""}`}>
+            {saving ? "sync" : syncState === "error" ? "error" : syncState === "queued" ? "cloud_upload" : syncState === "local" ? "devices" : syncState === "unsaved" ? "edit" : "check_circle"}
+          </span>
+          {!saving ? (
+            <div className={`contracts-sheet-state-actions ${children ? "has-visible-action" : ""}`}>
+              {children ? (
+                <>
+                  <button className="icon-btn contracts-sheet-action-btn save" onClick={onSave} title="Enregistrer" aria-label="Enregistrer">
+                    <span className="material-symbols-rounded">check</span>
+                  </button>
+                  <button className="icon-btn contracts-sheet-action-btn cancel" onClick={onCancel} title="Annuler" aria-label="Annuler">
+                    <span className="material-symbols-rounded">close</span>
+                  </button>
+                </>
+              ) : (
+                <>
+                  <PersonAttachmentsButton className="contracts-sheet-action-btn" person={{
+                    workspaceId: identity.workspace_id,
+                    applicantId: identity.id || identity.nif,
+                    nif: identity.nif,
+                    firstName: identity.prenom,
+                    lastName: identity.nom
+                  }} onClick={() => onAttachments(identity)} />
+                  <button className="icon-btn contracts-sheet-action-btn edit" onClick={() => onEdit(identity.nif)} title="Modifier" aria-label="Modifier">
+                    <span className="material-symbols-rounded">edit</span>
+                  </button>
+                  <button className="icon-btn contracts-sheet-action-btn delete" onClick={() => { if(confirm("Supprimer cette entrée ?")) onDelete({ nif: identity.nif, workspaceId }); }} title="Supprimer cette entrée" aria-label="Supprimer cette entrée">
+                    <span className="material-symbols-rounded">delete</span>
+                  </button>
+                </>
+              )}
+            </div>
+          ) : null}
+        </div>
+
+        <div className="contracts-sheet-row" style={{ gridTemplateColumns }}>
+          {children || (
+            <>
+              <div className="contracts-sheet-cell-text">{identity.nif}</div>
+              <div className="contracts-sheet-cell-text">{identity.prenom}</div>
+              <div className="contracts-sheet-cell-text">{identity.nom}</div>
+              <div className="contracts-sheet-cell-text">{identity.sexe}</div>
+              <div className="contracts-sheet-cell-text">{identity.ninu || "-"}</div>
+              <div className="contracts-sheet-cell-text">{identity.telephone || "-"}</div>
+              <div className="contracts-sheet-cell-text is-secondary">{identity.adresse}</div>
+            </>
+          )}
+        </div>
+      </div>
+      {error && <div className="contracts-sheet-inline-error">{error}</div>}
+    </div>
+  );
+});
+
 const STATUS_COLUMN_WIDTH = 112;
 
 export function IdentificationSpreadsheetView({ 
@@ -189,6 +266,21 @@ export function IdentificationSpreadsheetView({
     const start = (currentPage - 1) * pageSize;
     return filteredIdentities.slice(start, start + pageSize);
   }, [filteredIdentities, currentPage, pageSize]);
+
+  const syncByIdentity = useMemo(() => {
+    const pendingApplicants = pendingSync.filter(item =>
+      !item.syncedAt && item.workspaceId === workspaceId && item.type.startsWith("applicant.")
+    );
+    const states = new Map<IdentificationRow, string | null>();
+    for (const identity of paginatedIdentities) {
+      for (const item of pendingApplicants) {
+        if (item.payload.nif !== identity.nif && item.payload.id !== (identity.id ?? identity.nif)) continue;
+        states.set(identity, item.lastError || null);
+        if (item.lastError) break;
+      }
+    }
+    return states;
+  }, [paginatedIdentities, pendingSync, workspaceId]);
 
   const [columnWidths, setColumnWidths] = useState<Record<SpreadsheetFieldKey, number>>(
     () => COLUMNS.reduce((acc, column) => {
@@ -532,10 +624,6 @@ export function IdentificationSpreadsheetView({
     }
   }
 
-  function startEditing(nif: string) {
-    setEditingRowId(nif);
-  }
-
   function cancelEditing(nif: string) {
     setEditingRowId(null);
     setDraftById(prev => {
@@ -576,7 +664,7 @@ export function IdentificationSpreadsheetView({
           {searchQuery.trim() ? (
             <span className="contracts-sheet-stat is-accent">
               <span className="material-symbols-rounded">filter_alt</span>
-              {filteredIdentities.length} résultat{filteredIdentities.length > 1 ? "s" : ""}
+              <AnimatedCount value={filteredIdentities.length} /> résultat{filteredIdentities.length > 1 ? "s" : ""}
             </span>
           ) : null}
           <span className="contracts-sheet-stat">
@@ -595,7 +683,7 @@ export function IdentificationSpreadsheetView({
           } as React.CSSProperties}
         >
           <div className="contracts-sheet-header-shell">
-            <div className="contracts-sheet-state-head" title="État de synchronisation">
+            <div className="contracts-sheet-state-head" title="Synchronisation">
               <span className="material-symbols-rounded">sync</span>
             </div>
             <div className="contracts-sheet-header" style={{ gridTemplateColumns }}>
@@ -760,20 +848,19 @@ export function IdentificationSpreadsheetView({
           <div className="contracts-sheet-divider" role="separator">
             <span className="material-symbols-rounded">database</span>
             <strong>Fiches enregistrées</strong>
-            <span>{filteredIdentities.length}</span>
+            <span><AnimatedCount value={filteredIdentities.length} /></span>
           </div>
 
           {/* Existing Rows (Paginated) */}
-          {paginatedIdentities.map(identity => {
+          <ResultRows>{paginatedIdentities.map(identity => {
             const isEditing = editingRowId === identity.nif;
             const draft = draftById[identity.nif] || toDraft(identity);
-            const hasChanges =
+            const hasChanges = draftById[identity.nif] &&
               JSON.stringify(normalizeDraft(draft)) !== JSON.stringify(normalizeDraft(toDraft(identity)));
-            const related = pendingSync.filter(item => !item.syncedAt && item.workspaceId === workspaceId &&
-              item.type.startsWith("applicant.") && (item.payload.nif === identity.nif || item.payload.id === (identity.id ?? identity.nif)));
-            const syncError = related.find(item => item.lastError)?.lastError;
-            let syncState: SyncState = syncError ? "error" : related.length ? "queued" : cloudEnabled ? "saved" : "local";
-            let label = syncError || (related.length ? "En attente de synchronisation" : cloudEnabled ? "Synchronisé sur le cloud" : "Sur cet appareil");
+            const queued = syncByIdentity.has(identity);
+            const syncError = syncByIdentity.get(identity);
+            let syncState: SyncState = syncError ? "error" : queued ? "queued" : cloudEnabled ? "saved" : "local";
+            let label = syncError || (queued ? "En attente de synchronisation" : cloudEnabled ? "Synchronisé sur le cloud" : "Sur cet appareil");
 
             if (savingRows[identity.nif]) {
               syncState = "saving";
@@ -787,151 +874,106 @@ export function IdentificationSpreadsheetView({
             }
             
             return (
-               <div key={identity.nif} className="contracts-sheet-row-wrap">
-                <div className={`contracts-sheet-row-shell ${isEditing ? 'is-editing' : ''}`}>
-                  <div className={`contracts-sheet-state-cell ${syncState === "saved" ? "saved" : (syncState === "saving" || syncState === "queued" || syncState === "local") ? "pending" : syncState === "error" ? "error" : "unsaved"}`} title={label} aria-label={label}>
-                    <span className={`material-symbols-rounded contracts-sheet-state-status-icon ${savingRows[identity.nif] ? "is-spinning" : ""}`}>
-                      {savingRows[identity.nif] ? "sync" : syncState === "error" ? "error" : syncState === "queued" ? "cloud_upload" : syncState === "local" ? "devices" : syncState === "unsaved" ? "edit" : "check_circle"}
-                    </span>
-                    {!savingRows[identity.nif] ? (
-                      <div className={`contracts-sheet-state-actions ${isEditing ? "has-visible-action" : ""}`}>
-                        {isEditing ? (
-                          <>
-                            <button className="icon-btn contracts-sheet-action-btn save" onClick={() => handleSaveExisting(identity.nif)} title="Enregistrer" aria-label="Enregistrer">
-                              <span className="material-symbols-rounded">check</span>
-                            </button>
-                            <button className="icon-btn contracts-sheet-action-btn cancel" onClick={() => cancelEditing(identity.nif)} title="Annuler" aria-label="Annuler">
-                              <span className="material-symbols-rounded">close</span>
-                            </button>
-                          </>
-                        ) : (
-                          <>
-                            <PersonAttachmentsButton className="contracts-sheet-action-btn" person={{
-                              workspaceId: identity.workspace_id,
-                              applicantId: identity.id || identity.nif,
-                              nif: identity.nif,
-                              firstName: identity.prenom,
-                              lastName: identity.nom
-                            }} onClick={() => setAttachmentIdentity(identity)} />
-                            <button className="icon-btn contracts-sheet-action-btn edit" onClick={() => startEditing(identity.nif)} title="Modifier" aria-label="Modifier">
-                              <span className="material-symbols-rounded">edit</span>
-                            </button>
-                            <button className="icon-btn contracts-sheet-action-btn delete" onClick={() => { if(confirm("Supprimer cette entrée ?")) deleteIdentity.mutate({ nif: identity.nif, workspaceId }); }} title="Supprimer cette entrée" aria-label="Supprimer cette entrée">
-                              <span className="material-symbols-rounded">delete</span>
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    ) : null}
-                  </div>
-
-                  <div className="contracts-sheet-row" style={{ gridTemplateColumns }}>
-                    {isEditing ? (
-                      <>
-                        <input
-                          data-sheet-row={identity.nif}
-                          data-sheet-col={0}
-                          className="input contracts-sheet-input editing"
-                          value={draft.nif}
-                          onBeforeInput={e => prepareNifDigitOverwrite(e.currentTarget, (e.nativeEvent as InputEvent).data)}
-                          onChange={e => setExistingField(identity.nif, "nif", formatNifInputElement(e.currentTarget))}
-                          onKeyDown={e => {
-                            if (e.key === "Escape") cancelEditing(identity.nif);
-                            handleGridArrowNavigation(e, identity.nif, 0);
-                          }}
-                        />
-                        <input
-                          data-sheet-row={identity.nif}
-                          data-sheet-col={1}
-                          className="input contracts-sheet-input editing"
-                          value={draft.firstName}
-                          onChange={e => setExistingField(identity.nif, "firstName", e.target.value)}
-                          onKeyDown={e => {
-                            if (e.key === "Escape") cancelEditing(identity.nif);
-                            handleGridArrowNavigation(e, identity.nif, 1);
-                          }}
-                        />
-                        <input
-                          data-sheet-row={identity.nif}
-                          data-sheet-col={2}
-                          className="input contracts-sheet-input editing"
-                          value={draft.lastName}
-                          onChange={e => setExistingField(identity.nif, "lastName", e.target.value)}
-                          onKeyDown={e => {
-                            if (e.key === "Escape") cancelEditing(identity.nif);
-                            handleGridArrowNavigation(e, identity.nif, 2);
-                          }}
-                        />
-                        <input
-                          data-sheet-row={identity.nif}
-                          data-sheet-col={3}
-                          className="input contracts-sheet-input editing"
-                          value={draft.gender}
-                          onChange={e => setExistingField(identity.nif, "gender", e.target.value)}
-                          onKeyDown={e => {
-                            if (e.key === "Escape") cancelEditing(identity.nif);
-                            if (e.key.toLowerCase() === "f") { e.preventDefault(); setExistingField(identity.nif, "gender", "Femme"); }
-                            if (["h", "m"].includes(e.key.toLowerCase())) { e.preventDefault(); setExistingField(identity.nif, "gender", "Homme"); }
-                            handleGridArrowNavigation(e, identity.nif, 3);
-                          }}
-                        />
-                        <input
-                          data-sheet-row={identity.nif}
-                          data-sheet-col={4}
-                          className="input contracts-sheet-input editing"
-                          value={draft.ninu}
-                          onChange={e => setExistingField(identity.nif, "ninu", e.target.value)}
-                          onKeyDown={e => {
-                            if (e.key === "Escape") cancelEditing(identity.nif);
-                            handleGridArrowNavigation(e, identity.nif, 4);
-                          }}
-                        />
-                        <input
-                          data-sheet-row={identity.nif}
-                          data-sheet-col={5}
-                          type="tel"
-                          inputMode="tel"
-                          className="input contracts-sheet-input editing"
-                          value={draft.phone}
-                          placeholder="Téléphone (facultatif)"
-                          onChange={e => setExistingField(identity.nif, "phone", e.target.value)}
-                          onKeyDown={e => {
-                            if (e.key === "Escape") cancelEditing(identity.nif);
-                            handleGridArrowNavigation(e, identity.nif, 5);
-                          }}
-                        />
-                        <AutocompleteField
-                          dataSheetRow={identity.nif}
-                          dataSheetCol={6}
-                          className="input contracts-sheet-input editing"
-                          value={draft.address}
-                          onChange={val => setExistingField(identity.nif, "address", val)}
-                          onBlur={() => handleSaveExisting(identity.nif)}
-                          onKeyDown={e => {
-                            if (e.key === "Escape") cancelEditing(identity.nif);
-                            handleGridArrowNavigation(e, identity.nif, 6);
-                          }}
-                          items={addressItems}
-                          pinCategory="address"
-                        />
-                      </>
-                    ) : (
-                      <>
-                        <div className="contracts-sheet-cell-text">{identity.nif}</div>
-                        <div className="contracts-sheet-cell-text">{identity.prenom}</div>
-                        <div className="contracts-sheet-cell-text">{identity.nom}</div>
-                        <div className="contracts-sheet-cell-text">{identity.sexe}</div>
-                        <div className="contracts-sheet-cell-text">{identity.ninu || "-"}</div>
-                        <div className="contracts-sheet-cell-text">{identity.telephone || "-"}</div>
-                        <div className="contracts-sheet-cell-text is-secondary">{identity.adresse}</div>
-                      </>
-                    )}
-                  </div>
-                </div>
-                {rowErrors[identity.nif] && <div className="contracts-sheet-inline-error">{rowErrors[identity.nif]}</div>}
-              </div>
+              <ExistingIdentityRow key={identity.nif}
+                identity={identity} workspaceId={workspaceId} saving={Boolean(savingRows[identity.nif])}
+                syncState={syncState} label={label} error={rowErrors[identity.nif]} gridTemplateColumns={gridTemplateColumns}
+                onEdit={setEditingRowId} onAttachments={setAttachmentIdentity} onDelete={deleteIdentity.mutate}
+                onSave={isEditing ? () => handleSaveExisting(identity.nif) : undefined}
+                onCancel={isEditing ? () => cancelEditing(identity.nif) : undefined}
+              >
+                {isEditing && (
+                  <>
+                    <input
+                      data-sheet-row={identity.nif}
+                      data-sheet-col={0}
+                      className="input contracts-sheet-input editing"
+                      value={draft.nif}
+                      onBeforeInput={e => prepareNifDigitOverwrite(e.currentTarget, (e.nativeEvent as InputEvent).data)}
+                      onChange={e => setExistingField(identity.nif, "nif", formatNifInputElement(e.currentTarget))}
+                      onKeyDown={e => {
+                        if (e.key === "Escape") cancelEditing(identity.nif);
+                        handleGridArrowNavigation(e, identity.nif, 0);
+                      }}
+                    />
+                    <input
+                      data-sheet-row={identity.nif}
+                      data-sheet-col={1}
+                      className="input contracts-sheet-input editing"
+                      value={draft.firstName}
+                      onChange={e => setExistingField(identity.nif, "firstName", e.target.value)}
+                      onKeyDown={e => {
+                        if (e.key === "Escape") cancelEditing(identity.nif);
+                        handleGridArrowNavigation(e, identity.nif, 1);
+                      }}
+                    />
+                    <input
+                      data-sheet-row={identity.nif}
+                      data-sheet-col={2}
+                      className="input contracts-sheet-input editing"
+                      value={draft.lastName}
+                      onChange={e => setExistingField(identity.nif, "lastName", e.target.value)}
+                      onKeyDown={e => {
+                        if (e.key === "Escape") cancelEditing(identity.nif);
+                        handleGridArrowNavigation(e, identity.nif, 2);
+                      }}
+                    />
+                    <input
+                      data-sheet-row={identity.nif}
+                      data-sheet-col={3}
+                      className="input contracts-sheet-input editing"
+                      value={draft.gender}
+                      onChange={e => setExistingField(identity.nif, "gender", e.target.value)}
+                      onKeyDown={e => {
+                        if (e.key === "Escape") cancelEditing(identity.nif);
+                        if (e.key.toLowerCase() === "f") { e.preventDefault(); setExistingField(identity.nif, "gender", "Femme"); }
+                        if (["h", "m"].includes(e.key.toLowerCase())) { e.preventDefault(); setExistingField(identity.nif, "gender", "Homme"); }
+                        handleGridArrowNavigation(e, identity.nif, 3);
+                      }}
+                    />
+                    <input
+                      data-sheet-row={identity.nif}
+                      data-sheet-col={4}
+                      className="input contracts-sheet-input editing"
+                      value={draft.ninu}
+                      onChange={e => setExistingField(identity.nif, "ninu", e.target.value)}
+                      onKeyDown={e => {
+                        if (e.key === "Escape") cancelEditing(identity.nif);
+                        handleGridArrowNavigation(e, identity.nif, 4);
+                      }}
+                    />
+                    <input
+                      data-sheet-row={identity.nif}
+                      data-sheet-col={5}
+                      type="tel"
+                      inputMode="tel"
+                      className="input contracts-sheet-input editing"
+                      value={draft.phone}
+                      placeholder="Téléphone (facultatif)"
+                      onChange={e => setExistingField(identity.nif, "phone", e.target.value)}
+                      onKeyDown={e => {
+                        if (e.key === "Escape") cancelEditing(identity.nif);
+                        handleGridArrowNavigation(e, identity.nif, 5);
+                      }}
+                    />
+                    <AutocompleteField
+                      dataSheetRow={identity.nif}
+                      dataSheetCol={6}
+                      className="input contracts-sheet-input editing"
+                      value={draft.address}
+                      onChange={val => setExistingField(identity.nif, "address", val)}
+                      onBlur={() => handleSaveExisting(identity.nif)}
+                      onKeyDown={e => {
+                        if (e.key === "Escape") cancelEditing(identity.nif);
+                        handleGridArrowNavigation(e, identity.nif, 6);
+                      }}
+                      items={addressItems}
+                      pinCategory="address"
+                    />
+                  </>
+                )}
+              </ExistingIdentityRow>
             );
-          })}
+          })}</ResultRows>
 
           {filteredIdentities.length === 0 && searchQuery.trim() !== "" && (
             <div className="empty-state contracts-sheet-empty-state">
@@ -944,7 +986,7 @@ export function IdentificationSpreadsheetView({
       <div className="contracts-sheet-footer">
         <div className="contracts-sheet-footer-count">
           <span className="contracts-sheet-footer-dot" />
-          <strong>{filteredIdentities.length}</strong> fiche{filteredIdentities.length > 1 ? "s" : ""}
+          <strong><AnimatedCount value={filteredIdentities.length} /></strong> fiche{filteredIdentities.length > 1 ? "s" : ""}
           {searchQuery && <span>filtrée{filteredIdentities.length > 1 ? "s" : ""}</span>}
         </div>
         

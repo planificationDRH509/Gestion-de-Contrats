@@ -1,3 +1,6 @@
+import { useDrafts } from "../settings/draftsApi";
+import { useSalaryGrid } from "../salary-grid/salaryGridApi";
+import { resolveContractDraft, usesSalaryGridDraft } from "./contractDraftSelection";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMinisters } from "../settings/ministersApi";
 import { findContractMinister } from "../../lib/ministers";
@@ -17,7 +20,9 @@ import { PrintAddContractsDialog } from "./PrintAddContractsDialog";
 import { PrintContractIndexItem } from "./PrintContractIndexItem";
 
 export function ContractsPrintPage() {
+  const { registry: drafts } = useDrafts();
   const { registry: ministers } = useMinisters();
+  const { data: salaryGrid } = useSalaryGrid();
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const { user, can } = useAuth();
@@ -32,6 +37,7 @@ export function ContractsPrintPage() {
   const documentsRef = useRef<HTMLDivElement>(null);
   const indexRef = useRef<HTMLElement>(null);
   const [pageSelection, setPageSelection] = useState<ContractPageSelection>(CONTRACT_PAGES);
+  const [forceLegacyDraft, setForceLegacyDraft] = useState(false);
   const [excludedIds, setExcludedIds] = useState<Set<string>>(() => new Set());
   const [activeContractId, setActiveContractId] = useState<string | null>(null);
 
@@ -42,7 +48,8 @@ export function ContractsPrintPage() {
   const orderedContracts = useMemo(() => sortContracts(data ?? [], "name_asc"), [data]);
 
   const printableContracts = useMemo(() => orderedContracts.filter(contract => !excludedIds.has(contract.id)), [orderedContracts, excludedIds]);
-  const ministersReady = printableContracts.every(contract => findContractMinister(contract, ministers));
+  const documentsReady = printableContracts.every(contract => findContractMinister(contract, ministers) &&
+    resolveContractDraft(contract, drafts, salaryGrid, forceLegacyDraft));
 
   useEffect(() => {
     if (addedBatchRef.current !== `${workspaceId}:${idsParam}`) setExcludedIds(new Set());
@@ -135,7 +142,7 @@ export function ContractsPrintPage() {
       observer?.disconnect();
       if (frame !== null) cancelAnimationFrame(frame);
     };
-  }, [printableContracts, isLoading, pageSelection, ministersReady]);
+  }, [printableContracts, isLoading, pageSelection, documentsReady]);
 
   useEffect(() => {
     const index = indexRef.current;
@@ -152,11 +159,11 @@ export function ContractsPrintPage() {
 
   function handlePrint() {
     listPrintInProgressRef.current = false;
-    if (ministersReady && pageSelection.length > 0 && printableContracts.length > 0) window.print();
+    if (documentsReady && pageSelection.length > 0 && printableContracts.length > 0) window.print();
   }
 
   useEffect(() => {
-    if (!ministersReady || printableContracts.length === 0 || pageSelection.length === 0 || !workspaceId) return;
+    if (!documentsReady || printableContracts.length === 0 || pageSelection.length === 0 || !workspaceId) return;
     const handleAfterPrint = () => {
       if (listPrintInProgressRef.current) return;
       const now = Date.now();
@@ -170,8 +177,8 @@ export function ContractsPrintPage() {
       if (can("contracts.change_status")) {
         const shouldMarkAsPrinted = window.confirm(
           printableContracts.length === 1
-            ? `Voulez-vous changer l’état de ce contrat en « ${nextStatusLabel} » ?`
-            : `Voulez-vous changer l’état de ces ${printableContracts.length} contrats en « ${nextStatusLabel} » ?`
+            ? `Voulez-vous changer l’étape de ce contrat en « ${nextStatusLabel} » ?`
+            : `Voulez-vous changer l’étape de ces ${printableContracts.length} contrats en « ${nextStatusLabel} » ?`
         );
         if (shouldMarkAsPrinted) {
           changeContractsStatus.mutate({
@@ -189,7 +196,7 @@ export function ContractsPrintPage() {
     };
     window.addEventListener("afterprint", handleAfterPrint);
     return () => window.removeEventListener("afterprint", handleAfterPrint);
-  }, [printableContracts, workspaceId, changeContractsStatus, user, can, pageSelection, ministersReady]);
+  }, [printableContracts, workspaceId, changeContractsStatus, user, can, pageSelection, documentsReady]);
 
   if (isLoading) {
     return <div className="card print-stack no-print">Chargement des contrats…</div>;
@@ -230,7 +237,17 @@ export function ContractsPrintPage() {
           <button className="btn btn-outline" onClick={() => navigate(-1)}>
             Retour
           </button>
-          <button className="btn btn-primary" onClick={handlePrint} disabled={!ministersReady || pageSelection.length === 0 || printableContracts.length === 0}>
+          {orderedContracts.some(usesSalaryGridDraft) && (
+            <button
+              type="button"
+              className={`btn ${forceLegacyDraft ? "btn-primary" : "btn-outline"}`}
+              aria-pressed={forceLegacyDraft}
+              onClick={() => setForceLegacyDraft(selected => !selected)}
+            >
+              Ancien modèle
+            </button>
+          )}
+          <button className="btn btn-primary" onClick={handlePrint} disabled={!documentsReady || pageSelection.length === 0 || printableContracts.length === 0}>
             Imprimer
           </button>
         </div>
@@ -277,6 +294,7 @@ export function ContractsPrintPage() {
             contracts={printableContracts}
             workspaceId={workspaceId}
             pageSelection={pageSelection}
+            forceLegacyDraft={forceLegacyDraft}
           />
         </div>
       </div>

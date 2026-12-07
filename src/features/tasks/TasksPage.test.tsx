@@ -2,6 +2,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TasksPage } from "./TasksPage";
 import type { PersonalTask } from "../../data/types";
+import { getTodayDateInputValue } from "../../lib/contractDateFilters";
+import { readTaskDetails, writeTaskDetails } from "./taskDetails";
 
 const createMutateAsync = vi.fn();
 const statusMutateAsync = vi.fn();
@@ -74,6 +76,7 @@ describe("TasksPage", () => {
   });
 
   beforeEach(() => {
+    window.history.replaceState(null, "", "/app/taches");
     HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
     HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
     editMutateAsync.mockReset();
@@ -120,14 +123,13 @@ describe("TasksPage", () => {
     expect(
       screen.queryByRole("heading", { name: "Activez votre liste privée" })
     ).not.toBeInTheDocument();
-    expect(
-      screen.getByRole("textbox", { name: "Description de la tâche" })
-    ).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Nouvelle tâche" })).toBeEnabled();
   });
 
   it("shows other users after @ and transmits to the selected account", async () => {
     render(<TasksPage />);
 
+    fireEvent.click(screen.getByRole("button", { name: "Nouvelle tâche" }));
     const composer = screen.getByRole("textbox", {
       name: "Description de la tâche"
     });
@@ -137,13 +139,13 @@ describe("TasksPage", () => {
 
     expect(screen.getByRole("listbox", { name: "Utilisateurs" })).toBeInTheDocument();
     fireEvent.click(
-      screen.getByRole("option", { name: "Jean Dupont @jdupont arrow_forward" })
+      screen.getByRole("option", { name: "Jean Dupont @jdupont" })
     );
 
     expect(screen.getByText("Jean Dupont", { selector: ".task-recipient-state strong" }))
       .toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "send Transmettre" }));
+    fireEvent.click(screen.getByRole("button", { name: "Transmettre" }));
 
     await waitFor(() => {
       expect(createMutateAsync).toHaveBeenCalledWith({
@@ -156,13 +158,14 @@ describe("TasksPage", () => {
   it("keeps a task private when no account is tagged", async () => {
     render(<TasksPage />);
 
+    fireEvent.click(screen.getByRole("button", { name: "Nouvelle tâche" }));
     const composer = screen.getByRole("textbox", {
       name: "Description de la tâche"
     });
     fireEvent.change(composer, {
       target: { value: "Relire le dossier", selectionStart: 16 }
     });
-    fireEvent.click(screen.getByRole("button", { name: "add_task Ajouter" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ajouter" }));
 
     await waitFor(() => {
       expect(createMutateAsync).toHaveBeenCalledWith({
@@ -172,9 +175,10 @@ describe("TasksPage", () => {
     });
   });
 
-  it("suggests a contract by NIF after #", () => {
+  it("saves the specific contract selected from the NIF suggestions", async () => {
     render(<TasksPage />);
 
+    fireEvent.click(screen.getByRole("button", { name: "Nouvelle tâche" }));
     const composer = screen.getByRole("textbox", {
       name: "Description de la tâche"
     });
@@ -192,6 +196,33 @@ describe("TasksPage", () => {
         selector: ".task-contract-state strong"
       })
     ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Ajouter" }));
+    await waitFor(() => expect(createMutateAsync).toHaveBeenCalledTimes(1));
+    expect(readTaskDetails(createMutateAsync.mock.calls[0][0].notes).contracts)
+      .toEqual([{ id: "contract-1", nif: "123-456-789-0" }]);
+  });
+
+  it("shows overdue and today's open tasks across stages in both views", () => {
+    const today = getTodayDateInputValue();
+    function task(content: string, status: PersonalTask["status"], due: string): PersonalTask {
+      return { id: content, content, status, notes: writeTaskDetails(content, "", [], due, []),
+        completed: status === "done", completedAt: null, createdAt: "2025-01-01", updatedAt: "2025-01-01",
+        createdBy: "current-user", createdByName: "Admin", createdByUsername: "admin" };
+    }
+    mockTasks = [task("Appeler", "todo", today), task("Relancer", "in_progress", "2000-01-01"),
+      task("Signer", "todo", "2099-01-01"), task("Archiver", "done", today), task("Classer", "todo", "")];
+    render(<TasksPage />);
+    fireEvent.click(screen.getByRole("button", { name: "À traiter aujourd’hui" }));
+    function expectDueTasks() {
+      expect(screen.getAllByRole("article")).toHaveLength(2);
+      expect(screen.getByRole("article", { name: "Tâche : Appeler" })).toHaveTextContent("aujourd’hui");
+      expect(screen.getByRole("article", { name: "Tâche : Relancer" })).toHaveTextContent("En retard");
+    }
+    expectDueTasks();
+    fireEvent.click(screen.getByRole("button", { name: "Liste" }));
+    expectDueTasks();
+    fireEvent.click(screen.getByRole("button", { name: "À traiter aujourd’hui" }));
+    expect(screen.getAllByRole("article")).toHaveLength(5);
   });
 
   it("moves a task to En cours by dragging it in the Kanban", async () => {
@@ -211,7 +242,7 @@ describe("TasksPage", () => {
     ];
     render(<TasksPage />);
 
-    fireEvent.click(screen.getByRole("button", { name: "view_kanban Kanban" }));
+    expect(screen.getByRole("button", { name: "Tableau" })).toHaveAttribute("aria-pressed", "true");
 
     const card = screen.getByLabelText("Tâche : Préparer les contrats");
     const inProgressColumn = screen.getByLabelText("Colonne En cours");
@@ -235,6 +266,7 @@ describe("TasksPage", () => {
   });
   it("creates independent notes without a task status", async () => {
     render(<TasksPage />);
+    fireEvent.click(screen.getByRole("link", { name: /^Notes/ }));
     fireEvent.click(screen.getByRole("button", { name: "Nouvelle note" }));
     expect(screen.queryByRole("textbox", { name: "Titre" })).not.toBeInTheDocument();
     fireEvent.change(screen.getByRole("textbox", { name: "Notes" }), { target: { value: "Points à retenir" } });
@@ -245,19 +277,23 @@ describe("TasksPage", () => {
   it("keeps notes out of the task list and edits them independently", async () => {
     mockTasks = [{ id: "note-1", kind: "note", content: "Réunion", notes: "Avant", status: "todo", completed: false, completedAt: null, createdAt: "2026-10-06T12:00:00Z", updatedAt: "2026-10-06T12:00:00Z", createdBy: "current-user", createdByName: "Admin", createdByUsername: "admin" }];
     render(<TasksPage />);
-    expect(screen.getByRole("heading", { name: "Tâches" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Réunion.*Avant/ })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Modifier la note" }));
+    expect(screen.queryByRole("button", { name: /Réunion.*Avant/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("link", { name: /^Notes/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Réunion.*Avant/ }));
     expect(screen.getByRole("textbox", { name: "Notes" })).toHaveValue("Réunion\n\nAvant");
-    fireEvent.change(screen.getByRole("textbox", { name: "Notes" }), { target: { value: "Après" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Notes" }), { target: { value: "Réunion de suivi\n\nAvant" } });
+    fireEvent.click(screen.getByRole("button", { name: "Liste à cocher" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Élément 1" }), { target: { value: "Préparer le compte rendu" } });
     fireEvent.click(screen.getByRole("button", { name: "Enregistrer" }));
-    await waitFor(() => expect(editMutateAsync).toHaveBeenCalledWith({ taskId: "note-1", content: "Après", notes: "Après" }));
+    await waitFor(() => expect(editMutateAsync).toHaveBeenCalledWith({
+      taskId: "note-1", content: "Réunion de suivi", notes: "Réunion de suivi\n\nAvant\n\n- [ ] Préparer le compte rendu"
+    }));
   });
 
   it("edits task content without showing a note field", async () => {
     mockTasks = [{ id: "task-1", content: "Avant", status: "todo", completed: false, completedAt: null, createdAt: "2026-10-06T12:00:00Z", updatedAt: "2026-10-06T12:00:00Z", createdBy: "current-user", createdByName: "Admin", createdByUsername: "admin" }];
     render(<TasksPage />);
-    fireEvent.click(screen.getByRole("button", { name: "Modifier la tâche" }));
+    fireEvent.click(screen.getByRole("button", { name: "Avant" }));
     expect(screen.queryByRole("textbox", { name: "Notes" })).not.toBeInTheDocument();
     fireEvent.change(screen.getByRole("textbox", { name: "Tâche" }), { target: { value: "Après" } });
     fireEvent.click(screen.getByRole("button", { name: "Enregistrer" }));

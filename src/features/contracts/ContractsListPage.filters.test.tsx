@@ -1,6 +1,6 @@
 import type { Contract } from "../../data/types";
 import type { ContractList } from "../lists/listModel";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
@@ -10,6 +10,8 @@ const mocks = vi.hoisted(() => ({ lists: [] as ContractList[], list: vi.fn(() =>
 vi.mock("../auth/auth", () => ({ useAuth: () => ({ user: { id: "u", workspaceId: "w" }, can: () => false }) }));
 vi.mock("./contractsApi", () => ({
   useContractsList: mocks.list,
+  useContractsByIds: () => ({ data: [] }),
+  useAppendContractComments: () => ({}),
   useAssignContractsToDossier: () => ({}), useDeleteContract: () => ({}), usePrintJob: () => ({}),
   useChangeContractsStatus: () => ({}), useChangeContractsDuration: () => ({}), useUpdateContractComment: () => ({})
 }));
@@ -25,7 +27,7 @@ vi.mock("../dossiers/dossiersApi", () => ({
   useDossiersList: () => ({ data: [{ id: "dossier-test", workspaceId: "w", name: "Campagne", status: "active", priority: "normal", isEphemeral: false, contractTargetCount: 0, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }] }),
   useDossierContractMetrics: () => ({ data: {} }), useUpdateDossier: () => ({}), useDeleteDossier: () => ({})
 }));
-vi.mock("./tagsApi", () => ({ useTags: () => ({ data: [{ id: "urgent", name: "Urgent" }] }), useCreateTag: () => ({}), useAssignTagToContract: () => ({}) }));
+vi.mock("./tagsApi", () => ({ useTags: () => ({ data: [{ id: "urgent", name: "Urgent" }] }), useCreateTag: () => ({}), useChangeContractTagAssignments: () => ({}) }));
 vi.mock("../auth/usersApi", () => ({ useAppUsers: () => ({ data: [
   { id: "u", fullName: "Louise Louis", username: "louise" },
   { id: "marie", fullName: "Marie Jean", username: "marie" },
@@ -72,7 +74,7 @@ describe("contract list filters", () => {
     expect(screen.getByRole("button", { name: "Tous les contrats" })).toBeInTheDocument();
     await userEvent.clear(screen.getByRole("searchbox", { name: "Rechercher dans Utilisateurs" }));
     await userEvent.click(screen.getByRole("checkbox", { name: "Jean Pierre" }));
-    await userEvent.click(screen.getByRole("button", { name: /État/ }));
+    await userEvent.click(screen.getByRole("button", { name: /Étape/ }));
     await userEvent.click(screen.getByRole("button", { name: /Signé/ }));
     expectParams({ createdByIds: ["marie", "jean"], status: "signe", durations: [6], query: "Louis", dateFilterMode: "day" });
     await userEvent.click(screen.getByTitle("Retirer le filtre utilisateurs"));
@@ -111,7 +113,7 @@ describe("contract list filters", () => {
     expect(screen.getByRole("button", { name: /Listé/ })).toBeDisabled();
     expect(screen.queryByText("Signé")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /Filtres/ }));
-    await userEvent.click(screen.getByRole("button", { name: /État/ }));
+    await userEvent.click(screen.getByRole("button", { name: /Étape/ }));
     await userEvent.click(screen.getByRole("button", { name: /Signé/ }));
     expectParams({ status: "signe" });
     mocks.lists = [];
@@ -125,7 +127,7 @@ describe("contract list filters", () => {
     mocks.lists = [{ id: "lot", members: [{ id: "c1" }, { id: "c2" }] } as ContractList];
     setup();
     await userEvent.click(screen.getByRole("button", { name: /Filtres/ }));
-    await userEvent.click(screen.getByRole("button", { name: /État/ }));
+    await userEvent.click(screen.getByRole("button", { name: /Étape/ }));
     await userEvent.click(screen.getByRole("button", { name: /Listé/ }));
     expectParams({ status: "liste", page: 1 });
     mocks.lists = [];
@@ -165,7 +167,7 @@ describe("contract list filters", () => {
     await userEvent.click(screen.getByRole("menuitemradio", { name: "Tous les contrats" }));
     expect(badge).toHaveTextContent("130");
     await userEvent.type(screen.getByRole("searchbox", { name: "Rechercher par nom, NIF ou NINU" }), "Jean");
-    expect(badge).toHaveTextContent("0");
+    await waitFor(() => expect(badge).toHaveTextContent("0"));
     await userEvent.click(screen.getByRole("button", { name: "Réinitialiser" }));
     expect(badge).toHaveTextContent("130");
   });
@@ -229,7 +231,7 @@ describe("contract list filters", () => {
     await userEvent.click(screen.getByRole("checkbox", { name: "6 mois" }));
     await userEvent.click(screen.getByRole("checkbox", { name: "12 mois" }));
     expectParams({ durations: [6, 12], page: 1 });
-    await userEvent.click(screen.getByRole("button", { name: /État/ }));
+    await userEvent.click(screen.getByRole("button", { name: /Étape/ }));
     await userEvent.click(screen.getByRole("button", { name: /Imp\. Part\./ }));
     expectParams({ durations: [6, 12], status: "impression_partiel" });
     await userEvent.click(screen.getByTitle("Retirer le filtre durée"));
@@ -256,7 +258,7 @@ describe("contract list filters", () => {
     await userEvent.click(screen.getByRole("button", { name: /Toutes les fonctions/ }));
     await userEvent.click(screen.getByRole("checkbox", { name: "Infirmière" }));
     expectParams({ positions: ["Infirmière"], page: 1 });
-    await userEvent.click(screen.getByRole("button", { name: /État/ }));
+    await userEvent.click(screen.getByRole("button", { name: /Étape/ }));
     await userEvent.click(screen.getByRole("button", { name: /Imp\. Part\./ }));
     expectParams({ positions: ["Infirmière"], status: "impression_partiel", page: 1 });
   });

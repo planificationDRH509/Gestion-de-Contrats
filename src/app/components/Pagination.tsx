@@ -1,3 +1,4 @@
+import { AnimatedCount } from "../ui/resultMotion";
 export function Pagination({
   page,
   pageSize,
@@ -18,7 +19,7 @@ export function Pagination({
   return (
     <nav className="pagination" aria-label="Pagination des contrats">
       <span className="helper-text" role="status">
-        Page {page} / {totalPages} · {total} contrats
+        Page {page} / {totalPages} · <AnimatedCount value={total} /> contrats
       </span>
       {pageSizeOptions?.length && onPageSizeChange ? (
         <label className="pagination-size-select">

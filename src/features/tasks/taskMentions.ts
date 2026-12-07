@@ -92,11 +92,12 @@ export function normalizeContractNif(value: string) {
     .replace(/[^\p{L}\p{N}]/gu, "");
 }
 
+export function contractTagMatches(content: string) {
+  return content.matchAll(/(?<![\p{L}\p{N}_#])#([\p{L}\p{N}]+(?:[._-][\p{L}\p{N}]+)*)/gu);
+}
+
 export function extractContractTags(content: string) {
-  return Array.from(
-    content.matchAll(/(?:^|\s)#([\p{L}\p{N}._-]+)/gu),
-    (match) => match[1] ?? ""
-  ).filter(Boolean);
+  return Array.from(contractTagMatches(content), match => match[1]);
 }
 
 export function indexTasksByContractNif(tasks: PersonalTask[]) {

@@ -24,3 +24,26 @@ test('opens the production application again with the network disabled', async (
     await context.setOffline(false);
   }
 });
+
+test('opens statistics for the first time offline after the application is cached', async ({ page, context }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('contribution_auth', JSON.stringify({
+      id: 'stats-offline', username: 'admin', name: 'Test', role: 'admin',
+      workspaceId: 'workspace_default', taskSessionToken: 'test-token'
+    }));
+    localStorage.setItem('contribution_last_activity', String(Date.now()));
+  });
+  await context.route('**/*.supabase.co/**', route => {
+    const isAccount = new URL(route.request().url()).pathname.endsWith('/app_users');
+    return route.fulfill({ json: isAccount ? { role: 'admin' } : [] });
+  });
+  await page.goto('http://127.0.0.1:5180/app/parametres');
+  await expect(page.getByRole('heading', { name: 'Paramètres', exact: true })).toBeVisible();
+  await page.evaluate(async () => { await navigator.serviceWorker.ready; });
+  await page.reload();
+  await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
+  await context.setOffline(true);
+  await page.locator('.sidebar-nav a[href="/app/statistiques"]').click();
+  await expect(page.getByRole('heading', { name: 'Statistiques', exact: true })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Hors ligne' })).toBeVisible();
+});

@@ -67,6 +67,7 @@ describe("GlobalContractSearch", () => {
 
   it("ouvre la recherche globale avec Ctrl+F et la ferme avec Échap", () => {
     renderSearch();
+    expect(useContractsListMock).not.toHaveBeenCalled();
 
     fireEvent.keyDown(window, { key: "f", ctrlKey: true });
     act(() => vi.advanceTimersByTime(0));
@@ -124,7 +125,13 @@ describe("GlobalContractSearch", () => {
     expect(screen.getByRole("option")).toBeInTheDocument();
     fireEvent.change(input, { target: { value: "autre" } });
     fireEvent.keyDown(input, { key: "Enter" });
-    expect(screen.queryByRole("option")).not.toBeInTheDocument();
+    const oldResult = screen.getByRole("option", { name: /Élodie Pierre/ });
+    expect(oldResult).toBeDisabled();
+    fireEvent.click(oldResult);
+    useContractsListMock.mockReturnValue({ data: { items: [], total: 0 }, isFetching: true, isError: false });
+    act(() => vi.advanceTimersByTime(180));
+    expect(screen.getByRole("option", { name: /Élodie Pierre/ })).toBeDisabled();
+    expect(screen.queryByText(/Aucun contrat trouvé/)).not.toBeInTheDocument();
     expect(screen.getByText("Page des tâches")).toBeInTheDocument();
   });
 

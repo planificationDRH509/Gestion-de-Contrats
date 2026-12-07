@@ -55,7 +55,11 @@ export function ContractsScopeButton({ active, showAll, onSelect }: {
       aria-haspopup="menu"
       aria-expanded={open}
       aria-controls={open ? menuId : undefined}
-      onClick={() => setOpen(value => !value)}
+      onMouseDown={event => { if (open && event.button === 0) event.preventDefault(); }}
+      onClick={event => {
+        if (open) event.currentTarget.focus({ preventScroll: true });
+        setOpen(value => !value);
+      }}
       onKeyDown={event => {
         if (event.key === "ArrowDown" || event.key === "ArrowUp") {
           event.preventDefault();

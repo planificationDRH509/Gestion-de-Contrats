@@ -23,6 +23,7 @@ begin
   if exists(select 1 from jsonb_array_elements(result) e where e ? 'effectiveDate') then raise exception 'Effective date still returned'; end if;
   if exists(select 1 from jsonb_array_elements(result) e where e->>'jobType' not in ('Universitaire','Technique')) then raise exception 'Invalid job type returned'; end if;
   if not exists(select 1 from jsonb_array_elements(result) e where e->>'masculine'='Médecin Généraliste' and e->>'jobType'='Universitaire') then raise exception 'Doctor classification missing'; end if;
+  if not exists(select 1 from jsonb_array_elements(result) e where e->>'masculine'='Messager 1' and e->>'draftId'='contract-personnel-soutien-2026-v1') then raise exception 'Support draft missing'; end if;
   if not exists(select 1 from jsonb_array_elements(result) e where e->>'masculine'='Technicien en Maintenance Informatique 1' and e->>'jobType'='Technique') then raise exception 'Technician classification missing'; end if;
   if exists(select 1 from jsonb_array_elements(result) e where e->>'category' in ('Personnel policier','Personnel enseignant')) then raise exception 'Excluded category imported'; end if;
   payload := jsonb_build_object('id','salary-grid-test','masculine','Test infirmier','feminine','Test infirmière','category','Personnel médical','jobType','Universitaire','salaries',jsonb_build_array(37200),'aliases','[]'::jsonb,'source','test','sourceRows','[]'::jsonb,'notes','','active',true,'version',0);
@@ -31,7 +32,7 @@ begin
   if not rejected then raise exception 'Reader write accepted'; end if;
   result := public.save_salary_grid_entry(current_setting('test.salary_admin'),payload);
   if not exists(select 1 from jsonb_array_elements(result) e where e->>'id'='salary-grid-test' and e->>'version'='1' and e->>'jobType'='Universitaire') then raise exception 'Admin insert failed'; end if;
-  payload := payload || '{"version":1,"salaries":[40000],"jobType":"Technique"}'::jsonb;
+  payload := payload || '{"version":1,"salaries":[40000],"jobType":"Technique","draftId":"contract-membre-cabinet-2026-v1"}'::jsonb;
   result := public.save_salary_grid_entry(current_setting('test.salary_admin'),payload);
   if not exists(select 1 from jsonb_array_elements(result) e where e->>'id'='salary-grid-test' and e->>'version'='2' and e->>'jobType'='Technique' and e->'salaries'='[40000]'::jsonb) then raise exception 'Admin update failed'; end if;
   rejected := false;
@@ -43,6 +44,12 @@ begin
   rejected := false;
   begin perform public.save_salary_grid_entry(current_setting('test.salary_admin'),payload || '{"version":2,"jobType":"Inconnu"}'::jsonb); exception when others then rejected := sqlerrm='Type de poste invalide.'; end;
   if not rejected then raise exception 'Unknown job type accepted'; end if;
+  rejected := false;
+  begin perform public.save_salary_grid_entry(current_setting('test.salary_admin'),payload || '{"version":2,"draftId":"contract-reference-v1"}'::jsonb); exception when others then rejected := sqlerrm='Modèle de contrat invalide.'; end;
+  if not rejected then raise exception 'Unexpected draft accepted'; end if;
+  perform public.save_salary_grid_entry(current_setting('test.salary_admin'),(payload - 'draftId') || '{"version":2}'::jsonb);
+  result := public.read_salary_grid(current_setting('test.salary_reader'));
+  if not exists(select 1 from jsonb_array_elements(result) e where e->>'id'='salary-grid-test' and e->>'version'='3' and e->>'draftId'='contract-membre-cabinet-2026-v1') then raise exception 'Shared draft missing after an older client update'; end if;
   rejected := false;
   begin perform * from public.salary_grid; exception when insufficient_privilege then rejected := true; end;
   if not rejected then raise exception 'Direct anon access accepted'; end if;

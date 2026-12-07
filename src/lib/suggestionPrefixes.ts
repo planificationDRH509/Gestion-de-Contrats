@@ -6,16 +6,24 @@ const PREFIXED_LOCATION = /^(?:au\s+sein\s+(?:de|du|des)\s+|affect(?:é|ée)\s+(
 
 const FEMININE_INSTITUTION_WORDS = new Set([
   "administration",
+  "agence",
+  "antenne",
+  "association",
   "brigade",
   "clinique",
   "coordination",
   "delegation",
   "direction",
+  "ecole",
+  "equipe",
   "faculte",
   "fondation",
   "mairie",
   "maternite",
-  "section"
+  "section",
+  "societe",
+  "unite",
+  "universite"
 ]);
 
 const MASCULINE_INSTITUTION_WORDS = new Set([
@@ -27,28 +35,27 @@ const MASCULINE_INSTITUTION_WORDS = new Set([
   // This legacy spelling is still present in institution and contract records.
   "depatement",
   "dispensaire",
+  "district",
+  "etablissement",
+  "hopital",
+  "institut",
   "laboratoire",
   "lycee",
   "ministere",
   "palais",
+  "poste",
   "programme",
+  "reseau",
   "sanatorium",
   "service",
   "tribunal"
 ]);
 
 const PLURAL_INSTITUTION_WORDS = new Set([
-  "administrations",
   "bureaux",
-  "centres",
-  "cliniques",
-  "departements",
-  "directions",
-  "dispensaires",
   "hopitaux",
-  "laboratoires",
-  "maternites",
-  "services"
+  "reseaux",
+  "tribunaux"
 ]);
 
 export function normalizeSuggestionGrammarValue(value: string) {
@@ -64,6 +71,18 @@ export function normalizeSuggestionGrammarValue(value: string) {
 function firstWord(value: string) {
   const normalized = normalizeSuggestionGrammarValue(value);
   return normalized.split(/[\s(-]+/)[0] ?? normalized;
+}
+
+export function knownInstitutionPrefix(value: string) {
+  const word = firstWord(value);
+  if (FEMININE_INSTITUTION_WORDS.has(word) || MASCULINE_INSTITUTION_WORDS.has(word)) {
+    if (FRENCH_ELISION_START.test(value.trim())) return "à l'";
+    return FEMININE_INSTITUTION_WORDS.has(word) ? "à la" : "au";
+  }
+  const singular = word.endsWith("s") ? word.slice(0, -1) : "";
+  if (PLURAL_INSTITUTION_WORDS.has(word) || FEMININE_INSTITUTION_WORDS.has(singular) || MASCULINE_INSTITUTION_WORDS.has(singular)) {
+    return "aux";
+  }
 }
 
 export function getAutomaticSuggestionPrefix(
@@ -90,10 +109,8 @@ export function getAutomaticSuggestionPrefix(
     if (/^la\s+/i.test(trimmed)) return "à la";
     if (/^les\s+/i.test(trimmed)) return "aux";
 
-    const word = firstWord(trimmed);
-    if (PLURAL_INSTITUTION_WORDS.has(word)) return "aux";
-    if (FEMININE_INSTITUTION_WORDS.has(word)) return FRENCH_ELISION_START.test(trimmed) ? "à l'" : "à la";
-    if (MASCULINE_INSTITUTION_WORDS.has(word)) return "au";
+    const knownPrefix = knownInstitutionPrefix(trimmed);
+    if (knownPrefix) return knownPrefix;
   }
 
   if (kind === "address") {

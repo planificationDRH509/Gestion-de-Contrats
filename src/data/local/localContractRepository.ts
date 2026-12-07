@@ -1,7 +1,9 @@
+import { migrateLegacyDraft } from "../../lib/drafts";
+import { bindContractDraft, readDraftsCache } from "../../features/settings/draftsCache";
 import { newEditTimestamp } from "../latestEdit";
 import { resolveDossierId } from "./dossierAliases";
 import { repairContractOutboxInDb } from "./repairContractOutbox";
-import { projectInstitutionAssignment } from './referenceOverlay';
+import { institutionAssignmentProjector } from './referenceOverlay';
 import { sameImportContract } from "../../features/contracts/contractImportBatch";
 import { assertContractDuration } from "../../lib/contractDuration";
 import { bindContractMinister, migrateLegacyContract, readMinistersCache } from "../../features/settings/ministersCache";
@@ -15,6 +17,7 @@ import {
   ContractListResult,
   ContractStatus,
   CreateContractInput,
+  Tag,
   UpdateContractInput,
   UpsertApplicantInput
 } from "../types";
@@ -24,7 +27,7 @@ import { appendOutbox, notifyOutboxQueued, queueOutbox } from "./localOutbox";
 import { applyApplicantOffline, recordApplicantIdentityEdit, getPendingContractIds, removeCachedContract } from "./offlineStore";
 import { getContractFiscalYear, matchesContractDateFilter } from "../../lib/contractDateFilters";
 import { formatFirstName, formatLastName } from "../../lib/format";
-import { matchesContractSearch } from "../../lib/personSearch";
+import { matchesContractSearch, prepareSearchQuery } from "../../lib/personSearch";
 import {
   appendContractAuditEntry,
   buildContractAuditChanges,
@@ -38,16 +41,29 @@ function now() {
   return newEditTimestamp();
 }
 
-function matchesQuery(contract: Contract, query: string) {
-  return matchesContractSearch(contract, query);
-}
-
-function withTags(contract: Contract, db: LocalDb): Contract {
-  const links = db.contractTags.filter((link) => link.contractId === contract.id);
-  const tags = links
-    .map((link) => db.tags.find((tag) => tag.id === link.tagId && !tag.deletedAt))
-    .filter((tag): tag is NonNullable<typeof tag> => Boolean(tag));
-  return { ...projectInstitutionAssignment(contract), tags: tags.length > 0 ? tags : contract.tags ?? [] };
+function withTags(contracts: Contract[], db: LocalDb, project?: (contract: Contract) => Contract): Contract[] {
+  if (!contracts.length) return [];
+  const projectAssignment = project ?? institutionAssignmentProjector(contracts[0].workspaceId);
+  const linkedTags = new Map<string, Tag[]>();
+  if (db.contractTags.length) {
+    const wantedIds = new Set(contracts.map(contract => contract.id));
+    const activeTags = new Map<string, Tag>();
+    for (const tag of db.tags) {
+      if (!tag.deletedAt && !activeTags.has(tag.id)) activeTags.set(tag.id, tag);
+    }
+    for (const link of db.contractTags) {
+      if (!wantedIds.has(link.contractId)) continue;
+      const tag = activeTags.get(link.tagId);
+      if (!tag) continue;
+      const tags = linkedTags.get(link.contractId);
+      if (tags) tags.push(tag);
+      else linkedTags.set(link.contractId, [tag]);
+    }
+  }
+  return contracts.map(contract => ({
+    ...projectAssignment(contract),
+    tags: linkedTags.get(contract.id) ?? contract.tags ?? []
+  }));
 }
 
 /** Returns the immediately available offline page without touching the network. */
@@ -55,11 +71,12 @@ export function readCachedContracts(params: ContractListParams): ContractListRes
   return selectDb((db) => {
     const page = params.page ?? 1;
     const pageSize = params.pageSize ?? 10;
+    const projectAssignment = institutionAssignmentProjector(params.workspaceId);
 
     let items = db.contracts.filter((contract) =>
       contract.workspaceId === params.workspaceId &&
       (params.deletionState === "deleted" ? Boolean(contract.deletedAt) : !contract.deletedAt)
-    ).map(projectInstitutionAssignment);
+    ).map(projectAssignment);
 
     if (params.includeIds) {
       const included = new Set(params.includeIds);
@@ -80,7 +97,8 @@ export function readCachedContracts(params: ContractListParams): ContractListRes
     }
 
     if (params.query) {
-      items = items.filter((contract) => matchesQuery(contract, params.query ?? ""));
+      const query = prepareSearchQuery(params.query);
+      items = items.filter((contract) => matchesContractSearch(contract, query));
     }
 
     if (params.status) {
@@ -135,7 +153,7 @@ export function readCachedContracts(params: ContractListParams): ContractListRes
     const start = params.offset ?? (page - 1) * pageSize;
 
     return {
-      items: (params.all ? items : items.slice(start, start + pageSize)).map((contract) => withTags(contract, db)),
+      items: withTags(params.all ? items : items.slice(start, start + pageSize), db, projectAssignment),
       total,
       page,
       pageSize
@@ -146,20 +164,21 @@ export function readCachedContracts(params: ContractListParams): ContractListRes
 export function readCachedContract(id: string): Contract | null {
   return selectDb((db) => {
     const contract = db.contracts.find((item) => item.id === id && !item.deletedAt);
-    return contract ? withTags(contract, db) : null;
+    return contract ? withTags([contract], db)[0] : null;
   });
 }
 
 export function readCachedContractsByIds(ids: string[], workspaceId: string): Contract[] {
   const idSet = new Set(ids);
-  return selectDb((db) =>
-    db.contracts.filter(
+  return selectDb((db) => {
+    const contracts = db.contracts.filter(
       (contract) =>
         contract.workspaceId === workspaceId &&
         !contract.deletedAt &&
         idSet.has(contract.id)
-    ).map((contract) => withTags(contract, db))
-  );
+    );
+    return withTags(contracts, db);
+  });
 }
 
 function applyContractUpdate(db: LocalDb, input: UpdateContractInput, expected?: Contract, queueBase?: Contract): Contract {
@@ -170,8 +189,9 @@ function applyContractUpdate(db: LocalDb, input: UpdateContractInput, expected?:
   }
   const previous = db.contracts[contractIndex];
   if (input.dossierId !== undefined) input = { ...input, dossierId: resolveDossierId(db, previous.workspaceId, input.dossierId) };
-  if (expected && (previous.workspaceId !== expected.workspaceId || previous.updatedAt !== expected.updatedAt || !sameImportContract(withTags(previous, db), expected))) throw new Error("Le contrat a changé. Actualisez le lot avant de réessayer.");
+  if (expected && (previous.workspaceId !== expected.workspaceId || previous.updatedAt !== expected.updatedAt || !sameImportContract(withTags([previous], db)[0], expected))) throw new Error("Le contrat a changé. Actualisez le lot avant de réessayer.");
   if (input.ministerId !== undefined && input.ministerId !== previous.ministerId) throw new Error("Le ministre d’un contrat existant ne peut pas être remplacé.");
+  if (input.draftId !== undefined && input.draftId !== previous.draftId) throw new Error("Le draft d’un contrat existant ne peut pas être remplacé.");
   const timestamp = now();
   const nextValues: Partial<Contract> = {
     ...input,
@@ -188,6 +208,7 @@ function applyContractUpdate(db: LocalDb, input: UpdateContractInput, expected?:
     ...previous,
     ...input,
     ...nextValues,
+    draftId: previous.draftId,
     ministerId: previous.ministerId,
     minister: previous.minister,
     modifiedAt: timestamp, updatedAt: timestamp,
@@ -239,6 +260,7 @@ export class LocalContractRepository implements ContractRepository {
     input = values;
     assertContractDuration(input.durationMonths);
     input = readMinistersCache() || input.ministerId ? bindContractMinister(input) : migrateLegacyContract(input);
+    input = readDraftsCache() || input.draftId ? bindContractDraft(input) : migrateLegacyDraft(input);
     input = { ...input, annee_fiscale: input.annee_fiscale || getStoredFiscalYear() };
     const db = loadDb();
     assertNoFiscalYearDuplicate(input, db.contracts);
@@ -474,6 +496,24 @@ export class LocalContractRepository implements ContractRepository {
     const current = readCachedContract(id);
     if (expected && (!current || current.workspaceId !== workspaceId || current.updatedAt !== expected.updatedAt || !sameImportContract(current, expected))) throw new Error("Le contrat a changé. Actualisez le lot avant de réessayer.");
     await this.applySoftDelete(id, workspaceId, true);
+  }
+
+  async restore(id: string, workspaceId: string): Promise<void> {
+    const db = loadDb();
+    const contract = db.contracts.find(item => item.id === id && item.workspaceId === workspaceId);
+    if (!contract?.deletedAt) throw new Error("Ce contrat n’est plus dans la corbeille. Actualisez la page.");
+    assertNoFiscalYearDuplicate({ ...contract, annee_fiscale: getContractFiscalYear(contract) }, db.contracts, "restauration");
+    const operation = appendOutbox(db, workspaceId, "contract.restore", { id });
+    const timestamp = operation.modifiedAt ?? operation.createdAt;
+    contract.auditHistory = appendContractAuditEntry(contract.auditHistory, {
+      action: "restoration", changes: [{ field: "deletedAt", previousValue: contract.deletedAt, newValue: null }], at: timestamp
+    });
+    contract.deletedAt = null;
+    contract.modifiedAt = timestamp;
+    contract.updatedAt = timestamp;
+    saveDb(db);
+    await flushLocalDbWrites();
+    notifyOutboxQueued();
   }
 
   async permanentlyDelete(id: string, workspaceId: string): Promise<void> {

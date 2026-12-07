@@ -8,7 +8,10 @@ vi.mock("../../data/supabase/supabaseProvider", () => ({
   getSupabaseSyncState: () => ({ pendingCount: sync.pending, isSyncing: false })
 }));
 vi.mock("../../features/auth/auth", () => ({ useAuth: () => ({ user: { id: "u", workspaceId: "w", name: "Agent" }, isLocked: false }) }));
-vi.mock("./Sidebar", () => ({ Sidebar: ({ onSync }: { onSync: () => void }) => <button onClick={onSync}>Synchroniser</button> }));
+vi.mock("./Sidebar", () => ({ Sidebar: ({ onSync, onResizeStart }: { onSync: () => void; onResizeStart: () => void }) => <>
+  <button onClick={onSync}>Synchroniser</button>
+  <button onMouseDown={onResizeStart}>Redimensionner</button>
+</> }));
 vi.mock("../components/GlobalContractSearch", () => ({ GlobalContractSearch: () => null }));
 vi.mock("../../features/auth/SessionLockScreen", () => ({ SessionLockScreen: () => null }));
 import { AppLayout } from "./AppLayout";
@@ -120,4 +123,21 @@ it("checks remote changes when the browser window regains focus", async () => {
   await act(async () => { finish(); });
   expect(sync.workspace).toHaveBeenCalledTimes(2);
   expect(sync.workspace).toHaveBeenLastCalledWith("w", { force: true, verify: false });
+});
+
+
+it("keeps the last valid sidebar width when the mouse is released before the next frame", () => {
+  vi.useFakeTimers();
+  localStorage.setItem("sidebar-width", "280");
+  const view = render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><AppLayout /></MemoryRouter></QueryClientProvider>);
+  const shell = view.container.querySelector<HTMLElement>(".app-shell")!;
+  fireEvent.mouseDown(screen.getByText("Redimensionner"));
+  fireEvent.mouseMove(window, { clientX: 375 });
+  act(() => vi.advanceTimersByTime(30));
+  expect(shell.style.getPropertyValue("--sidebar-w")).toBe("375px");
+  fireEvent.mouseMove(window, { clientX: 280 });
+  fireEvent.mouseMove(window, { clientX: 600 });
+  fireEvent.mouseUp(window);
+  expect(shell.style.getPropertyValue("--sidebar-w")).toBe("280px");
+  expect(localStorage.getItem("sidebar-width")).toBe("280");
 });

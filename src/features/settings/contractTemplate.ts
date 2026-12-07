@@ -13,17 +13,15 @@ import {
 } from "../../lib/suggestionPrefixes";
 import { loadSuggestions } from "../../data/local/suggestionsDb";
 import type { InstitutionSuggestion } from "../../lib/institutions";
-import { formatInstitutionAssignment, readInstitutionPrepositions, type InstitutionPrepositionRule } from "../institutions/institutionPrepositions";
+import { contractInstitutionForms, formatInstitutionAssignment, readInstitutionPrepositions, splitInstitutionName, type InstitutionPrepositionRule } from "../institutions/institutionPrepositions";
 import { referenceContractTemplate } from "./referenceContractTemplate";
 import { getContractPeriod } from "../contracts/contractPeriod";
 import {
   getContractFiscalYear
 } from "../../lib/contractDateFilters";
 
-export type ContractTemplate = {
-  html: string;
-  css: string;
-};
+import type { ContractTemplate } from "../../lib/drafts";
+export type { ContractTemplate } from "../../lib/drafts";
 
 export type DraftTemplateType = "contract" | "assignment_letter" | "nomination";
 
@@ -645,6 +643,7 @@ export function buildTemplateVariables(
     items: T[]
   ) => {
     const normalizeForMatch = (label: string) => {
+      if (kind === "institution") return normalizeSuggestionGrammarValue(splitInstitutionName(label).name);
       const normalized = normalizeSuggestionGrammarValue(stripSuggestionPrefix(label, kind));
       return kind === "position" ? normalized : normalized.replace(/^(?:l'|le |la |les )/, "");
     };
@@ -665,10 +664,8 @@ export function buildTemplateVariables(
       : isFeminine && positionMatch?.labelFeminine ? positionMatch.labelFeminine : contract.position,
     "position"
   ));
-  const assignmentLabel = stripSuggestionPrefix(
-    isFeminine && assignmentMatch?.labelFeminine ? assignmentMatch.labelFeminine : contract.assignment,
-    "institution"
-  );
+  const assignmentValue = isFeminine && assignmentMatch?.labelFeminine ? assignmentMatch.labelFeminine : contract.assignment;
+  const assignmentLabel = stripSuggestionPrefix(assignmentValue, "institution");
   const addressLabel = stripSuggestionPrefix(
     isFeminine && addressMatch?.labelFeminine ? addressMatch.labelFeminine : contract.address,
     "address"
@@ -677,6 +674,7 @@ export function buildTemplateVariables(
   const positionPrefixed = applySuggestionPrefix(positionLabel, "position", positionMatch?.prefix);
   const assignmentPrefixed = formatInstitutionAssignment(assignmentLabel, prepositions, assignmentMatch?.prefix);
   const addressPrefixed = applySuggestionPrefix(addressLabel, "address", addressMatch?.prefix);
+  const institution = contractInstitutionForms(assignmentValue, prepositions, assignmentMatch);
 
   const formattedFirstName = formatFirstName(contract.firstName);
   const formattedLastName = formatLastName(contract.lastName);
@@ -684,6 +682,7 @@ export function buildTemplateVariables(
   return {
     contract_id: contract.id,
     ...ministerTemplateVariables(minister),
+    minister_immatriculated: minister.gender === "Femme" ? "immatriculée" : "immatriculé",
     fiscal_year: fiscalYear,
     first_name: formattedFirstName,
     last_name: formattedLastName,
@@ -714,6 +713,9 @@ export function buildTemplateVariables(
     position_prefixed: positionPrefixed,
     assignment: assignmentLabel,
     assignment_prefixed: assignmentPrefixed,
+    assignment_subject: institution.subject,
+    assignment_of: institution.of,
+    assignment_needs: institution.needs,
     address_prefixed: addressPrefixed,
     salary_number: formatCurrency(contract.salaryNumber),
     salary_number_raw: contract.salaryNumber.toString(),
@@ -731,9 +733,15 @@ export function buildTemplateVariables(
 }
 
 export function renderTemplate(html: string, variables: Record<string, string>) {
-  return withMinisterVariables(withoutLegacyWorkspaceMarkup(html)).replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (_, key: string) => {
+  const variants = /^\s*<!-- contract-variant:female -->\s*([\s\S]*?)<!-- contract-variant:male -->\s*([\s\S]*)$/.exec(html);
+  // The stored 2026 drafts have a literal singular verb after the institution placeholder.
+  const selectedHtml = variants ? variants[variables.gender === "Femme" ? 1 : 2] : html;
+  const agreedHtml = variants && variables.assignment_needs ? selectedHtml.replace(
+    /(\{\{\s*assignment_subject\s*\}\}(?:<\/(?:strong|b|em|span)>)*\s+)a besoin\b/g, "$1{{assignment_needs}}"
+  ) : selectedHtml;
+  return withMinisterVariables(withoutLegacyWorkspaceMarkup(agreedHtml)).replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (_, key: string) => {
     const value = variables[key] ?? "";
-    return key.startsWith("minister_") ? value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;") : value;
+    return variants || key.startsWith("minister_") ? value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;") : value;
   });
 }
 
@@ -746,6 +754,7 @@ export const templateVariables = [
   { key: "{{minister_address}}", label: "Adresse du ministère" },
   { key: "{{minister_identified}}", label: "Ministre identifié(e)" },
   { key: "{{minister_domiciled}}", label: "Ministre domicilié(e)" },
+  { key: "{{minister_immatriculated}}", label: "Ministre immatriculé(e)" },
   { key: "{{contract_id}}", label: "ID du contrat" },
   { key: "{{fiscal_year}}", label: "Année fiscale" },
   { key: "{{first_name}}", label: "Prénom" },
@@ -777,6 +786,9 @@ export const templateVariables = [
   { key: "{{position_prefixed}}", label: "Poste avec préposition" },
   { key: "{{assignment}}", label: "Affectation" },
   { key: "{{assignment_prefixed}}", label: "Affectation avec préposition" },
+  { key: "{{assignment_subject}}", label: "Institution comme sujet" },
+  { key: "{{assignment_needs}}", label: "A besoin / ont besoin" },
+  { key: "{{assignment_of}}", label: "Complément de l’institution" },
   { key: "{{address_prefixed}}", label: "Adresse avec préposition" },
   { key: "{{salary_number}}", label: "Salaire formaté" },
   { key: "{{salary_number_raw}}", label: "Salaire brut" },

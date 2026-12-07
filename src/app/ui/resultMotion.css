@@ -1,0 +1,12 @@
+.result-rows { display: contents; }
+.result-count { display: inline-grid; vertical-align: baseline; font-variant-numeric: tabular-nums; }
+.result-count > span { grid-area: 1 / 1; }
+@media screen and (prefers-reduced-motion: no-preference) {
+  .result-count > [data-frame]::before { content: attr(data-frame); }
+  .result-count > [data-frame] + span { opacity: 0; }
+  [data-result-leaving] { pointer-events: none; }
+  .search-options-enter { animation: search-option-in 125ms ease-out; }
+  @keyframes search-option-in { from { opacity: 0; translate: 0 3px; } to { opacity: 1; translate: 0 0; } }
+  .contracts-total-badge { transition: box-shadow 180ms ease-out; }
+  .contracts-total-badge:has([data-frame]) { box-shadow: 0 0 0 3px var(--accent-soft); }
+}

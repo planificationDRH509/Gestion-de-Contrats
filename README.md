@@ -76,12 +76,15 @@ npm run test      # tests unitaires
 - Manifest + icones placeholders incluses.
 - Service worker genere via `vite-plugin-pwa`.
 
-## DRAFT HTML (template contrat)
+## DRAFTS
 
-Dans l'application, ouvrez **Parametres -> DRAFT HTML** pour modifier le HTML/CSS du contrat.
+Sur ordinateur, **Paramètres → DRAFTS** réunit les modèles de contrat et les documents locaux. Chaque fiche donne accès à l’aperçu féminin ou masculin, au HTML et au CSS.
 
-- Les variables disponibles (ex : `{{first_name}}`, `{{salary_text}}`) sont listees dans l'ecran.
-- Les changements sont appliques immediatement aux apercus et impressions.
+- Avant l’exercice 2026-2027, le contrat utilise **Ancien**. À partir de 2026-2027, la grille salariale détermine le modèle applicable à la fonction et au salaire. Les trois modèles intégrés restent consultables même avec un catalogue partagé incomplet.
+- **Nouveau draft** et **Enregistrer une version** ajoutent une version au catalogue partagé. La sélection **Définir par défaut sans exercice fiscal** concerne la création d’un contrat sans exercice renseigné. Le choix du modèle par fonction se fait dans **Grille salariale**.
+- SQLite et Supabase conservent les versions enregistrées. En mode de compatibilité avec un ancien serveur Supabase, les modèles de contrat se consultent en lecture seule. La lettre d’affectation, la nomination et les anciens modèles personnalisés enregistrés sur l’appareil conservent leur stockage local.
+
+Appliquer `supabase/migrations/20261105022323_contract_drafts.sql` avant de déployer ce client. SQLite migre automatiquement, sans modifier les dates ni l’historique des contrats. Les nouvelles tables Supabase ont RLS activé ; les RPC contrôlent la session et réservent les écritures aux administrateurs. Vérifications : `supabase/tests/contract_drafts.sql`, tests des drafts, `tests/browser/contract-drafts.spec.ts` et `npm run test:print`.
 
 ## Backup SQL
 

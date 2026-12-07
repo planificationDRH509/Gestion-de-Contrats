@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import { SalaryGridPage } from "../features/salary-grid/SalaryGridPage";
 import { InstitutionsPage } from "../features/institutions/InstitutionsPage";
 import { Navigate, Route, Routes } from "react-router-dom";
@@ -11,8 +12,7 @@ import { PrintHistoryPage } from "../features/contracts/PrintHistoryPage";
 import { ContractsPrintPage } from "../features/contracts/ContractsPrintPage";
 import { ContractPreviewPage } from "../features/contracts/ContractPreviewPage";
 import { ContractEditPage } from "../features/contracts/ContractEditPage";
-import { StatisticsPage } from "../features/statistics/StatisticsPage";
-import { DraftHtmlPage } from "../features/settings/DraftHtmlPage";
+import { DraftsPage } from "../features/settings/DraftsPage";
 import { SuggestionsSettingsPage } from "../features/settings/SuggestionsSettingsPage";
 import { SettingsPage } from "../features/settings/SettingsPage";
 import { BackupSqlPage } from "../features/settings/BackupSqlPage";
@@ -23,12 +23,16 @@ import { PasswordSettingsPage } from "../features/settings/PasswordSettingsPage"
 import { IdentificationPage } from "../features/identification/IdentificationPage";
 import { RequirePermission } from "../features/auth/RequirePermission";
 import { AuditPage } from "../features/audit/AuditPage";
-import { QualityPage } from "../features/quality/QualityPage";
 import { TasksPage } from "../features/tasks/TasksPage";
+import { TaskContractPage } from "../features/tasks/TaskContractPage";
 import { TrashPage } from "../features/settings/TrashPage";
 import { DesktopOnlyContractFeature } from "../features/contracts/DesktopOnlyContractFeature";
 
 import { ListsPage } from "../features/lists/ListsPage";
+
+const StatisticsPage = lazy(() => import("../features/statistics/StatisticsPage").then(
+  ({ StatisticsPage }) => ({ default: StatisticsPage })
+));
 
 export function AppRoutes() {
   return (
@@ -48,22 +52,27 @@ export function AppRoutes() {
         <Route path="grille-salariale" element={<Navigate to="/app/parametres/grille-salariale" replace />} />
         <Route path="listes" element={<ListsPage />} />
         <Route path="taches" element={<TasksPage />} />
+        <Route path="taches/contrat/:nif" element={<TaskContractPage />} />
         <Route path="dossiers" element={<Navigate to="/app/contrats" replace />} />
         <Route path="contrats/nouveau" element={<RequirePermission permission="contracts.create"><ContractNewPage /></RequirePermission>} />
         <Route path="contrats/preview" element={<RequirePermission permission="contracts.create"><DesktopOnlyContractFeature><ContractPreviewPage /></DesktopOnlyContractFeature></RequirePermission>} />
         <Route path="contrats/:contractId/modifier" element={<RequirePermission permission="contracts.edit"><ContractEditPage /></RequirePermission>} />
         <Route path="contrats/:contractId" element={<DesktopOnlyContractFeature><ContractDetailPage /></DesktopOnlyContractFeature>} />
         <Route path="contrats/print" element={<RequirePermission permission="contracts.print"><DesktopOnlyContractFeature><ContractsPrintPage /></DesktopOnlyContractFeature></RequirePermission>} />
-        <Route path="statistiques" element={<RequirePermission permission="statistics.view"><StatisticsPage /></RequirePermission>} />
+        <Route path="statistiques" element={
+          <RequirePermission permission="statistics.view">
+            <Suspense fallback={null}><StatisticsPage /></Suspense>
+          </RequirePermission>
+        } />
         <Route path="audit" element={<RequirePermission permission="audit.view"><AuditPage /></RequirePermission>} />
-        <Route path="controle-qualite" element={<RequirePermission permission="quality.view"><QualityPage /></RequirePermission>} />
         <Route path="identification" element={<RequirePermission permission="identification.manage"><IdentificationPage /></RequirePermission>} />
         <Route path="parametres" element={<SettingsPage />} />
         <Route path="parametres/grille-salariale" element={<SalaryGridPage />} />
         <Route path="parametres/institutions" element={<InstitutionsPage />} />
         <Route path="institutions" element={<Navigate to="/app/parametres/institutions" replace />} />
         <Route path="parametres/mot-de-passe" element={<PasswordSettingsPage />} />
-        <Route path="parametres/draft-html" element={<RequirePermission permission="settings.manage"><DraftHtmlPage /></RequirePermission>} />
+        <Route path="parametres/drafts" element={<RequirePermission permission="settings.manage"><DraftsPage /></RequirePermission>} />
+        <Route path="parametres/draft-html" element={<Navigate to="/app/parametres/drafts" replace />} />
         <Route path="parametres/suggestions" element={<RequirePermission permission="settings.manage"><SuggestionsSettingsPage /></RequirePermission>} />
         <Route path="parametres/backup-sql" element={<RequirePermission permission="settings.manage"><BackupSqlPage /></RequirePermission>} />
         <Route path="parametres/utilisateurs" element={<RequirePermission permission="users.manage"><UserManagementPage /></RequirePermission>} />

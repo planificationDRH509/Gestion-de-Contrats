@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { getSyncIssues, resolveSyncIssue, type SyncIssue, type SyncIssueAction } from "../../data/supabase/syncIssues";
+import { formatContractStepError } from "../../lib/contractStepError";
 import { useAuth } from "../auth/auth";
 import "./syncIssues.css";
 
@@ -118,16 +119,16 @@ export function SyncIssuesModal({ workspaceId, isOnline, isSyncing, pendingCount
       <span>{issues.length} erreur{issues.length > 1 ? "s" : ""}</span>
     </header>
     <div className="sync-issues-body" aria-busy={Boolean(busy)}>
-      {readError && <p className="sync-issues-error" role="alert">{readError}</p>}
+      {readError && <p className="sync-issues-error" role="alert">{formatContractStepError(readError)}</p>}
       {failure && (!failure.id || !issues.some(issue => issue.id === failure.id)) &&
-        <p className="sync-issues-error" role="alert">{failure.message}</p>}
+        <p className="sync-issues-error" role="alert">{formatContractStepError(failure.message)}</p>}
       {!isOnline && <p className="sync-issues-status" role="status">Hors ligne</p>}
       {busy && <p className="sync-issues-status" role="status">{busy === "sync" ? "Synchronisation…" : "Résolution…"}</p>}
       {!issues.length && !readError && <p className="sync-issues-empty">{isSyncing ? "Synchronisation…" : "Aucune erreur de synchronisation."}</p>}
       <ul className="sync-issues-list">
         {issues.map(issue => <li key={issue.id}><article className="sync-issue" aria-label={issue.title}>
           <h3>{issue.title}</h3>
-          <p>{issue.message}</p>
+          <p>{formatContractStepError(issue.message)}</p>
           <div className="sync-issue-actions">
             {issue.actions.map(action => <button key={action} type="button"
               className={`btn btn-outline${action.startsWith("delete-") ? " sync-issue-danger" : ""}`}
@@ -139,7 +140,7 @@ export function SyncIssuesModal({ workspaceId, isOnline, isSyncing, pendingCount
             {!busy && issue.target?.kind === "applicant" && can("identification.manage") &&
               <Link className="btn btn-outline" to="/app/identification" onClick={onClose}>Corriger</Link>}
           </div>
-          {failure?.id === issue.id && <p className="sync-issues-error" role="alert">{failure.message}</p>}
+          {failure?.id === issue.id && <p className="sync-issues-error" role="alert">{formatContractStepError(failure.message)}</p>}
         </article></li>)}
       </ul>
     </div>

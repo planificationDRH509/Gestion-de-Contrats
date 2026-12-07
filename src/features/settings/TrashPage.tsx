@@ -1,9 +1,10 @@
+import { ResultRows } from "../../app/ui/resultMotion";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import type { Contract, ContractStatus } from "../../data/types";
 import { formatCurrency } from "../../lib/format";
 import { useAuth } from "../auth/auth";
-import { useContractsList, usePermanentlyDeleteContract } from "../contracts/contractsApi";
+import { useContractsList, usePermanentlyDeleteContract, useRestoreContract } from "../contracts/contractsApi";
 
 const STATUS_LABELS: Record<ContractStatus, string> = {
   draft: "Brouillon",
@@ -33,6 +34,8 @@ export function TrashPage() {
   const workspaceId = user?.workspaceId ?? "";
   const [query, setQuery] = useState("");
   const deleteContract = usePermanentlyDeleteContract();
+  const restoreContract = useRestoreContract();
+  const isPending = deleteContract.isPending || restoreContract.isPending;
   const { data, isLoading, isError, refetch } = useContractsList(
     {
       workspaceId,
@@ -65,9 +68,16 @@ export function TrashPage() {
   }, [data?.items, query]);
 
   function handleDelete(contract: Contract) {
-    if (!can("contracts.delete") || deleteContract.isPending) return;
+    if (!can("contracts.delete") || isPending) return;
     if (!window.confirm(`Supprimer définitivement le contrat de ${contract.firstName} ${contract.lastName} (${contract.id}) ? Cette action est irréversible.`)) return;
+    restoreContract.reset();
     deleteContract.mutate({ id: contract.id, workspaceId });
+  }
+
+  function handleRestore(contract: Contract) {
+    if (!can("contracts.delete") || isPending) return;
+    deleteContract.reset();
+    restoreContract.mutate({ id: contract.id, workspaceId });
   }
 
   return (
@@ -102,6 +112,11 @@ export function TrashPage() {
           </label>
         </div>
 
+        {restoreContract.isError && (
+          <div className="trash-error" role="alert">
+            {restoreContract.error instanceof Error ? restoreContract.error.message : "Impossible de restaurer le contrat."}
+          </div>
+        )}
         {deleteContract.isError && (
           <div className="trash-error" role="alert">
             {deleteContract.error instanceof Error ? deleteContract.error.message : "Impossible de supprimer définitivement le contrat."}
@@ -119,7 +134,8 @@ export function TrashPage() {
               Réessayer
             </button>
           </div>
-        ) : contracts.length === 0 ? (
+        ) : (
+          <ResultRows className="trash-list" empty={
           <div className="trash-empty">
             <span className="material-symbols-rounded">delete_sweep</span>
             <h2>{query.trim() ? "Aucun résultat" : "La corbeille est vide"}</h2>
@@ -128,9 +144,7 @@ export function TrashPage() {
                 ? "Aucun contrat supprimé ne correspond à cette recherche."
                 : "Les contrats supprimés apparaîtront ici."}
             </p>
-          </div>
-        ) : (
-          <div className="trash-list">
+          </div>}>
             {contracts.map((contract) => (
               <article className="trash-contract" key={contract.id}>
                 <div className="trash-contract-icon" aria-hidden="true">
@@ -153,9 +167,21 @@ export function TrashPage() {
                       {can("contracts.delete") && (
                         <button
                           type="button"
+                          className="button button-secondary"
+                          aria-label={`Restaurer le contrat de ${contract.firstName} ${contract.lastName} (${contract.id})`}
+                          disabled={isPending}
+                          onClick={() => handleRestore(contract)}
+                        >
+                          <span className="material-symbols-rounded icon" aria-hidden="true">restore_from_trash</span>
+                          {restoreContract.isPending && restoreContract.variables?.id === contract.id ? "Restauration…" : "Restaurer"}
+                        </button>
+                      )}
+                      {can("contracts.delete") && (
+                        <button
+                          type="button"
                           className="button button-danger"
                           aria-label={`Supprimer définitivement le contrat de ${contract.firstName} ${contract.lastName} (${contract.id})`}
-                          disabled={deleteContract.isPending}
+                          disabled={isPending}
                           onClick={() => handleDelete(contract)}
                         >
                           <span className="material-symbols-rounded icon" aria-hidden="true">delete_forever</span>
@@ -185,7 +211,7 @@ export function TrashPage() {
                 </div>
               </article>
             ))}
-          </div>
+          </ResultRows>
         )}
       </section>
     </div>

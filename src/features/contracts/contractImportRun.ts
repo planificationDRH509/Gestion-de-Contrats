@@ -1,3 +1,6 @@
+import { migrateLegacyDraft } from "../../lib/drafts";
+import { creationDraftId, readDraftsCache } from "../settings/draftsCache";
+import { readSalaryGridCache } from "../salary-grid/salaryGridCache";
 import { loadImportBatch, recordImportEntry } from "./contractImportBatch";
 import type { DataProvider } from "../../data/dataProvider";
 import type { Contract, CreateContractInput, UpdateContractInput, UpsertApplicantInput } from "../../data/types";
@@ -35,7 +38,7 @@ function journalKey(workspaceId: string, id: string) { return `contract_import_r
 type ImportRequest = CreateContractInput & { duplicateUpdate?: UpdateContractInput; applicantUpdate?: UpsertApplicantInput };
 export function readImportRequest(workspaceId: string, id: string): ImportRequest | null {
   const raw = localStorage.getItem(journalKey(workspaceId, id));
-  return raw ? migrateLegacyContract(JSON.parse(raw) as CreateContractInput) : null;
+  return raw ? migrateLegacyDraft(migrateLegacyContract(JSON.parse(raw) as CreateContractInput)) : null;
 }
 export function confirmImportReceipt(workspaceId: string, id: string) {
   localStorage.removeItem(journalKey(workspaceId, id));
@@ -63,7 +66,7 @@ function previousContractNote(contract: Contract) {
     ["Sexe", contract.gender], ["NIF", contract.nif || contract.applicantId], ["NINU", contract.ninu],
     ["Adresse", contract.address], ["Poste", contract.position], ["Affectation", contract.assignment],
     ["Salaire", contract.salaryNumber], ["Durée (mois)", contract.durationMonths],
-    ["Année fiscale", getContractFiscalYear(contract)], ["Statut", contract.status],
+    ["Année fiscale", getContractFiscalYear(contract)], ["Étape", contract.status],
     ["Dossier", contract.dossierId], ["Créé le", contract.createdAt], ["Modifié le", contract.updatedAt],
     ["Responsable", contract.createdBy], ["Ministre", contract.minister?.fullName || contract.ministerId],
     ["Commentaire", contract.commentaire]
@@ -72,6 +75,8 @@ function previousContractNote(contract: Contract) {
 }
 
 export async function runContractImport(provider: ImportProvider, input: ImportRunInput) {
+  const drafts = readDraftsCache();
+  const salaryGrid = readSalaryGridCache() ?? [];
   const registry = readMinistersCache();
   const minister = registry?.ministers.find(m => m.id === registry.currentMinisterId);
   const { workspaceId, responsibleUserId, fiscalYear, onRowResult, onProgress } = input;
@@ -184,7 +189,9 @@ export async function runContractImport(provider: ImportProvider, input: ImportR
           if (dossier.id === requestedId) createdDossierId = dossier.id;
           input.onDossierCreated?.(dossier.id);
         }
+        const draftId = creationDraftId({ ...row, annee_fiscale: fiscalYear }, drafts, salaryGrid);
         request = {
+          ...(draftId ? { draftId } : {}),
           ...(minister ? { ministerId: minister.id, minister } : {}),
           id: row.contractId, workspaceId, annee_fiscale: fiscalYear, applicantId: row.nif, dossierId,
           status: "saisie", gender: row.gender, firstName: row.firstName, lastName: row.lastName,

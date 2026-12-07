@@ -30,5 +30,6 @@ export interface ContractRepository {
     durationMonths: number
   ): Promise<number>;
   softDelete(id: string, workspaceId: string, expected?: Contract): Promise<void>;
+  restore(id: string, workspaceId: string): Promise<void>;
   permanentlyDelete(id: string, workspaceId: string): Promise<void>;
 }

@@ -1,5 +1,60 @@
 import { expect, test } from '@playwright/test';
 
+test('prints the checked contracts across pages directly from the selection counter', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.print = () => { document.documentElement.dataset.printRequested = 'true'; };
+    localStorage.setItem('contribution_auth', JSON.stringify({ id: 'list-user', username: 'admin', name: 'Test', workspaceId: 'workspace_default', role: 'admin', taskSessionToken: 'test-token' }));
+    localStorage.setItem('contribution_last_activity', String(Date.now()));
+  });
+  const now = new Date();
+  const year = now.getMonth() >= 9 ? now.getFullYear() : now.getFullYear() - 1;
+  const rows = Array.from({ length: 26 }, (_, index) => {
+    const date = new Date(now.getTime() - index * 60_000).toISOString();
+    const nif = String(1234567800 + index);
+    return {
+      id_contrat: `list-${index}`, nif, workspace_id: 'workspace_default', created_by: 'list-user',
+      annee_fiscale: `${year}-${year + 1}`, status: 'saisie', duree_contrat: 6, titre: 'Analyste',
+      lieu_affectation: 'Direction', salaire_en_chiffre: 35000, created_at: date, updated_at: date,
+      deleted_at: null, contract_tags: [],
+      identification: { nif, prenom: 'Marie', nom: index === 25 ? 'Antoine' : `Louis ${index}`, sexe: 'Femme', adresse: 'Delmas' }
+    };
+  });
+  await page.route('**/*.supabase.co/**', async route => {
+    const url = new URL(route.request().url());
+    let body: unknown = [];
+    if (url.pathname.endsWith('/app_users') && url.searchParams.has('id')) body = { role: 'admin' };
+    if (url.pathname.endsWith('/contrat')) {
+      const ids = url.searchParams.get('id_contrat')?.match(/^in\.\((.*)\)$/)?.[1].split(',');
+      body = ids ? rows.filter(row => ids.includes(row.id_contrat)) : rows;
+    }
+    const count = Array.isArray(body) ? body.length : 1;
+    await route.fulfill({ json: body, headers: { 'content-range': `0-${Math.max(0, count - 1)}/${count}` } });
+  });
+  await page.goto('http://127.0.0.1:5179/app/contrats');
+  const print = page.getByRole('button', { name: 'Imprimer la liste des contrats sélectionnés' });
+  await expect(print).toBeHidden();
+  await page.getByRole('checkbox', { name: /^Sélectionner Marie Louis 0$/i }).check();
+  await page.getByRole('button', { name: 'Suivant', exact: true }).click();
+  await page.getByRole('checkbox', { name: /^Sélectionner Marie Antoine$/i }).check();
+  const counter = page.locator('.selection-actions-head');
+  const documentPrint = counter.getByRole('button').first();
+  await expect(documentPrint).toHaveAccessibleName('Imprimer la sélection');
+  await expect(documentPrint).toHaveText('print');
+  await expect(print).toHaveText('format_list_bulleted');
+  await expect(page.locator('.selection-actions-row').getByRole('button', { name: 'Imprimer la sélection', exact: true })).toHaveCount(0);
+  await print.click();
+  const frame = page.frameLocator('iframe[title="Impression de la liste des contrats"]');
+  await expect(frame.locator('html')).toHaveAttribute('data-print-requested', 'true');
+  await expect(frame.locator('.contract-name')).toHaveText(['Marie ANTOINE', 'Marie LOUIS 0']);
+  await expect(frame.locator('.signature-label')).toHaveText(['Remis par', 'Reçu par']);
+  await expect(frame.locator('button, a')).toHaveCount(0);
+  await frame.locator('html').evaluate(() => window.dispatchEvent(new Event('afterprint')));
+  await expect(page.locator('iframe[title="Impression de la liste des contrats"]')).toHaveCount(0);
+  await expect(counter.getByRole('status')).toHaveText('2 sélectionnés');
+  await page.getByRole('button', { name: 'Tout désélectionner' }).click();
+  await expect(print).toBeHidden();
+});
+
 test('print index navigates through selected contracts without affecting printed pages', async ({ page }) => {
   const now = new Date().toISOString();
   await page.addInitScript(() => {

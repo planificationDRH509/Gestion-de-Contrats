@@ -9,8 +9,8 @@ import { DiscardContractSyncButton } from "./DiscardContractSyncButton";
 import { usePendingSync } from "../../lib/usePendingSync";
 import { contractSyncInfo } from "../../data/local/outboxDependencies";
 import { useSalaryGrid } from "../salary-grid/salaryGridApi";
-import { approvedSalaries, genderedTitle, gridPositions, salaryOutsideGrid } from "../salary-grid/salaryGrid";
-import { Children, cloneElement, isValidElement, useEffect, useMemo, useRef, useState } from "react";
+import { approvedSalaries, genderedTitle, gridPositions, salaryOutsideGrid, type SalaryGridEntry } from "../salary-grid/salaryGrid";
+import { Children, cloneElement, isValidElement, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import "./contractsSpreadsheet.css";
 import { AutocompleteField, type AutocompleteItem } from "../../app/ui/AutocompleteField";
 import { Contract, Gender } from "../../data/types";
@@ -24,6 +24,7 @@ import { numberToFrenchWords } from "../../lib/numberToFrenchWords";
 import {
   formatInstitutionLocation,
   getInstitutionAddressRankingBoost,
+  type InstitutionSuggestion,
   getLastChoice,
   learnSuggestions,
   saveLastChoice
@@ -134,8 +135,35 @@ const EMPTY_DRAFT: SpreadsheetDraft = {
 };
 
 const EMPTY_NEW_ROWS_COUNT = 3;
+const EMPTY_SUGGESTIONS: never[] = [];
 const STATUS_COLUMN_WIDTH = 30;
 const ACTIONS_COLUMN_WIDTH = 28;
+
+type SheetAutocompleteProps = Omit<React.ComponentProps<typeof AutocompleteField>, "items">;
+
+function AssignmentField({ address, institutions, ...props }: SheetAutocompleteProps & {
+  address: string;
+  institutions: InstitutionSuggestion[];
+}) {
+  const items = useMemo(() => institutions.map(institution => ({
+    id: institution.id,
+    label: institution.label,
+    sublabel: formatInstitutionLocation(institution),
+    rankingBoost: getInstitutionAddressRankingBoost(institution, address)
+  })), [institutions, address]);
+  return <AutocompleteField {...props} items={items} />;
+}
+
+function SalaryField({ position, grid, checkSalary, ...props }: SheetAutocompleteProps & {
+  position: string;
+  grid: SalaryGridEntry[];
+  checkSalary: boolean;
+}) {
+  const salaries = useMemo(() => approvedSalaries(grid, position), [grid, position]);
+  const items = useMemo(() => salaries.map(value => ({ id: String(value), label: String(value) })), [salaries]);
+  const outsideGrid = checkSalary && salaryOutsideGrid(grid, position, parseMoney(props.value), salaries);
+  return <AutocompleteField {...props} items={items} showAllOnFocus={items.length > 1} hasError={props.hasError || outsideGrid} />;
+}
 
 function SpreadsheetRow({ children, rowKey, columns, errors = {}, busy, ...props }: React.HTMLAttributes<HTMLDivElement> & {
   rowKey: string;
@@ -150,7 +178,7 @@ function SpreadsheetRow({ children, rowKey, columns, errors = {}, busy, ...props
     if (child.type === "input" || child.type === "textarea") {
       return cloneElement(child, { "aria-label": columns[index].label, "aria-invalid": Boolean(error) || undefined, "aria-describedby": description, disabled: busy });
     }
-    if (child.type === AutocompleteField) {
+    if (child.type === AutocompleteField || child.type === AssignmentField || child.type === SalaryField) {
       return cloneElement(child, { ariaLabel: columns[index].label, ariaDescribedBy: description, hasError: Boolean(error) || child.props.hasError, disabled: busy });
     }
     if (child.props.children) return cloneElement(child, {}, Children.map(child.props.children as React.ReactNode, nested => decorate(nested, index)));
@@ -171,6 +199,247 @@ function SpreadsheetRow({ children, rowKey, columns, errors = {}, busy, ...props
     </div>
   );
 }
+
+function handleGenderShortcut(
+  event: React.KeyboardEvent<HTMLInputElement | HTMLSelectElement>,
+  setGender: (value: Gender | "") => void
+) {
+  const key = event.key.toLowerCase();
+  if (key === "f") {
+    event.preventDefault();
+    setGender("Femme");
+  }
+  if (key === "h" || key === "m") {
+    event.preventDefault();
+    setGender("Homme");
+  }
+}
+
+type ExistingCellOptions = {
+  visibleColumns: SpreadsheetColumn[];
+  gridTemplateColumns: string;
+  phoneVisible: boolean;
+  addressItems: AutocompleteItem[];
+  positionItems: AutocompleteItem[];
+  femininePositionItems: AutocompleteItem[];
+  featuredAddress?: AutocompleteItem;
+  featuredPosition?: AutocompleteItem;
+  featuredAssignment?: AutocompleteItem;
+  allInstitutions: InstitutionSuggestion[];
+  salaryGrid: SalaryGridEntry[];
+  checkSalary: boolean;
+};
+
+type ExistingCellEvents = {
+  edit: (id: string, key: SpreadsheetFieldKey, value: string) => void;
+  save: (id: string) => void;
+  position: (id: string, item: AutocompleteItem) => void;
+  navigate: (event: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>, rowKey: string, column: number) => void;
+  verify: (nif: string) => void;
+};
+
+const ExistingContractCells = memo(function ExistingContractCells({ contractId, draft, saving, options, errors, events }: {
+  contractId: string;
+  draft: SpreadsheetDraft;
+  saving: boolean;
+  options: ExistingCellOptions;
+  errors: SpreadsheetErrors;
+  events: React.MutableRefObject<ExistingCellEvents>;
+}) {
+  const {
+    visibleColumns, gridTemplateColumns, phoneVisible, addressItems, positionItems, femininePositionItems,
+    featuredAddress, featuredPosition, featuredAssignment, allInstitutions, salaryGrid, checkSalary
+  } = options;
+  const rowKey = getExistingRowKey(contractId);
+  const change = (field: SpreadsheetFieldKey, value: string) => events.current.edit(contractId, field, value);
+  const save = () => events.current.save(contractId);
+  const canVerify = /infirmi|medecin|médecin|pharmacien|sage-femme|laboratoire/i.test(draft.position) && draft.nif.length >= 10;
+  return (
+    <SpreadsheetRow
+      rowKey={rowKey}
+      columns={visibleColumns}
+      errors={errors}
+      busy={saving}
+      className={`contracts-sheet-row ${saving ? "is-saving" : ""}`}
+      style={{ gridTemplateColumns }}
+    >
+      <div className="contracts-sheet-nif-field">
+        <input
+          data-sheet-row={rowKey}
+          data-sheet-col={0}
+          className="input contracts-sheet-input"
+          style={{ "--sheet-input-trailing-space": canVerify ? "32px" : "10px" } as React.CSSProperties}
+          value={draft.nif}
+          placeholder="000-000-000-0"
+          onBeforeInput={(event) => prepareNifDigitOverwrite(event.currentTarget, (event.nativeEvent as InputEvent).data)}
+          onChange={(event) => change("nif", formatNifInputElement(event.currentTarget))}
+          onKeyDown={(event) => events.current.navigate(event, rowKey, 0)}
+          onBlur={save}
+        />
+        {canVerify && (
+          <div className="contracts-sheet-nif-indicator">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                events.current.verify(draft.nif);
+              }}
+              style={{
+                background: "none",
+                border: "none",
+                cursor: "pointer",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                padding: "4px",
+                color: "var(--accent, #10b981)",
+                transition: "transform 0.2s ease"
+              }}
+              onMouseOver={(e) => e.currentTarget.style.transform = "scale(1.2)"}
+              onMouseOut={(e) => e.currentTarget.style.transform = "scale(1)"}
+              title="Vérifier le permis MSPP"
+            >
+              <span className="material-symbols-rounded" style={{ fontSize: "18px" }}>verified_user</span>
+            </button>
+          </div>
+        )}
+      </div>
+      <textarea
+        rows={1}
+        data-sheet-row={rowKey}
+        data-sheet-col={1}
+        className="input contracts-sheet-input contracts-sheet-input-multiline"
+        value={draft.firstName}
+        onChange={(event) =>
+          change("firstName", event.target.value)
+        }
+        onKeyDown={(event) => events.current.navigate(event, rowKey, 1)}
+        onBlur={save}
+      />
+      <textarea
+        rows={1}
+        data-sheet-row={rowKey}
+        data-sheet-col={2}
+        className="input contracts-sheet-input contracts-sheet-input-multiline"
+        value={draft.lastName}
+        onChange={(event) =>
+          change("lastName", event.target.value)
+        }
+        onKeyDown={(event) => events.current.navigate(event, rowKey, 2)}
+        onBlur={save}
+      />
+      <input
+        data-sheet-row={rowKey}
+        data-sheet-col={3}
+        className="input contracts-sheet-input"
+        value={draft.gender}
+        placeholder="H / F"
+        onChange={(event) => {
+          const val = event.target.value.toUpperCase();
+          if (val === "H" || val === "HOMME") change("gender", "Homme");
+          else if (val === "F" || val === "FEMME") change("gender", "Femme");
+          else change("gender", val);
+        }}
+        onKeyDown={(event) => {
+          handleGenderShortcut(event, (value) =>
+            change("gender", value)
+          );
+          events.current.navigate(event, rowKey, 3);
+        }}
+        onBlur={save}
+      />
+      <input
+        data-sheet-row={rowKey}
+        data-sheet-col={4}
+        className="input contracts-sheet-input"
+        value={draft.ninu}
+        onChange={(event) =>
+          change("ninu", event.target.value)
+        }
+        onKeyDown={(event) => events.current.navigate(event, rowKey, 4)}
+        onBlur={save}
+      />
+      <AutocompleteField
+        multiline
+        dataSheetRow={rowKey}
+        dataSheetCol={5}
+        className="input contracts-sheet-input contracts-sheet-input-multiline"
+        value={draft.address}
+        onChange={(value) => change("address", value)}
+        onKeyDown={(event) => events.current.navigate(event, rowKey, 5)}
+        onBlur={save}
+        items={addressItems}
+        featuredItem={featuredAddress}
+        pinCategory="address"
+      />
+      <AutocompleteField
+        multiline
+        dataSheetRow={rowKey}
+        dataSheetCol={6}
+        className="input contracts-sheet-input contracts-sheet-input-multiline"
+        value={draft.position}
+        onChange={(value) => change("position", value)}
+        onSelect={(item) => events.current.position(contractId, item)}
+        onKeyDown={(event) => events.current.navigate(event, rowKey, 6)}
+        onBlur={save}
+        items={draft.gender === "Femme" ? femininePositionItems : positionItems}
+        featuredItem={featuredPosition}
+        pinCategory="position"
+      />
+      <AssignmentField
+        multiline
+        dataSheetRow={rowKey}
+        dataSheetCol={7}
+        className="input contracts-sheet-input contracts-sheet-input-multiline"
+        value={draft.assignment}
+        onChange={(value) => change("assignment", value)}
+        onKeyDown={(event) => events.current.navigate(event, rowKey, 7)}
+        onBlur={save}
+        address={draft.address} institutions={allInstitutions}
+        featuredItem={featuredAssignment}
+        pinCategory="assignment"
+      />
+      <SalaryField
+        dataSheetRow={rowKey}
+        dataSheetCol={8}
+        className="input contracts-sheet-input"
+        value={draft.salaryNumber}
+        grid={salaryGrid} position={draft.position} checkSalary={checkSalary}
+        placeholder="Ex: 45000"
+        onChange={(value) =>
+          change("salaryNumber", value)
+        }
+        onKeyDown={(event) => events.current.navigate(event, rowKey, 8)}
+        onBlur={save}
+      />
+      <input
+        data-sheet-row={rowKey}
+        data-sheet-col={9}
+        className="input contracts-sheet-input"
+        value={draft.durationMonths}
+        placeholder="12"
+        inputMode="numeric"
+        onChange={(event) => change("durationMonths", event.target.value)}
+        onKeyDown={(event) => events.current.navigate(event, rowKey, 9)}
+        onBlur={save}
+      />
+      {phoneVisible && <input
+        type="tel"
+        data-sheet-row={rowKey}
+        data-sheet-col={10}
+        className="input contracts-sheet-input"
+        value={draft.phone ?? ""}
+        onChange={event => change("phone", event.target.value)}
+        onKeyDown={event => events.current.navigate(event, rowKey, 10)}
+        onBlur={save}
+      />}
+    </SpreadsheetRow>
+  );
+}, (previous, next) =>
+  previous.contractId === next.contractId && previous.options === next.options && previous.saving === next.saving &&
+  previous.events === next.events && next.options.visibleColumns.every(({ key }) =>
+    previous.draft[key] === next.draft[key] && previous.errors[key] === next.errors[key])
+);
 
 function DefaultDurationField({ value, disabled, onChange }: { value: number; disabled: boolean; onChange: (value: number) => void }) {
   const [text, setText] = useState(String(value));
@@ -304,11 +573,11 @@ export function ContractsSpreadsheetView({
   const updateContractComment = useUpdateContractComment();
   const upsertApplicant = useApplicantUpsert();
   const deleteContract = useDeleteContract();
-  const { data: allAddresses = [] } = useAddresses(workspaceId);
-  const { entries: salaryGrid, data: salaryGridData } = useSalaryGrid();
+  const { data: allAddresses = EMPTY_SUGGESTIONS } = useAddresses(workspaceId);
+  const { entries, data: salaryGridData } = useSalaryGrid();
+  const salaryGrid = entries.length ? entries : EMPTY_SUGGESTIONS;
   const allPositions = useMemo(() => gridPositions(salaryGrid), [salaryGrid]);
-  const { data: allInstitutions = [] } = useInstitutions(workspaceId);
-  const isMedicalPosition = (pos: string) => /infirmi|medecin|médecin|pharmacien|sage-femme|laboratoire/i.test(pos || "");
+  const { data: allInstitutions = EMPTY_SUGGESTIONS } = useInstitutions(workspaceId);
   const unsavedDraftKey = useMemo(
     () => spreadsheetDraftKey(workspaceId, userId),
     [workspaceId, userId]
@@ -451,11 +720,13 @@ export function ContractsSpreadsheetView({
   const [createdContractIds, setCreatedContractIds] = useState<string[]>([]);
   const correctionItems = useMemo(() => pendingSync.filter(isCorrectionQueued), [pendingSync]);
   const cachedContracts = useMemo(() => readCachedContracts({ workspaceId, all: true }).items, [workspaceId, pendingSync, contracts, createdContractIds]);
-  function hasUnsavedCorrection(contract: Contract) {
-    const draft = draftById[contract.id];
-    return returnedContractIds.includes(contract.id) && Boolean(savingRows[contract.id] || draft &&
+  const correctionDrafts = returnedContractIds.length ? draftById : undefined;
+  const savingCorrections = returnedContractIds.length ? savingRows : undefined;
+  const hasUnsavedCorrection = useCallback((contract: Contract) => {
+    const draft = correctionDrafts?.[contract.id];
+    return returnedContractIds.includes(contract.id) && Boolean(savingCorrections?.[contract.id] || draft &&
       !areSpreadsheetDraftsEqual(normalizeDraft(draft), normalizeDraft({ ...toContractDraft(contract), phone: draft.phone })));
-  }
+  }, [returnedContractIds, correctionDrafts, savingCorrections]);
   const visibleContracts = useMemo(() => {
     const rows = new Map(contracts.map(contract => [contract.id, contract]));
     const pendingIds = new Set(pendingSync.filter(item => item.workspaceId === workspaceId && item.type === "contract.create").map(item => item.payload.id));
@@ -465,15 +736,20 @@ export function ContractsSpreadsheetView({
     return [...rows.values()]
       .filter(contract => contract.workspaceId === workspaceId && (contract.createdBy === userId || hasUnsavedCorrection(contract) || correctionItems.some(item => isContractCorrection(item, contract, userId))) && !contract.deletedAt)
       .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
-  }, [contracts, cachedContracts, createdContractIds, pendingSync, correctionItems, workspaceId, userId, returnedContractIds, draftById, savingRows]);
+  }, [contracts, cachedContracts, createdContractIds, pendingSync, correctionItems, workspaceId, userId, hasUnsavedCorrection]);
 
-  const correctionContracts = visibleContracts.filter(contract => hasUnsavedCorrection(contract) || correctionItems.some(item => isContractCorrection(item, contract, userId)));
+  const correctionContracts = useMemo(() => visibleContracts.filter(contract =>
+    hasUnsavedCorrection(contract) || correctionItems.some(item => isContractCorrection(item, contract, userId))
+  ), [visibleContracts, hasUnsavedCorrection, correctionItems, userId]);
   useEffect(() => {
     const returned = visibleContracts.filter(contract => correctionItems.some(item => isContractCorrection(item, contract, userId))).map(contract => contract.id);
     setReturnedContractIds(previous => returned.some(id => !previous.includes(id)) ? [...new Set([...previous, ...returned])] : previous);
   }, [visibleContracts, correctionItems, userId]);
-  const correctionIds = new Set(correctionContracts.map(contract => contract.id));
-  const recentContracts = visibleContracts.filter(contract => !correctionIds.has(contract.id));
+  const correctionIds = useMemo(() => new Set(correctionContracts.map(contract => contract.id)), [correctionContracts]);
+  const recentContracts = useMemo(() => visibleContracts.filter(contract => !correctionIds.has(contract.id)), [visibleContracts, correctionIds]);
+  const syncByContract = useMemo(() => new Map(visibleContracts.map(contract =>
+    [contract, contractSyncInfo(contract, pendingSync, cloudEnabled)]
+  )), [visibleContracts, pendingSync, cloudEnabled]);
 
   const contractsMap = useMemo(
     () => new Map(visibleContracts.map((contract) => [contract.id, contract])),
@@ -676,15 +952,6 @@ export function ContractsSpreadsheetView({
   const addressItems: AutocompleteItem[] = useMemo(() => {
     return allAddresses.map((address) => ({ id: address.id, label: address.label }));
   }, [allAddresses]);
-
-  function assignmentItemsForAddress(address: string): AutocompleteItem[] {
-    return allInstitutions.map((institution) => ({
-      id: institution.id,
-      label: institution.label,
-      sublabel: formatInstitutionLocation(institution),
-      rankingBoost: getInstitutionAddressRankingBoost(institution, address)
-    }));
-  }
 
   const gridTemplateColumns = useMemo(
     () => visibleColumns.map((column) => `${columnWidths[column.key]}px`).join(" "),
@@ -1162,21 +1429,6 @@ export function ContractsSpreadsheetView({
     }
   }
 
-  function handleGenderShortcut(
-    event: React.KeyboardEvent<HTMLInputElement | HTMLSelectElement>,
-    setGender: (value: Gender | "") => void
-  ) {
-    const key = event.key.toLowerCase();
-    if (key === "f") {
-      event.preventDefault();
-      setGender("Femme");
-    }
-    if (key === "h" || key === "m") {
-      event.preventDefault();
-      setGender("Homme");
-    }
-  }
-
   // ── NIF lookup for new rows ───────────────────────────────────────────
   async function handleNewRowNifComplete(rowId: string, nifFormatted: string) {
     if (!workspaceId) return;
@@ -1517,66 +1769,6 @@ export function ContractsSpreadsheetView({
     }
   }
 
-  function renderNifInput(
-    rowKey: string,
-    columnIndex: number,
-    value: string,
-    onChange: (value: string) => void,
-    onBlur: () => void,
-    rowClassName: string,
-    position?: string,
-    ref?: React.RefObject<HTMLInputElement>
-  ) {
-    const isMedical = isMedicalPosition(position || "");
-    const canVerify = isMedical && value.length >= 10;
-
-    return (
-      <div className="contracts-sheet-nif-field">
-        <input
-          ref={ref}
-          data-sheet-row={rowKey}
-          data-sheet-col={columnIndex}
-          className={rowClassName}
-          style={{ "--sheet-input-trailing-space": canVerify ? "32px" : "10px" } as React.CSSProperties}
-          value={value}
-          placeholder="000-000-000-0"
-          onBeforeInput={(event) => prepareNifDigitOverwrite(event.currentTarget, (event.nativeEvent as InputEvent).data)}
-          onChange={(event) => onChange(formatNifInputElement(event.currentTarget))}
-          onKeyDown={(event) => handleGridArrowNavigation(event, rowKey, columnIndex)}
-          onBlur={onBlur}
-        />
-        {canVerify && (
-          <div className="contracts-sheet-nif-indicator">
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                setMsppNif(value);
-                setMsppModalOpen(true);
-              }}
-              style={{
-                background: "none",
-                border: "none",
-                cursor: "pointer",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                padding: "4px",
-                color: "var(--accent, #10b981)",
-                transition: "transform 0.2s ease"
-              }}
-              onMouseOver={(e) => e.currentTarget.style.transform = "scale(1.2)"}
-              onMouseOut={(e) => e.currentTarget.style.transform = "scale(1)"}
-              title="Vérifier le permis MSPP"
-            >
-              <span className="material-symbols-rounded" style={{ fontSize: "18px" }}>verified_user</span>
-            </button>
-          </div>
-        )}
-      </div>
-    );
-  }
-
   type SyncState = "saved" | "saving" | "unsaved" | "error" | "empty" | "queued" | "local";
 
   function renderRowStatusIcon(
@@ -1630,7 +1822,7 @@ export function ContractsSpreadsheetView({
 
   function syncFieldErrors(contract: Contract, draft: SpreadsheetDraft): SpreadsheetErrors {
     const errors: SpreadsheetErrors = {};
-    for (const item of pendingSync.filter(item => item.lastError && isContractCorrection(item, contract, userId))) {
+    for (const item of correctionItems.filter(item => item.lastError && isContractCorrection(item, contract, userId))) {
       const fields = [...(item.conflict?.fields ?? [])];
       // Highlight only fields actually named by the rejection, without guessing.
       if (!fields.length) {
@@ -1648,15 +1840,33 @@ export function ContractsSpreadsheetView({
     return errors;
   }
 
+  const checkSalary = salaryGridData !== undefined;
+  const existingCellOptions = useMemo(() => ({
+    visibleColumns, gridTemplateColumns, phoneVisible, addressItems, positionItems, femininePositionItems,
+    featuredAddress, featuredPosition, featuredAssignment, allInstitutions, salaryGrid, checkSalary
+  }), [visibleColumns, gridTemplateColumns, phoneVisible, addressItems, positionItems, femininePositionItems,
+    featuredAddress, featuredPosition, featuredAssignment, allInstitutions, salaryGrid, checkSalary]);
+
+  const cellEvents: ExistingCellEvents = {
+    edit: setExistingField,
+    save: queueExistingSave,
+    position: applyPositionSelection,
+    navigate: handleGridArrowNavigation,
+    verify: nif => { setMsppNif(nif); setMsppModalOpen(true); }
+  };
+  // Even an untouched row must navigate and save against the latest committed sheet.
+  const existingCellEvents = useRef(cellEvents);
+  useLayoutEffect(() => { existingCellEvents.current = cellEvents; });
+
   function renderExistingRows(rows: Contract[]) {
     return rows.map((contract) => {
       const rowKey = getExistingRowKey(contract.id);
       const draft = getRowDraft(contract);
       const rowError = rowErrors[contract.id];
       const saving = Boolean(savingRows[contract.id]);
-      const hasChanges = !areSpreadsheetDraftsEqual(normalizeDraft(draft), normalizeDraft(toDraft(contract)));
+      const hasChanges = draftById[contract.id] && !areSpreadsheetDraftsEqual(normalizeDraft(draft), normalizeDraft(toDraft(contract)));
 
-      const info = contractSyncInfo(contract, pendingSync, cloudEnabled);
+      const info = syncByContract.get(contract)!;
       let syncState: SyncState = info.error ? "error" : info.pending ? "queued" : cloudEnabled ? "saved" : "local";
       let label = info.error || info.label;
 
@@ -1693,155 +1903,11 @@ export function ContractsSpreadsheetView({
                   : undefined
               }
             )}
-            <SpreadsheetRow
-              rowKey={rowKey}
-              columns={visibleColumns}
+            <ExistingContractCells
+              contractId={contract.id} draft={draft} saving={saving} options={existingCellOptions}
               errors={{ ...syncFieldErrors(contract, draft), ...fieldErrors(rowKey, draft) }}
-              busy={saving}
-              className={`contracts-sheet-row ${saving ? "is-saving" : ""}`}
-              style={{ gridTemplateColumns }}
-            >
-              {renderNifInput(
-                rowKey,
-                0,
-                draft.nif,
-                (value) => setExistingField(contract.id, "nif", value),
-                () => queueExistingSave(contract.id),
-                "input contracts-sheet-input",
-                draft.position
-              )}
-              <textarea
-                rows={1}
-                data-sheet-row={rowKey}
-                data-sheet-col={1}
-                className="input contracts-sheet-input contracts-sheet-input-multiline"
-                value={draft.firstName}
-                onChange={(event) =>
-                  setExistingField(contract.id, "firstName", event.target.value)
-                }
-                onKeyDown={(event) => handleGridArrowNavigation(event, rowKey, 1)}
-                onBlur={() => queueExistingSave(contract.id)}
-              />
-              <textarea
-                rows={1}
-                data-sheet-row={rowKey}
-                data-sheet-col={2}
-                className="input contracts-sheet-input contracts-sheet-input-multiline"
-                value={draft.lastName}
-                onChange={(event) =>
-                  setExistingField(contract.id, "lastName", event.target.value)
-                }
-                onKeyDown={(event) => handleGridArrowNavigation(event, rowKey, 2)}
-                onBlur={() => queueExistingSave(contract.id)}
-              />
-              <input
-                data-sheet-row={rowKey}
-                data-sheet-col={3}
-                className="input contracts-sheet-input"
-                value={draft.gender}
-                placeholder="H / F"
-                onChange={(event) => {
-                  const val = event.target.value.toUpperCase();
-                  if (val === "H" || val === "HOMME") setExistingField(contract.id, "gender", "Homme");
-                  else if (val === "F" || val === "FEMME") setExistingField(contract.id, "gender", "Femme");
-                  else setExistingField(contract.id, "gender", val);
-                }}
-                onKeyDown={(event) => {
-                  handleGenderShortcut(event, (value) =>
-                    setExistingField(contract.id, "gender", value)
-                  );
-                  handleGridArrowNavigation(event, rowKey, 3);
-                }}
-                onBlur={() => queueExistingSave(contract.id)}
-              />
-              <input
-                data-sheet-row={rowKey}
-                data-sheet-col={4}
-                className="input contracts-sheet-input"
-                value={draft.ninu}
-                onChange={(event) =>
-                  setExistingField(contract.id, "ninu", event.target.value)
-                }
-                onKeyDown={(event) => handleGridArrowNavigation(event, rowKey, 4)}
-                onBlur={() => queueExistingSave(contract.id)}
-              />
-              <AutocompleteField
-                multiline
-                dataSheetRow={rowKey}
-                dataSheetCol={5}
-                className="input contracts-sheet-input contracts-sheet-input-multiline"
-                value={draft.address}
-                onChange={(value) => setExistingField(contract.id, "address", value)}
-                onKeyDown={(event) => handleGridArrowNavigation(event, rowKey, 5)}
-                onBlur={() => queueExistingSave(contract.id)}
-                items={addressItems}
-                featuredItem={featuredAddress}
-                pinCategory="address"
-              />
-              <AutocompleteField
-                multiline
-                dataSheetRow={rowKey}
-                dataSheetCol={6}
-                className="input contracts-sheet-input contracts-sheet-input-multiline"
-                value={draft.position}
-                onChange={(value) => setExistingField(contract.id, "position", value)}
-                onSelect={(item) => applyPositionSelection(contract.id, item)}
-                onKeyDown={(event) => handleGridArrowNavigation(event, rowKey, 6)}
-                onBlur={() => queueExistingSave(contract.id)}
-                items={draft.gender === "Femme" ? femininePositionItems : positionItems}
-                featuredItem={featuredPosition}
-                pinCategory="position"
-              />
-              <AutocompleteField
-                multiline
-                dataSheetRow={rowKey}
-                dataSheetCol={7}
-                className="input contracts-sheet-input contracts-sheet-input-multiline"
-                value={draft.assignment}
-                onChange={(value) => setExistingField(contract.id, "assignment", value)}
-                onKeyDown={(event) => handleGridArrowNavigation(event, rowKey, 7)}
-                onBlur={() => queueExistingSave(contract.id)}
-                items={assignmentItemsForAddress(draft.address)}
-                featuredItem={featuredAssignment}
-                pinCategory="assignment"
-              />
-              <AutocompleteField
-                dataSheetRow={rowKey}
-                dataSheetCol={8}
-                className="input contracts-sheet-input"
-                value={draft.salaryNumber}
-                hasError={salaryGridData !== undefined && salaryOutsideGrid(salaryGrid, draft.position, parseMoney(draft.salaryNumber))}
-                placeholder="Ex: 45000"
-                onChange={(value) =>
-                  setExistingField(contract.id, "salaryNumber", value)
-                }
-                onKeyDown={(event) => handleGridArrowNavigation(event, rowKey, 8)}
-                onBlur={() => queueExistingSave(contract.id)}
-                items={approvedSalaries(salaryGrid, draft.position).map(s => ({ id: s.toString(), label: s.toString() }))}
-                showAllOnFocus={approvedSalaries(salaryGrid, draft.position).length > 1}
-              />
-              <input
-                data-sheet-row={rowKey}
-                data-sheet-col={9}
-                className="input contracts-sheet-input"
-                value={draft.durationMonths}
-                placeholder="12"
-                inputMode="numeric"
-                onChange={(event) => setExistingField(contract.id, "durationMonths", event.target.value)}
-                onKeyDown={(event) => handleGridArrowNavigation(event, rowKey, 9)}
-                onBlur={() => queueExistingSave(contract.id)}
-              />
-              {phoneVisible && <input
-                type="tel"
-                data-sheet-row={rowKey}
-                data-sheet-col={10}
-                className="input contracts-sheet-input"
-                value={draft.phone ?? ""}
-                onChange={event => setExistingField(contract.id, "phone", event.target.value)}
-                onKeyDown={event => handleGridArrowNavigation(event, rowKey, 10)}
-                onBlur={() => queueExistingSave(contract.id)}
-              />}
-            </SpreadsheetRow>
+              events={existingCellEvents}
+            />
           </div>
           {rowError ? <div className="contracts-sheet-inline-error">{rowError}</div> : null}
           <ContractMandateAlert contract={{ ...contract, durationMonths: Number(draft.durationMonths.trim() || 12) }} minister={findContractMinister(contract, ministerRegistry)} />
@@ -1947,7 +2013,7 @@ export function ContractsSpreadsheetView({
                 <span className="material-symbols-rounded" aria-hidden="true">business</span><span>Affectation</span>
                 <input type="checkbox" role="switch" aria-label="Activer affectation par défaut" checked={useDefaultAssignment} disabled={sheetBusy} onChange={event => setUseDefaultAssignment(event.target.checked)} />
               </label>
-              <AutocompleteField ariaLabel="Affectation par défaut" disabled={!useDefaultAssignment || sheetBusy} className="input defaults-autocomplete" value={defaultAssignment} onChange={setDefaultAssignment} items={assignmentItemsForAddress(defaultAddress)} placeholder="Affectation par défaut" pinCategory="assignment" />
+              <AssignmentField ariaLabel="Affectation par défaut" disabled={!useDefaultAssignment || sheetBusy} className="input defaults-autocomplete" value={defaultAssignment} onChange={setDefaultAssignment} address={defaultAddress} institutions={allInstitutions} placeholder="Affectation par défaut" pinCategory="assignment" />
             </div>
             <div className={`sheet-default-field ${useDefaultComment ? "is-active" : ""}`}>
               <label className="sheet-default-toggle">
@@ -1972,7 +2038,7 @@ export function ContractsSpreadsheetView({
           } as React.CSSProperties}
         >
           <div className="contracts-sheet-header-shell">
-            <div className="contracts-sheet-state-head" title="État de synchronisation">
+            <div className="contracts-sheet-state-head" title="Synchronisation">
               <span className="material-symbols-rounded">sync</span>
             </div>
             <div className="contracts-sheet-menu-head" aria-hidden="true" />
@@ -2175,7 +2241,7 @@ export function ContractsSpreadsheetView({
                       featuredItem={featuredPosition}
                       pinCategory="position"
                     />
-                    <AutocompleteField
+                    <AssignmentField
                       multiline
                       dataSheetRow={rowKey}
                       dataSheetCol={7}
@@ -2183,22 +2249,20 @@ export function ContractsSpreadsheetView({
                       value={row.draft.assignment}
                       onChange={(value) => setNewField(row.id, "assignment", value)}
                       onKeyDown={(event) => handleGridArrowNavigation(event, rowKey, 7)}
-                      items={assignmentItemsForAddress(row.draft.address)}
+                      address={row.draft.address} institutions={allInstitutions}
                       placeholder="Affectation"
                       featuredItem={featuredAssignment}
                       pinCategory="assignment"
                     />
-                    <AutocompleteField
+                    <SalaryField
                       dataSheetRow={rowKey}
                       dataSheetCol={8}
                       className="input contracts-sheet-input"
                       value={row.draft.salaryNumber}
-                      hasError={salaryGridData !== undefined && salaryOutsideGrid(salaryGrid, row.draft.position, parseMoney(row.draft.salaryNumber))}
+                      grid={salaryGrid} position={row.draft.position} checkSalary={salaryGridData !== undefined}
                       placeholder="Ex: 45000"
                       onChange={(value) => setNewField(row.id, "salaryNumber", value)}
                       onKeyDown={(event) => handleGridArrowNavigation(event, rowKey, 8)}
-                      items={approvedSalaries(salaryGrid, row.draft.position).map(s => ({ id: s.toString(), label: s.toString() }))}
-                      showAllOnFocus={approvedSalaries(salaryGrid, row.draft.position).length > 1}
                     />
                     <input
                       data-sheet-row={rowKey}

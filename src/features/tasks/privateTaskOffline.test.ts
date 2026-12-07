@@ -16,6 +16,7 @@ vi.mock("idb-keyval", () => ({
 import {
   replaceCachedPrivateTasks,
   queueOfflineTaskCreation,
+  queueOfflineChecklistChange,
   queueOfflineTaskEdit,
   queueOfflineTaskDeletion,
   queueOfflineTaskStatus,
@@ -164,6 +165,23 @@ describe("private task offline storage", () => {
     const state = await readPrivateTaskOfflineState(user.id, sessionToken);
     expect(state.tasks[0]).toMatchObject({ id: "remote-note", kind: "note", content: "Titre modifié", notes: "Texte modifié" });
     expect(state.outbox[0]).toMatchObject({ type: "edit", taskId: "remote-note", notes: "Texte modifié" });
+  });
+
+  it("merges independent checkmarks in the private cache and queues the complete checklist", async () => {
+    const details = '@mes-taches/1 {"dueDate":"2026-12-05","contracts":[{"nif":"1234567890","id":"contract"}]}\nTexte existant';
+    const created = await queueOfflineTaskCreation(sessionToken, {
+      userId: user.id, userName: user.name, username: user.username, content: "Dossier #1234567890",
+      notes: details + "\n\n- [ ] Signer\n- [ ] Classer", assigneeId: null
+    });
+    await Promise.all(["Signer", "Classer"].map((label, index) =>
+      queueOfflineChecklistChange(user.id, sessionToken, created.id, { index, label, checked: true })
+    ));
+    const state = await readPrivateTaskOfflineState(user.id, sessionToken);
+    const notes = details + "\n\n- [x] Signer\n- [x] Classer";
+    expect(state.tasks[0]).toMatchObject({ content: "Dossier #1234567890", notes, status: "todo" });
+    expect(state.outbox.filter(op => op.type === "edit")).toEqual([
+      expect.objectContaining({ taskId: created.id, content: "Dossier #1234567890", notes })
+    ]);
   });
 
 });

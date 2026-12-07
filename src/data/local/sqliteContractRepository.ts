@@ -9,6 +9,7 @@ import {
 } from "../types";
 import { sqliteApiRequest } from "./sqliteApiClient";
 import { formatFirstName, formatLastName } from "../../lib/format";
+import { bindContractDraft } from "../../features/settings/draftsCache";
 
 export class SqliteContractRepository implements ContractRepository {
   async list(params: ContractListParams): Promise<ContractListResult> {
@@ -33,6 +34,7 @@ export class SqliteContractRepository implements ContractRepository {
   }
 
   async create(input: CreateContractInput): Promise<Contract> {
+    if (input.annee_fiscale && !input.draftId) input = bindContractDraft(input);
     return sqliteApiRequest<Contract>("/contracts", {
       method: "POST",
       body: {
@@ -117,6 +119,10 @@ export class SqliteContractRepository implements ContractRepository {
         expectedUpdatedAt: expected?.updatedAt
       }
     });
+  }
+
+  async restore(id: string, workspaceId: string): Promise<void> {
+    await sqliteApiRequest("/contracts/restore", { method: "POST", body: { id, workspaceId } });
   }
 
   async permanentlyDelete(id: string, workspaceId: string): Promise<void> {

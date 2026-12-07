@@ -1,3 +1,4 @@
+import { AnimatedCount, ResultRows } from "../../app/ui/resultMotion";
 import { useState } from "react";
 import { getFiscalYearForDate } from "../../lib/contractDateFilters";
 import { useFiscalYearFilter } from "../../lib/useFiscalYearFilter";
@@ -47,20 +48,20 @@ export function ListsPage() {
           <div className="lists-search"><ListIcon name="search" /><input type="search" aria-label="Rechercher une liste" placeholder="Nom, visa, personne, NIF…" value={search} onChange={event => { setSearch(event.target.value); selectList(); }} />
             {search && <button className="lists-icon-button" aria-label="Effacer la recherche" onClick={() => { setSearch(""); selectList(); }}><ListIcon name="close" /></button>}
           </div>
-          <div className="lists-status-tabs" role="group" aria-label="État des listes">
+          <div className="lists-status-tabs" role="group" aria-label="Étapes des listes">
             {([{ value: "all", label: "Toutes", count: lists.length }, { value: "open", label: "En préparation", count: lists.filter(list => !list.sealedAt).length }, { value: "sealed", label: "Scellées", count: lists.filter(list => list.sealedAt).length }] as const).map(item =>
               <button key={item.value} aria-pressed={filter === item.value} onClick={() => { setFilter(item.value); selectList(); }}>{item.label}<span>{item.count}</span></button>)}
           </div>
-          <div className="lists-browser-filter"><span>{filtered.length} liste{filtered.length > 1 ? "s" : ""}</span>
+          <div className="lists-browser-filter"><span><AnimatedCount value={filtered.length} /> liste{filtered.length > 1 ? "s" : ""}</span>
             <select className="select" aria-label="Durée des listes" value={duration} onChange={event => { setDuration(event.target.value); selectList(); }}>
               <option value="">Toutes les durées</option>{Array.from({ length: 12 }, (_, index) => <option key={index + 1} value={index + 1}>{index + 1} mois</option>)}
             </select>
           </div>
         </div>
         <div className="lists-browser-items" aria-busy={query.isPending}>
-          {query.isPending ? <p className="lists-empty" role="status">Chargement des listes…</p> : !filtered.length ? <div className="lists-empty"><ListIcon name="inventory_2" /><h2>{lists.length ? "Aucun résultat" : "Aucune liste"}</h2>
+          {query.isPending ? <p className="lists-empty" role="status">Chargement des listes…</p> : <ResultRows empty={<div className="lists-empty"><ListIcon name="inventory_2" /><h2>{lists.length ? "Aucun résultat" : "Aucune liste"}</h2>
             {lists.length > 0 && <button className="btn btn-outline" onClick={resetFilters}>Réinitialiser les filtres</button>}
-          </div> : filtered.map(list => <ListSummary key={list.id} list={list} active={selected?.id === list.id} onClick={() => selectList(list.id)} />)}
+          </div>}>{filtered.map(list => <ListSummary key={list.id} list={list} active={selected?.id === list.id} onClick={() => selectList(list.id)} />)}</ResultRows>}
         </div>
       </aside>}
       {selected ? <ListDetail key={selected.id} list={selected} onBack={() => selectList()} onDeleted={() => selectList()} />

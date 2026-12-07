@@ -1,3 +1,4 @@
+import { AnimatedCount, ResultRows } from "../../app/ui/resultMotion";
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../auth/auth';
 import type { InstitutionSuggestion } from '../../data/local/suggestionsDb';
@@ -69,15 +70,14 @@ export function InstitutionsPage() {
       <select className="input" aria-label="Département" value={department} onChange={e => {setDepartment(e.target.value);setCommune('');}}><option value="">Tous les départements</option>{DEPARTMENTS.map(d => <option key={d}>{d}</option>)}</select>
       <select className="input" aria-label="Commune" value={commune} onChange={e => setCommune(e.target.value)}><option value="">Toutes les communes</option>{communes.map(c => <option key={c}>{c}</option>)}</select>
       <select className="input" aria-label="Type d’institution" value={type} onChange={e => setType(e.target.value)}><option value="">Tous les types</option>{INSTITUTION_TYPES.map(t => <option key={t}>{t}</option>)}<option value="unknown">Non renseigné</option></select>
-      <span className="institutions-count">{rows.length} {rows.length === 1 ? 'institution' : 'institutions'}</span>
+      <span className="institutions-count"><AnimatedCount value={rows.length} /> {rows.length === 1 ? 'institution' : 'institutions'}</span>
     </div>
     {isLoading && <p role="status">Chargement…</p>}
     {error && <div role="alert">Institutions indisponibles. <button className="btn" onClick={() => void refetch()}>Réessayer</button></div>}
     {canEdit && prepositions.error && <div role="alert">Prépositions indisponibles. <button className="btn" onClick={() => void prepositions.refetch()}>Réessayer</button></div>}
-    <div className="institutions-table"><table><thead><tr><th>Institution</th><th>Département</th><th>Commune</th><th>Type</th>{canEdit && <th aria-label="Actions" />}</tr></thead><tbody>
+    <div className="institutions-table"><table><thead><tr><th>Institution</th><th>Département</th><th>Commune</th><th>Type</th>{canEdit && <th aria-label="Actions" />}</tr></thead><ResultRows as="tbody" empty={!isLoading && <tr><td colSpan={canEdit ? 5 : 4}>Aucune institution</td></tr>}>
       {rows.map(entry => <tr key={entry.id}><td>{entry.label}</td><td>{entry.department || '—'}</td><td>{entry.commune || '—'}</td><td>{institutionType(entry) || '—'}</td>{canEdit && <td><button className="btn" aria-label={`Modifier ${entry.label}`} onClick={() => edit(entry)}>Modifier</button><button type="button" className="btn institution-delete" aria-label={`Supprimer ${entry.label}`} title="Supprimer l’institution" onClick={() => { setRemoving(entry); setFailure(''); }}><span className="material-symbols-rounded" aria-hidden="true">delete</span></button></td>}</tr>)}
-      {!isLoading && !rows.length && <tr><td colSpan={canEdit ? 5 : 4}>Aucune institution</td></tr>}
-    </tbody></table></div>
+    </ResultRows></table></div>
     {removing && <DeleteInstitutionDialog entry={removing} pending={deleting} failure={failure} onCancel={() => setRemoving(null)} onConfirm={() => void deleteInstitution()} />}
     {editing && <div className="institutions-overlay"><form ref={editor} className="institutions-editor" role="dialog" aria-modal="true" aria-labelledby="institution-edit-title" onSubmit={submit} onKeyDown={event => {
       if(event.key === 'Escape' && !saving) setEditing(null);

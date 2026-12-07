@@ -1,4 +1,5 @@
 import { flushPrivateTaskOutbox } from "./privateTaskSync";
+import type { ChecklistChange } from "./taskChecklist";
 import {
   useMutation,
   useQuery,
@@ -17,6 +18,7 @@ import { isOfflineFailure } from "../../data/local/offlineStore";
 import { useAuth } from "../auth/auth";
 import {
   queueOfflineTaskCreation,
+  queueOfflineChecklistChange,
   queueOfflineTaskEdit,
   queueOfflineTaskDeletion,
   queueOfflineTaskStatus,
@@ -143,7 +145,7 @@ export function getTaskErrorMessage(error: unknown) {
     return "Ce compte n’est plus disponible.";
   }
   if (/TASK_STATUS_INVALID/.test(message)) {
-    return "Cet état de tâche n’est pas valide.";
+    return "L’étape de la tâche n’est pas valide.";
   }
   return message || "Une erreur inattendue est survenue.";
 }
@@ -408,9 +410,13 @@ export function useEditPrivateTask() {
   const queryClient = useQueryClient();
   return useMutation({
     networkMode: "always",
-    mutationFn: async ({ taskId, content, notes }: { taskId: string; content: string; notes: string }) => {
+    mutationFn: async (edit: { taskId: string; content: string; notes: string } | { taskId: string; change: ChecklistChange }) => {
       const currentUser = requireTaskUser(user);
-      await queueOfflineTaskEdit(currentUser.id, currentUser.taskSessionToken, taskId, content, notes);
+      if ("change" in edit) {
+        await queueOfflineChecklistChange(currentUser.id, currentUser.taskSessionToken, edit.taskId, edit.change);
+      } else {
+        await queueOfflineTaskEdit(currentUser.id, currentUser.taskSessionToken, edit.taskId, edit.content, edit.notes);
+      }
       notifyTaskQueued();
       return readCachedPrivateTasks(currentUser.id, currentUser.taskSessionToken);
     },

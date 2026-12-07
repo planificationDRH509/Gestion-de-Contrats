@@ -383,7 +383,7 @@
   background: color-mix(in srgb, var(--accent) 7%, var(--panel));
 }
 
-.contracts-data-sheet .contracts-sheet-cell:focus-within {
+.contracts-data-sheet .contracts-sheet-cell:has(button:focus-visible) {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }

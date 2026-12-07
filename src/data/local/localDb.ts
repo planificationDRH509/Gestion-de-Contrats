@@ -1,3 +1,4 @@
+import { migrateLegacyDraft } from "../../lib/drafts";
 import { withBrowserLock } from "../../lib/browserLock";
 import { migrateLegacyContract } from "../../features/settings/ministersCache";
 import {
@@ -192,7 +193,7 @@ function normalizeDb(value: LocalDb): LocalDb {
       : [],
     contracts: Array.isArray(value.contracts)
       ? value.contracts.map((contract) => ({
-          ...migrateLegacyContract(contract),
+          ...migrateLegacyDraft(migrateLegacyContract(contract)),
           salaryText: numberToFrenchWords(contract.salaryNumber),
           dossierId: resolveDossierId(value, contract.workspaceId, contract.dossierId),
           durationMonths: contract.durationMonths ?? 12,
@@ -223,7 +224,7 @@ function normalizeDb(value: LocalDb): LocalDb {
       // Legacy bulk edits did not capture base versions. Split them so each can
       // be compared and resolved independently instead of blindly replayed.
       const p = item.payload;
-      if (item.type === "contract.create") item = { ...item, payload: migrateLegacyContract(p) };
+      if (item.type === "contract.create") item = { ...item, payload: migrateLegacyDraft(migrateLegacyContract(p)) };
       if (item.type === "contract.update" && !p.id && !p.status && Array.isArray(p.contractIds)) {
         return p.contractIds.map((id, index) => ({ ...item, id: `${item.id}:${id}`,
           sequence: (item.sequence ?? 0) + index / (p.contractIds as unknown[]).length,
@@ -406,6 +407,20 @@ export function selectDb<T>(selector: (db: LocalDb) => T): T {
   return cloneValue(selector(getMemoryDb()));
 }
 
+function commitLocalSnapshot(snapshot: LocalDb, cacheOnly?: boolean, userKeys?: Set<string>) {
+  memoryRevision += 1;
+  memoryDb = snapshot;
+  localStorage.setItem(INIT_MARKER_KEY, "1");
+  void queueIndexedDbWrite(snapshot, cacheOnly, userKeys);
+}
+
+/** A pin appends one outbox row and leaves the existing normalized data intact. */
+export function appendLocalPin(item: OutboxItem & { type: "pin.set" }) {
+  const current = getMemoryDb();
+  const snapshot = { ...current, outbox: [...current.outbox, cloneValue(item)] };
+  commitLocalSnapshot(snapshot, false, new Set([`outbox:${item.id}`]));
+}
+
 export function saveDb(db: LocalDb, options: { cacheOnly?: boolean } = {}) {
   const base = snapshotBases.get(db);
   if (base && memoryDb && base !== memoryDb) {
@@ -425,10 +440,7 @@ export function saveDb(db: LocalDb, options: { cacheOnly?: boolean } = {}) {
     const after = flattenDatabase(db);
     userKeys = new Set([...before.keys(), ...after.keys()].filter(key => !equalRecords(before.get(key), after.get(key))));
   }
-  memoryRevision += 1;
-  memoryDb = normalizeDb(cloneDb(db));
-  localStorage.setItem(INIT_MARKER_KEY, "1");
-  void queueIndexedDbWrite(memoryDb, options.cacheOnly, userKeys);
+  commitLocalSnapshot(normalizeDb(cloneDb(db)), options.cacheOnly, userKeys);
 }
 
 export async function flushLocalDbWrites(): Promise<void> {

@@ -1,3 +1,4 @@
+import { initializeDrafts, readDrafts, selectContractDraft, manageDrafts } from "./drafts";
 import { initializeMinisters, readMinisters, readContractMinister, selectContractMinister, manageMinisters } from "./ministers";
 import { assertContractDuration } from "../src/lib/contractDuration";
 import { numberToFrenchWords } from "../src/lib/numberToFrenchWords";
@@ -35,7 +36,7 @@ type HistoryPayload = {
   createdBy: AuditActor;
   entries: Array<{
     id: string;
-    action: "creation" | "modification" | "status" | "dossier" | "duration" | "comment" | "deletion";
+    action: "creation" | "modification" | "status" | "dossier" | "duration" | "comment" | "deletion" | "restoration";
     at: string;
     actor: AuditActor;
     changes: AuditChange[];
@@ -86,6 +87,7 @@ type ContractListPayload = {
 
 type ContractRow = {
   ministre_id: string;
+  draft_id: string;
   id_contrat: string;
   workspace_id: string;
   dossier_id: string | null;
@@ -567,7 +569,8 @@ function normalizeAuditAction(value: unknown): HistoryPayload["entries"][number]
     action === "dossier" ||
     action === "duration" ||
     action === "comment" ||
-    action === "deletion"
+    action === "deletion" ||
+    action === "restoration"
   ) {
     return action;
   }
@@ -632,6 +635,7 @@ function mapDossier(row: RawRecord) {
 function mapContract(row: ContractRow) {
   return {
     id: row.id_contrat,
+    draftId: row.draft_id,
     ministerId: row.ministre_id,
     minister: readContractMinister(getDb(), row.ministre_id),
     workspaceId: row.workspace_id,
@@ -1028,6 +1032,7 @@ function getDb(): DatabaseSync {
 
   migrateSalaryText(db, filePath);
   initializeMinisters(db);
+  initializeDrafts(db);
   initializeContractLists(db);
   cachedDb = db;
   return db;
@@ -1134,7 +1139,7 @@ function buildContractRows(
   const rows = db
     .prepare(`
       SELECT
-        c.id_contrat, c.ministre_id,
+        c.id_contrat, c.ministre_id, c.draft_id,
         c.workspace_id,
         c.dossier_id,
         c.nif,
@@ -1225,6 +1230,15 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
   if (pathname === `${API_PREFIX}/health` && method === "GET") {
     sendJson(res, 200, { ok: true, provider: "sqlite", path: getDbFilePath() });
     return;
+  }
+
+  if (pathname === `${API_PREFIX}/drafts`) {
+    if (method === "GET") { sendJson(res, 200, readDrafts(db)); return; }
+    if (method === "POST") {
+      const input = await parseBody(req);
+      sendJson(res, 200, manageDrafts(db, input, operatorFromRequest(req).role));
+      return;
+    }
   }
 
   if (pathname === `${API_PREFIX}/ministers`) {
@@ -2217,6 +2231,7 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
       INSERT INTO contrat (
         id_contrat,
         ministre_id,
+        draft_id,
         nif,
         duree_contrat,
         annee_fiscale,
@@ -2235,6 +2250,7 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
       ) VALUES (
         :id_contrat,
         :ministre_id,
+        :draft_id,
         :nif,
         :duree_contrat,
         :annee_fiscale,
@@ -2254,6 +2270,7 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
     `).run({
       id_contrat: id,
       ministre_id: selectContractMinister(db, asNullableString(body.ministerId)),
+      draft_id: selectContractDraft(db, asNullableString(body.draftId)),
       nif,
       duree_contrat: durationMonths,
       annee_fiscale: fiscalYear,
@@ -2273,7 +2290,7 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
     const createdRow = db
       .prepare(`
         SELECT
-          c.id_contrat, c.ministre_id,
+          c.id_contrat, c.ministre_id, c.draft_id,
           c.workspace_id,
           c.dossier_id,
           c.nif,
@@ -2544,6 +2561,43 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
     return;
   }
 
+  if (pathname === `${API_PREFIX}/contracts/restore` && method === "POST") {
+    const operator = operatorFromRequest(req);
+    if (operator.role !== "admin") throw new HttpError(403, "Restauration réservée aux administrateurs.");
+    const body = await parseBody(req);
+    const id = asString(body.id);
+    const workspaceId = asString(body.workspaceId);
+    if (!id || !workspaceId) throw new HttpError(400, "id et workspaceId sont obligatoires.");
+
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      const contract = db.prepare(`
+        SELECT nif, annee_fiscale, deleted_at, historique_saisie FROM contrat
+        WHERE id_contrat = ? AND workspace_id = ? AND deleted_at IS NOT NULL
+      `).get(id, workspaceId);
+      if (!contract) throw new HttpError(409, "Ce contrat n’est plus dans la corbeille. Actualisez la page.");
+      const duplicate = db.prepare(`
+        SELECT id_contrat FROM contrat WHERE workspace_id = ? AND nif = ? AND annee_fiscale = ? AND deleted_at IS NULL
+      `).get(workspaceId, contract.nif, contract.annee_fiscale);
+      if (duplicate) throw new HttpError(409, `Le contrat ${duplicate.id_contrat} est déjà actif pour ce NIF et cette année fiscale.`);
+      const timestamp = nowIso();
+      const history = parseHistory(asNullableString(contract.historique_saisie));
+      appendHistoryEntry(history, operator, "restoration", [{
+        field: "deletedAt", previousValue: asString(contract.deleted_at), newValue: null
+      }], timestamp);
+      db.prepare(`
+        UPDATE contrat SET deleted_at = NULL, historique_saisie = ?, updated_at = ?
+        WHERE id_contrat = ? AND workspace_id = ? AND deleted_at IS NOT NULL
+      `).run(JSON.stringify(history), timestamp, id, workspaceId);
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+    sendJson(res, 200, { ok: true });
+    return;
+  }
+
   if (pathname === `${API_PREFIX}/contracts/permanent-delete` && method === "POST") {
     if (operatorFromRequest(req).role !== "admin") {
       throw new HttpError(403, "Suppression définitive réservée aux administrateurs.");
@@ -2573,7 +2627,7 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
     const row = db
       .prepare(`
         SELECT
-          c.id_contrat, c.ministre_id,
+          c.id_contrat, c.ministre_id, c.draft_id,
           c.workspace_id,
           c.dossier_id,
           c.nif,
@@ -2625,6 +2679,8 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
     }
 
     if (body.expectedUpdatedAt !== undefined && (current.updated_at || current.created_at) !== body.expectedUpdatedAt) throw new HttpError(409, "Le contrat a changé.");
+
+    if (body.draftId !== undefined && body.draftId !== current.draft_id) throw new HttpError(400, "Le draft d’un contrat existant ne peut pas être remplacé.");
 
     const nextNif = asNullableString(body.nif) ?? asString(current.nif);
     if (!nextNif) {
@@ -2759,7 +2815,7 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
     const updatedRow = db
       .prepare(`
         SELECT
-          c.id_contrat, c.ministre_id,
+          c.id_contrat, c.ministre_id, c.draft_id,
           c.workspace_id,
           c.dossier_id,
           c.nif,

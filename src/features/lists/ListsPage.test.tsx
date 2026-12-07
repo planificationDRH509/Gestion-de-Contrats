@@ -47,7 +47,7 @@ describe('ListsPage', () => {
     await userEvent.click(screen.getByRole('button',{name:'Effacer la recherche'}));
     await userEvent.selectOptions(screen.getByLabelText('Durée des listes'),'9');
     expect(screen.getByRole('heading',{name:'LOT-0'})).toBeInTheDocument();
-    await userEvent.click(within(screen.getByRole('group',{name:'État des listes'})).getByRole('button',{name:/En préparation/}));
+    await userEvent.click(within(screen.getByRole('group',{name:'Étapes des listes'})).getByRole('button',{name:/En préparation/}));
     expect(screen.getByText('Aucun résultat')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button',{name:'Réinitialiser les filtres'}));
     expect(screen.getAllByRole('button',{name:/LOT-/})).toHaveLength(2);

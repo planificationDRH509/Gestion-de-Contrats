@@ -1,3 +1,4 @@
+import { AnimatedCount, ResultRows } from "../../app/ui/resultMotion";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Dossier } from "../../data/types";
@@ -139,7 +140,7 @@ export function DossiersInlinePanel({ workspaceId, canManage, onDossierCreated, 
       </div>
     </div>
     <div className="dossiers-navigation">
-      <div className="dossiers-tabs" role="group" aria-label="État des dossiers">
+      <div className="dossiers-tabs" role="group" aria-label="Étapes des dossiers">
         {views.map(item => <button key={item.id} type="button" aria-pressed={view === item.id}
           className={view === item.id ? "is-active" : ""} onClick={() => setView(item.id)}>
           {item.label}<span>{byView[item.id].length}</span>
@@ -164,12 +165,12 @@ export function DossiersInlinePanel({ workspaceId, canManage, onDossierCreated, 
     <div className="dossiers-collection" aria-busy={isLoading}>
       <div className="dossiers-table-head" aria-hidden="true"><span>Dossier</span><span>Contrats</span><span>Échéance</span><span /></div>
       {isLoading ? <div className="dossiers-loading" role="status">Chargement des dossiers…</div>
-        : displayed.length === 0 ? <div className="dossiers-empty">
+        : <ResultRows as="ul" className="dossiers-rows" empty={<li className="dossiers-empty">
           <Icon name={query ? "search_off" : "folder_open"} />
           <h2>{query ? "Aucun résultat" : view === "archived" ? "Aucun dossier archivé" : view === "classified" ? "Aucun dossier classé" : "Aucun dossier"}</h2>
           {(query || view !== "active") && <button className="btn btn-outline" onClick={resetFilters}>Réinitialiser les filtres</button>}
           {!query && view === "active" && canCreate && <button className="btn btn-primary" onClick={() => setForm("create")}>Créer un dossier</button>}
-        </div> : <ul className="dossiers-rows">
+        </li>}>
           {displayed.map(dossier => {
             const count = metrics[dossier.id];
             return <li key={dossier.id} className={`dossiers-row${dossier.id === createdId ? " is-new" : ""}`}>
@@ -194,9 +195,9 @@ export function DossiersInlinePanel({ workspaceId, canManage, onDossierCreated, 
               <button className="dossiers-icon-button dossiers-detail-trigger" aria-label={`Détails de ${dossier.name}`} title="Détails du dossier" onClick={() => showDetails(dossier.id)}><Icon name="more_horiz" /></button>
             </li>;
           })}
-        </ul>}
+        </ResultRows>}
     </div>
-    {!isLoading && displayed.length > 0 && <div className="dossiers-result-count" role="status">{displayed.length} dossier{displayed.length > 1 ? "s" : ""}{search && ` pour « ${query.trim()} »`}</div>}
+    {!isLoading && displayed.length > 0 && <div className="dossiers-result-count" role="status"><AnimatedCount value={displayed.length} /> dossier{displayed.length > 1 ? "s" : ""}{search && ` pour « ${query.trim()} »`}</div>}
 
     {selected && !form && <DossierDialog title={selected.name} drawer busy={busy} onClose={closeDetails}>
       <div className="dossiers-detail-body">

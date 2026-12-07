@@ -81,3 +81,29 @@ export function useRemoveTagFromContract() {
     },
   });
 }
+
+export function useChangeContractTagAssignments() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    networkMode: "always",
+    mutationFn: ({ action, workspaceId, contractIds, tagId }: {
+      action: "add" | "remove";
+      workspaceId: string;
+      contractIds: string[];
+      tagId: string;
+    }) => Promise.allSettled(contractIds.map(id => action === "remove"
+      ? provider.tags.removeFromContract(workspaceId, id, tagId)
+      : provider.tags.assignToContract(workspaceId, id, tagId))),
+    onSuccess: async (results, { contractIds }) => {
+      const changed = new Set(contractIds.filter((_, index) => results[index].status === "fulfilled"));
+      if (!changed.size) return;
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["contracts"] }),
+        queryClient.invalidateQueries({
+          queryKey: ["contract"],
+          predicate: query => changed.has(String(query.queryKey[1]))
+        })
+      ]);
+    }
+  });
+}

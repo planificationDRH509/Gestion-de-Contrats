@@ -1,5 +1,7 @@
+import { AnimatedCount, ResultRows } from "../../app/ui/resultMotion";
 import {
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -8,6 +10,11 @@ import {
   type KeyboardEvent
 } from "react";
 import { useAuth } from "../auth/auth";
+import { Link } from "react-router-dom";
+import { getTodayDateInputValue } from "../../lib/contractDateFilters";
+import { readTaskDetails, writeTaskDetails, type TaskContractRef } from "./taskDetails";
+import { ChecklistEditor, TaskChecklist } from "./TaskChecklistFields";
+import { readChecklist, writeChecklist, type ChecklistChange, type ChecklistItem } from "./taskChecklist";
 import type {
   PersonalTask,
   TaskRecipient,
@@ -17,6 +24,9 @@ import {
   filterTaskRecipients,
   findActiveContractTag,
   findActiveMention,
+  extractContractTags,
+  contractTagMatches,
+  normalizeContractNif,
   insertContractTag,
   insertRecipientMention,
   type ActiveContractTag,
@@ -40,11 +50,10 @@ type TaskView = "list" | "kanban";
 const TASK_COLUMNS: Array<{
   status: TaskStatus;
   label: string;
-  icon: string;
 }> = [
-  { status: "todo", label: "À faire", icon: "radio_button_unchecked" },
-  { status: "in_progress", label: "En cours", icon: "pending" },
-  { status: "done", label: "Terminées", icon: "task_alt" }
+  { status: "todo", label: "À faire" },
+  { status: "in_progress", label: "En cours" },
+  { status: "done", label: "Terminées" }
 ];
 
 const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
@@ -60,9 +69,21 @@ const taskDateFormatter = new Intl.DateTimeFormat("fr-HT", {
   minute: "2-digit"
 });
 
-function noteText(note: PersonalTask) {
-  if (!note.notes) return note.content;
-  return note.notes.startsWith(note.content) ? note.notes : `${note.content}\n\n${note.notes}`;
+function noteText(note: PersonalTask, body: string) {
+  if (!body) return note.content;
+  return body.startsWith(note.content) ? body : `${note.content}\n\n${body}`;
+}
+
+function creationNotice(recipient: TaskRecipient | null, queued: boolean) {
+  if (queued && !navigator.onLine) {
+    return recipient
+      ? `Tâche enregistrée hors ligne. Elle sera transmise à ${recipient.fullName} à la reconnexion.`
+      : "Tâche enregistrée hors ligne. Elle sera synchronisée à la reconnexion.";
+  }
+  if (!recipient) return "Tâche ajoutée à votre liste privée.";
+  return queued
+    ? `Envoi à ${recipient.fullName} en attente de synchronisation.`
+    : `Tâche transmise à ${recipient.fullName}.`;
 }
 
 export function TasksPage() {
@@ -77,58 +98,98 @@ export function TasksPage() {
   const [editingTask, setEditingTask] = useState<PersonalTask | null>(null);
   const [editContent, setEditContent] = useState("");
   const [editNotes, setEditNotes] = useState("");
+  const [editItems, setEditItems] = useState<ChecklistItem[]>([]);
+  const [draftItems, setDraftItems] = useState<ChecklistItem[]>([]);
+  const [draftDueDate, setDraftDueDate] = useState("");
+  const [editDueDate, setEditDueDate] = useState("");
+  const [draftContracts, setDraftContracts] = useState<TaskContractRef[]>([]);
+  const [pendingCheck, setPendingCheck] = useState<(ChecklistChange & { taskId: string }) | null>(null);
   const [search, setSearch] = useState("");
   const [noteSearch, setNoteSearch] = useState("");
   const [newNote, setNewNote] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const composerRef = useRef<HTMLDialogElement>(null);
+  const [section, setSection] = useState<"tasks" | "notes">(
+    () => window.location.hash === "#notes-heading" ? "notes" : "tasks"
+  );
+  const [editorError, setEditorError] = useState<string | null>(null);
 
   const isNoteEditor = newNote || editingTask?.kind === "note";
   const editorText = isNoteEditor ? editNotes : editContent;
+  const canSaveEdit = Boolean(editorText.trim() || editItems.some(item => item.label.trim()));
 
   function closeEditor() {
     if (editTask.isPending || createTask.isPending) return;
-    const changed = isNoteEditor
-      ? editNotes !== (editingTask ? noteText(editingTask) : "")
-      : editContent !== (editingTask?.content ?? "");
+    const original = readChecklist(editingTask?.notes);
+    const originalText = isNoteEditor && editingTask ? noteText(editingTask, original.body) : editingTask?.content ?? "";
+    const changed = editorText !== originalText || writeChecklist("", original.items) !== writeChecklist("", editItems)
+      || (!isNoteEditor && editDueDate !== readTaskDetails(editingTask?.notes).dueDate);
     if (changed && !window.confirm("Abandonner les modifications ?")) return;
     dialogRef.current?.close();
     setEditingTask(null);
   }
 
   function openEditor(task: PersonalTask) {
-    setActionError(null);
+    setEditorError(null);
     setNewNote(false);
     setEditingTask(task);
+    const details = readTaskDetails(task.notes);
+    const { body, items } = task.kind === "note" ? readChecklist(task.notes) : details;
+    setEditDueDate(details.dueDate);
+    setEditItems(items);
     setEditContent(task.content);
-    setEditNotes(task.kind === "note" ? noteText(task) : "");
+    setEditNotes(task.kind === "note" ? noteText(task, body) : body);
     dialogRef.current?.showModal();
+  }
+
+  function openCreate() {
+    setEditorError(null);
+    if (section === "tasks") {
+      composerRef.current?.showModal();
+      textareaRef.current?.focus();
+    } else {
+      setNewNote(true);
+      setEditingTask(null);
+      setEditNotes("");
+      setEditItems([]);
+      dialogRef.current?.showModal();
+    }
   }
 
   async function saveEdit(event: FormEvent) {
     event.preventDefault();
-    if ((!editingTask && !newNote) || !editorText.trim() || editTask.isPending || createTask.isPending) return;
-    setActionError(null);
-    const text = editorText.trim();
+    if ((!editingTask && !newNote) || !canSaveEdit || editTask.isPending || createTask.isPending) return;
+    setEditorError(null);
+    const text = editorText.trim() || "Liste à cocher";
     const content = isNoteEditor ? text.split("\n")[0].slice(0, 1000) : text;
+    const notes = isNoteEditor ? writeChecklist(text, editItems)
+      : writeTaskDetails(content, editNotes, editItems, editDueDate, readTaskDetails(editingTask?.notes).contracts);
+    if (notes.length > 10000) {
+      setEditorError("Le texte et les éléments à cocher dépassent la limite de 10 000 caractères.");
+      return;
+    }
     try {
       if (newNote) {
-        await createTask.mutateAsync({ content, notes: text, kind: "note", assigneeId: null });
+        await createTask.mutateAsync({ content, notes, kind: "note", assigneeId: null });
       } else if (editingTask) {
-        await editTask.mutateAsync({ taskId: editingTask.id, content, notes: isNoteEditor ? text : "" });
+        await editTask.mutateAsync({ taskId: editingTask.id, content, notes });
       }
       dialogRef.current?.close();
       setEditingTask(null);
-    } catch (error) { setActionError(getTaskErrorMessage(error)); }
+    } catch (error) { setEditorError(getTaskErrorMessage(error)); }
   }
 
   const [draft, setDraft] = useState("");
+  const canCreateTask = Boolean(draft.trim() || draftItems.some(item => item.label.trim()));
   const [recipient, setRecipient] = useState<TaskRecipient | null>(null);
   const [activeMention, setActiveMention] = useState<ActiveMention | null>(null);
   const [activeContractTag, setActiveContractTag] = useState<ActiveContractTag | null>(null);
   const [selectedContract, setSelectedContract] = useState<TaskContractSuggestion | null>(null);
   const [highlightedIndex, setHighlightedIndex] = useState(0);
   const [filter, setFilter] = useState<TaskFilter>("all");
-  const [view, setView] = useState<TaskView>("list");
+  const [dueOnly, setDueOnly] = useState(false);
+  const [today, setToday] = useState(() => getTodayDateInputValue());
+  const [view, setView] = useState<TaskView>("kanban");
   const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
   const [dragTargetStatus, setDragTargetStatus] = useState<TaskStatus | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -149,18 +210,45 @@ export function TasksPage() {
   const contractSuggestions = contractSuggestionsQuery.data ?? [];
   const allItems = tasksQuery.data ?? [];
   const tasks = allItems.filter(task => task.kind !== "note");
-  const notes = allItems.filter(task => task.kind === "note" && `${task.content} ${task.notes ?? ""}`.toLocaleLowerCase().includes(noteSearch.toLocaleLowerCase().trim()));
-  const todoCount = tasks.filter((task) => task.status === "todo").length;
-  const inProgressCount = tasks.filter((task) => task.status === "in_progress").length;
-  const completedCount = tasks.filter((task) => task.status === "done").length;
-  const visibleTasks = tasks.filter((task) => {
+  const detailsByTask = useMemo(() => new Map((tasksQuery.data ?? [])
+    .filter(task => task.kind !== "note").map(task => [task.id, readTaskDetails(task.notes)])), [tasksQuery.data]);
+  const eligibleTasks = dueOnly ? tasks.filter(task => {
+    const due = detailsByTask.get(task.id)?.dueDate;
+    return task.status !== "done" && due && due <= today;
+  }) : tasks;
+  const notes = allItems.filter(task => task.kind === "note");
+  const visibleNotes = notes.filter(note => `${note.content} ${note.notes ?? ""}`.toLocaleLowerCase().includes(noteSearch.trim().toLocaleLowerCase()));
+  const counts = { all: eligibleTasks.length, todo: 0, in_progress: 0, done: 0 };
+  for (const task of eligibleTasks) counts[task.status]++;
+  const visibleTasks = eligibleTasks.filter((task) => {
+    const details = detailsByTask.get(task.id)!;
     return (view === "kanban" || filter === "all" || task.status === filter)
-      && `${task.content} ${task.notes ?? ""}`.toLocaleLowerCase().includes(search.toLocaleLowerCase().trim());
+      && `${task.content} ${details.body} ${details.items.map(item => item.label).join(" ")}`.toLocaleLowerCase().includes(search.toLocaleLowerCase().trim());
   });
+
+  useEffect(() => {
+    let timer: number;
+    function refreshDay() {
+      const now = new Date();
+      setToday(getTodayDateInputValue(now));
+      const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+      window.clearTimeout(timer);
+      timer = window.setTimeout(refreshDay, midnight.getTime() - now.getTime());
+    }
+    refreshDay();
+    window.addEventListener("focus", refreshDay);
+    return () => { window.clearTimeout(timer); window.removeEventListener("focus", refreshDay); };
+  }, []);
 
   const sessionUnavailable = !user?.taskSessionToken;
   const queryError = tasksQuery.error ?? recipientsQuery.error;
-  const isBusy = createTask.isPending || setStatus.isPending || deleteTask.isPending || editTask.isPending;
+  const isBusy = createTask.isPending || setStatus.isPending || deleteTask.isPending || editTask.isPending || pendingCheck !== null;
+
+  useEffect(() => {
+    const onHashChange = () => setSection(window.location.hash === "#notes-heading" ? "notes" : "tasks");
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
 
   useEffect(() => {
     const handleOnline = () => setIsOnline(true);
@@ -207,8 +295,10 @@ export function TasksPage() {
     if (recipient && !value.includes(`@${recipient.username}`)) {
       setRecipient(null);
     }
-    if (selectedContract && !value.includes(`#${selectedContract.nif}`)) {
-      setSelectedContract(null);
+    if (selectedContract || draftContracts.length) {
+      const remaining = new Set(extractContractTags(value).map(normalizeContractNif));
+      if (selectedContract && !remaining.has(normalizeContractNif(selectedContract.nif))) setSelectedContract(null);
+      setDraftContracts(current => current.filter(ref => remaining.has(normalizeContractNif(ref.nif))));
     }
   }
 
@@ -230,6 +320,8 @@ export function TasksPage() {
     const inserted = insertContractTag(draft, activeContractTag, nextContract.nif);
     setDraft(inserted.value);
     setSelectedContract(nextContract);
+    setDraftContracts(current => [...current.filter(ref => ref.id !== nextContract.id),
+      { nif: nextContract.nif, id: nextContract.id }]);
     setActiveContractTag(null);
 
     window.requestAnimationFrame(() => {
@@ -238,7 +330,29 @@ export function TasksPage() {
     });
   }
 
+  function startToken(token: "@" | "#") {
+    const field = textareaRef.current;
+    if (!field) return;
+    const before = draft.slice(0, field.selectionStart);
+    const prefix = before && !/\s$/.test(before) ? ` ${token}` : token;
+    const caret = before.length + prefix.length;
+    const value = before + prefix + draft.slice(field.selectionEnd);
+    if (value.length > 1000) return;
+    setDraft(value);
+    updateComposerTokens(value, caret);
+    requestAnimationFrame(() => {
+      field.focus();
+      field.setSelectionRange(caret, caret);
+    });
+  }
+
   function handleComposerKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key === "Escape" && (activeMention || activeContractTag)) {
+      event.preventDefault();
+      setActiveMention(null);
+      setActiveContractTag(null);
+      return;
+    }
     const activeSuggestions = activeMention
       ? suggestions
       : activeContractTag
@@ -269,12 +383,6 @@ export function TasksPage() {
         }
         return;
       }
-      if (event.key === "Escape") {
-        event.preventDefault();
-        setActiveMention(null);
-        setActiveContractTag(null);
-        return;
-      }
     }
 
     if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
@@ -285,14 +393,20 @@ export function TasksPage() {
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    const content = draft.trim();
-    if (!content || createTask.isPending) return;
+    if (!canCreateTask || createTask.isPending) return;
+    const content = draft.trim() || "Liste à cocher";
+    const notes = writeTaskDetails(content, "", draftItems, draftDueDate, draftContracts);
+    if (notes.length > 10000) {
+      setEditorError("La liste à cocher dépasse la limite de 10 000 caractères.");
+      return;
+    }
 
-    setActionError(null);
+    setEditorError(null);
     setNotice(null);
     try {
       const result = await createTask.mutateAsync({
         content,
+        ...(notes ? { notes } : {}),
         assigneeId: recipient?.id ?? null
       });
       const queued = Boolean(
@@ -302,22 +416,18 @@ export function TasksPage() {
         result.queued
       );
       setDraft("");
+      setDraftItems([]);
+      setDraftDueDate("");
+      setDraftContracts([]);
       setActiveMention(null);
       setActiveContractTag(null);
       setRecipient(null);
       setSelectedContract(null);
-      setNotice(
-        queued
-          ? recipient
-            ? `Tâche enregistrée hors ligne. Elle sera transmise à ${recipient.fullName} à la reconnexion.`
-            : "Tâche enregistrée hors ligne. Elle sera synchronisée à la reconnexion."
-          : recipient
-            ? `Tâche transmise à ${recipient.fullName}.`
-            : "Tâche ajoutée à votre liste privée."
-      );
+      composerRef.current?.close();
+      setNotice(creationNotice(recipient, queued));
       window.setTimeout(() => setNotice(null), 3500);
     } catch (error) {
-      setActionError(getTaskErrorMessage(error));
+      setEditorError(getTaskErrorMessage(error));
     }
   }
 
@@ -327,6 +437,18 @@ export function TasksPage() {
       await setStatus.mutateAsync({ taskId, status });
     } catch (error) {
       setActionError(getTaskErrorMessage(error));
+    }
+  }
+
+  async function changeChecklist(taskId: string, change: ChecklistChange) {
+    setActionError(null);
+    setPendingCheck({ taskId, ...change });
+    try {
+      await editTask.mutateAsync({ taskId, change });
+    } catch (error) {
+      setActionError(getTaskErrorMessage(error));
+    } finally {
+      setPendingCheck(null);
     }
   }
 
@@ -346,7 +468,7 @@ export function TasksPage() {
     const taskId = event.dataTransfer.getData("text/task-id") || draggedTaskId;
     const task = tasks.find((item) => item.id === taskId);
     handleDragEnd();
-    if (!task || task.status === status) return;
+    if (isBusy || !task || task.status === status) return;
     void changeTaskStatus(task.id, status);
   }
 
@@ -360,32 +482,74 @@ export function TasksPage() {
     }
   }
 
+  function renderTask(task: PersonalTask) {
+    const received = task.createdBy !== user?.id;
+    const done = task.status === "done";
+    const details = detailsByTask.get(task.id)!;
+    return (
+      <article
+        key={task.id}
+        aria-label={`Tâche : ${task.content}`}
+        className={`task-item is-${task.status}${draggedTaskId === task.id ? " is-dragging" : ""}`}
+        draggable={view === "kanban" && !isBusy}
+        onDragStart={event => handleDragStart(event, task.id)}
+        onDragEnd={handleDragEnd}
+      >
+        {view === "list" && (
+          <button type="button" className="task-check" aria-label={done ? "Rouvrir la tâche" : "Terminer la tâche"}
+            aria-pressed={done} disabled={isBusy} onClick={() => void changeTaskStatus(task.id, done ? "todo" : "done")}>
+            <span className="material-symbols-rounded" aria-hidden="true">{done ? "check_circle" : "radio_button_unchecked"}</span>
+          </button>
+        )}
+        <TaskTitle content={task.content} contracts={details.contracts} disabled={isBusy} onEdit={() => openEditor(task)} />
+        <TaskChecklist items={details.items} pending={pendingCheck?.taskId === task.id ? pendingCheck : undefined}
+          disabled={isBusy} onChange={change => void changeChecklist(task.id, change)} />
+        <div className="task-item-meta">
+          <span>
+            <span className="material-symbols-rounded" aria-hidden="true">{received ? "forward_to_inbox" : "lock"}</span>
+            {received ? `De ${task.createdByName}` : "Personnelle"}
+          </span>
+          <time dateTime={task.createdAt}>{taskDateFormatter.format(new Date(task.createdAt))}</time>
+          {details.dueDate && <time className={`task-due${!done && details.dueDate < today ? " is-overdue" : ""}`} dateTime={details.dueDate}>
+            <span className="material-symbols-rounded" aria-hidden="true">event</span>
+            {!done && details.dueDate < today ? "En retard · " : "Échéance · "}
+            {details.dueDate === today ? "aujourd’hui" : dueFormatter.format(new Date(details.dueDate + "T12:00:00"))}
+          </time>}
+          {task.id.startsWith("offline-task-") && <span className="task-pending-sync">À synchroniser</span>}
+        </div>
+        <TaskStatusSelect task={task} disabled={isBusy} onChange={status => void changeTaskStatus(task.id, status)} />
+        <button type="button" className="task-icon-button task-remove" title="Supprimer la tâche" aria-label={`Supprimer la tâche ${task.content}`}
+          disabled={isBusy} onClick={() => void removeTask(task.id)}>
+          <span className="material-symbols-rounded" aria-hidden="true">delete</span>
+        </button>
+      </article>
+    );
+  }
+
   return (
     <div className="page-container tasks-page">
-      <header className="section-header page-header tasks-page-header">
-        <div>
-          <span className="page-eyebrow">Espace personnel</span>
-          <h1 className="section-title">Tâches et notes</h1>
-
-        </div>
+      <header className="tasks-page-header">
+        <h1 className="section-title">Mes tâches</h1>
         <div className="tasks-header-actions">
-          <span className={`tasks-connectivity${isOnline ? " is-online" : " is-offline"}`}>
-            <span className="material-symbols-rounded">
-              {isOnline ? "cloud_done" : "cloud_off"}
-            </span>
-            {isOnline ? "En ligne" : "Mode hors ligne"}
-          </span>
+          {!isOnline && <span className="tasks-connectivity is-offline" role="status">Hors ligne</span>}
           <button
             type="button"
             className="btn btn-outline tasks-sync-button"
+            aria-label="Synchroniser"
+            title="Synchroniser"
             onClick={() => void tasksQuery.refetch()}
             disabled={tasksQuery.isFetching || sessionUnavailable || !isOnline}
           >
             <span className={`material-symbols-rounded${tasksQuery.isFetching ? " is-spinning" : ""}`}>
               sync
             </span>
-            Synchroniser
           </button>
+          {!sessionUnavailable && (
+            <button type="button" className="btn btn-primary tasks-create" onClick={openCreate} disabled={isBusy}>
+              <span className="material-symbols-rounded" aria-hidden="true">add</span>
+              {section === "tasks" ? "Nouvelle tâche" : "Nouvelle note"}
+            </button>
+          )}
         </div>
       </header>
 
@@ -448,33 +612,39 @@ export function TasksPage() {
         </div>
       ) : null}
 
-      <nav className="tasks-jump-links" aria-label="Accès rapide">
-        <a href="#task-section">Tâches <span>{tasks.length}</span></a>
-        <a href="#notes-heading">Notes <span>{allItems.filter(item => item.kind === "note").length}</span></a>
-      </nav>
-      <div className="tasks-and-notes">
-      <div className="tasks-workspace" id="task-section">
-      <details open className={`card task-composer-card${sessionUnavailable ? " is-disabled" : ""}`} >
-        <summary className="task-composer-toggle"><span className="material-symbols-rounded" aria-hidden="true">add</span>Nouvelle tâche<span className="material-symbols-rounded" aria-hidden="true">expand_more</span></summary>
-        <form onSubmit={handleSubmit}>
+      {!sessionUnavailable && <nav className="tasks-sections" aria-label="Espace personnel">
+        <a id="task-section" href="#task-section" aria-current={section === "tasks" ? "page" : undefined} onClick={() => setSection("tasks")}>
+          <span className="material-symbols-rounded" aria-hidden="true">checklist</span>Tâches <span className="tasks-count">{tasks.length}</span>
+        </a>
+        <a id="notes-heading" href="#notes-heading" aria-current={section === "notes" ? "page" : undefined} onClick={() => setSection("notes")}>
+          <span className="material-symbols-rounded" aria-hidden="true">sticky_note_2</span>Notes <span className="tasks-count">{notes.length}</span>
+        </a>
+      </nav>}
+      <dialog ref={composerRef} className="task-editor-dialog task-create-dialog" aria-labelledby="task-create-title"
+        onCancel={event => { if (createTask.isPending) event.preventDefault(); }}
+        onClose={() => { setActiveMention(null); setActiveContractTag(null); }}>
+        <form onSubmit={handleSubmit} className="task-editor-form">
+          <div className="task-dialog-heading">
+            <h2 id="task-create-title">Nouvelle tâche</h2>
+            <button type="button" className="task-icon-button" aria-label="Fermer" disabled={createTask.isPending} onClick={() => composerRef.current?.close()}>
+              <span className="material-symbols-rounded" aria-hidden="true">close</span>
+            </button>
+          </div>
           <div className="task-composer-input-wrap">
             <textarea
               ref={textareaRef}
               className="textarea task-composer-input"
               value={draft}
-              rows={2}
+              rows={3}
               maxLength={1000}
-              disabled={sessionUnavailable}
+              disabled={sessionUnavailable || createTask.isPending}
               placeholder="Ajouter une tâche…"
               aria-label="Description de la tâche"
-              aria-expanded={Boolean(
-                (activeMention && suggestions.length) ||
-                (activeContractTag && contractSuggestions.length)
-              )}
-              aria-controls={
-                activeContractTag
-                  ? "task-contract-suggestions"
-                  : "task-mention-suggestions"
+              aria-haspopup="listbox"
+              aria-controls={activeContractTag ? "task-contract-suggestions" : activeMention ? "task-mention-suggestions" : undefined}
+              aria-activedescendant={
+                activeMention && suggestions[highlightedIndex] ? `task-recipient-${highlightedIndex}` :
+                activeContractTag && contractSuggestions[highlightedIndex] ? `task-contract-${highlightedIndex}` : undefined
               }
               onChange={(event) => {
                 setDraft(event.target.value);
@@ -490,7 +660,7 @@ export function TasksPage() {
               onKeyDown={handleComposerKeyDown}
             />
 
-            {activeMention && suggestions.length > 0 ? (
+            {activeMention ? (
               <div
                 className="task-mention-menu"
                 id="task-mention-suggestions"
@@ -498,11 +668,13 @@ export function TasksPage() {
                 aria-label="Utilisateurs"
               >
                 <div className="task-mention-menu-label">Transmettre à</div>
+                {suggestions.length === 0 && <div className="task-contract-empty">{recipientsQuery.isFetching ? "Recherche…" : "Aucun destinataire trouvé"}</div>}
                 {suggestions.map((suggestion, index) => (
                   <button
                     key={suggestion.id}
+                    id={`task-recipient-${index}`}
                     type="button"
-                    className={`task-mention-option${index === highlightedIndex ? " is-active" : ""}`}
+                    className={`task-mention-option search-options-enter${index === highlightedIndex ? " is-active" : ""}`}
                     role="option"
                     aria-selected={index === highlightedIndex}
                     onMouseDown={(event) => event.preventDefault()}
@@ -515,7 +687,7 @@ export function TasksPage() {
                       <strong>{suggestion.fullName}</strong>
                       <small>@{suggestion.username}</small>
                     </span>
-                    <span className="material-symbols-rounded">arrow_forward</span>
+                    <span className="material-symbols-rounded" aria-hidden="true">arrow_forward</span>
                   </button>
                 ))}
               </div>
@@ -533,8 +705,9 @@ export function TasksPage() {
                   contractSuggestions.map((contract, index) => (
                     <button
                       key={contract.id}
+                      id={`task-contract-${index}`}
                       type="button"
-                      className={`task-mention-option task-contract-option${index === highlightedIndex ? " is-active" : ""}`}
+                      className={`task-mention-option search-options-enter task-contract-option${index === highlightedIndex ? " is-active" : ""}`}
                       role="option"
                       aria-selected={index === highlightedIndex}
                       onMouseDown={(event) => event.preventDefault()}
@@ -551,7 +724,7 @@ export function TasksPage() {
                           {contract.fiscalYear ? ` · ${contract.fiscalYear}` : ""}
                         </small>
                       </span>
-                      <span className="material-symbols-rounded">link</span>
+                      <span className="material-symbols-rounded" aria-hidden="true">link</span>
                     </button>
                   ))
                 ) : (
@@ -568,7 +741,6 @@ export function TasksPage() {
             ) : null}
           </div>
 
-          <div className="task-composer-footer">
             <div className="task-composer-contexts">
               <div className="task-recipient-state">
                 {recipient ? (
@@ -589,10 +761,9 @@ export function TasksPage() {
                     </button>
                   </>
                 ) : (
-                  <>
-                    <span className="material-symbols-rounded">alternate_email</span>
-                    @ pour transmettre
-                  </>
+                  <button type="button" className="task-token-action" onClick={() => startToken("@")}>
+                    <span className="material-symbols-rounded" aria-hidden="true">alternate_email</span>Destinataire
+                  </button>
                 )}
               </div>
               <div className="task-recipient-state task-contract-state">
@@ -603,10 +774,13 @@ export function TasksPage() {
                     <button
                       type="button"
                       onClick={() => {
-                        setDraft((current) =>
-                          current.replace(`#${selectedContract.nif}`, "").replace(/\s{2,}/g, " ")
-                        );
+                        setDraft(current => {
+                          const nif = normalizeContractNif(selectedContract.nif);
+                          const tag = [...contractTagMatches(current)].find(match => normalizeContractNif(match[1]) === nif);
+                          return tag ? (current.slice(0, tag.index) + current.slice(tag.index! + tag[0].length)).replace(/ {2,}/g, " ") : current;
+                        });
                         setSelectedContract(null);
+                        setDraftContracts(current => current.filter(ref => ref.id !== selectedContract.id));
                       }}
                       aria-label="Retirer le contrat"
                     >
@@ -614,19 +788,22 @@ export function TasksPage() {
                     </button>
                   </>
                 ) : (
-                  <>
-                    <span className="material-symbols-rounded">tag</span>
-                    # pour lier un contrat
-                  </>
+                  <button type="button" className="task-token-action" onClick={() => startToken("#")}>
+                    <span className="material-symbols-rounded" aria-hidden="true">tag</span>Lier un contrat
+                  </button>
                 )}
               </div>
             </div>
+          <ChecklistEditor items={draftItems} onChange={setDraftItems} disabled={createTask.isPending} />
+          <DueDateField value={draftDueDate} onChange={setDraftDueDate} disabled={createTask.isPending} />
+          {editorError && <p className="task-editor-error" role="alert">{editorError}</p>}
+          <div className="task-editor-actions">
             <button
               type="submit"
               className="btn btn-primary"
-              disabled={!draft.trim() || createTask.isPending || sessionUnavailable}
+              disabled={!canCreateTask || createTask.isPending || sessionUnavailable}
             >
-              <span className="material-symbols-rounded">
+              <span className="material-symbols-rounded" aria-hidden="true">
                 {recipient ? "send" : "add_task"}
               </span>
               {createTask.isPending
@@ -637,273 +814,139 @@ export function TasksPage() {
             </button>
           </div>
         </form>
-      </details>
+      </dialog>
 
-      <section className="tasks-list-section">
-        <div className="tasks-list-heading">
-          <div>
-            <h2>Tâches</h2>
-            <span>
-              {todoCount} à faire · {inProgressCount} en cours · {completedCount} terminée
-              {completedCount === 1 ? "" : "s"}
-            </span>
-          </div>
-          <div className="tasks-list-controls">
-            <input className="input tasks-search" type="search" aria-label="Rechercher les tâches" placeholder="Rechercher…" value={search} onChange={event => setSearch(event.target.value)} />
-            <div className="task-view-switch" aria-label="Mode d’affichage">
-              <button
-                type="button"
-                className={view === "list" ? "is-active" : ""}
-                aria-pressed={view === "list"}
-                onClick={() => setView("list")}
-              >
-                <span className="material-symbols-rounded">view_list</span>
-                Liste
+      {!sessionUnavailable && (
+        <section className="tasks-content" aria-label={section === "tasks" ? "Tâches" : "Notes"}>
+          <div className="tasks-tools">
+            <label className="tasks-search-field">
+              <span className="material-symbols-rounded" aria-hidden="true">search</span>
+              <input
+                type="search"
+                aria-label={section === "tasks" ? "Rechercher les tâches" : "Rechercher les notes"}
+                placeholder={section === "tasks" ? "Rechercher une tâche…" : "Rechercher une note…"}
+                value={section === "tasks" ? search : noteSearch}
+                onChange={event => section === "tasks" ? setSearch(event.target.value) : setNoteSearch(event.target.value)}
+              />
+            </label>
+            {section === "tasks" && (
+              <div className="task-display-tools">
+              <button type="button" className="btn btn-outline task-today-filter" aria-pressed={dueOnly}
+                onClick={() => { setDueOnly(!dueOnly); if (!dueOnly) setFilter("all"); }}>
+                <span className="material-symbols-rounded" aria-hidden="true">event</span>À traiter aujourd’hui
               </button>
-              <button
-                type="button"
-                className={view === "kanban" ? "is-active" : ""}
-                aria-pressed={view === "kanban"}
-                onClick={() => setView("kanban")}
-              >
-                <span className="material-symbols-rounded">view_kanban</span>
-                Kanban
-              </button>
-            </div>
-            {view === "list" ? (
-              <div className="tasks-filter" aria-label="Filtrer les tâches">
-                {([
-                  ["all", "Toutes"],
-                  ["todo", "À faire"],
-                  ["in_progress", "En cours"],
-                  ["done", "Terminées"]
-                ] as const).map(([value, label]) => (
-                  <button
-                    key={value}
-                    type="button"
-                    className={filter === value ? "is-active" : ""}
-                    aria-pressed={filter === value}
-                    onClick={() => setFilter(value)}
-                  >
-                    {label}
-                  </button>
-                ))}
+              <div className="task-view-switch" role="group" aria-label="Mode d’affichage">
+                <button type="button" aria-pressed={view === "kanban"} onClick={() => setView("kanban")}>
+                  <span className="material-symbols-rounded" aria-hidden="true">view_kanban</span>Tableau
+                </button>
+                <button type="button" aria-pressed={view === "list"} onClick={() => setView("list")}>
+                  <span className="material-symbols-rounded" aria-hidden="true">view_list</span>Liste
+                </button>
               </div>
-            ) : null}
+              </div>
+            )}
           </div>
-        </div>
-
-        {tasksQuery.isLoading ? (
-          <div className="tasks-loading" role="status">
-            <span className="material-symbols-rounded is-spinning">sync</span>
-            Synchronisation de votre liste…
-          </div>
-        ) : view === "list" && visibleTasks.length === 0 ? (
-          <div className="tasks-empty-state">
-            <span className="material-symbols-rounded">
-              {filter === "done" ? "task_alt" : "checklist"}
-            </span>
-            <h3>
-              {search.trim() ? "Aucun résultat" : filter === "done"
-                ? "Aucune tâche terminée"
-                : filter === "all"
-                  ? "Votre liste est à jour"
-                  : "Aucune tâche dans cet état"}
-            </h3>
-
-          </div>
-        ) : view === "list" ? (
-          <div className="tasks-list">
-            {visibleTasks.map((task) => {
-              const received = task.createdBy !== user?.id;
-              return (
-                <article
-                  key={task.id}
-                  className={`task-row is-${task.status}${task.status === "done" ? " is-completed" : ""}`}
-                >
-                  <button
-                    type="button"
-                    className="task-check"
-                    aria-label={task.status === "done" ? "Rouvrir la tâche" : "Terminer la tâche"}
-                    aria-pressed={task.status === "done"}
-                    disabled={isBusy}
-                    onClick={() =>
-                      void changeTaskStatus(task.id, task.status === "done" ? "todo" : "done")
-                    }
+          {section === "tasks" && view === "list" && (
+            <div className="tasks-stage-filters" role="group" aria-label="Filtrer les tâches">
+              {[{ status: "all" as const, label: "Toutes" }, ...TASK_COLUMNS].map(({ status, label }) => (
+                <button key={status} type="button" aria-pressed={filter === status} onClick={() => setFilter(status)}>
+                  {label} <span>{counts[status]}</span>
+                </button>
+              ))}
+            </div>
+          )}
+          {tasksQuery.isLoading ? (
+            <div className="tasks-loading" role="status">
+              <span className="material-symbols-rounded is-spinning" aria-hidden="true">sync</span>Chargement…
+            </div>
+          ) : section === "notes" ? (
+            <ResultRows key="notes" className="notes-grid" empty={<EmptyTasks icon="sticky_note_2" label={noteSearch.trim() ? "Aucune note trouvée" : "Aucune note"} />}>
+              {visibleNotes.map(note => {
+                const { body, items } = readChecklist(note.notes);
+                const [title, ...lines] = noteText(note, body).split("\n");
+                return (
+                  <article key={note.id} className="note-card">
+                    <button type="button" className="note-open-button" disabled={isBusy} onClick={() => openEditor(note)}>
+                      <span className="material-symbols-rounded" aria-hidden="true">sticky_note_2</span>
+                      <strong>{title}</strong>
+                      {lines.length > 0 && <span className="note-excerpt">{lines.join("\n").trim()}</span>}
+                    </button>
+                    <TaskChecklist items={items} pending={pendingCheck?.taskId === note.id ? pendingCheck : undefined}
+                      disabled={isBusy} onChange={change => void changeChecklist(note.id, change)} />
+                    <footer>
+                      <time dateTime={note.updatedAt}>{taskDateFormatter.format(new Date(note.updatedAt))}</time>
+                      <button type="button" className="task-icon-button" aria-label={`Supprimer la note ${title}`} title="Supprimer la note" disabled={isBusy} onClick={() => void removeTask(note.id, true)}>
+                        <span className="material-symbols-rounded" aria-hidden="true">delete</span>
+                      </button>
+                    </footer>
+                  </article>
+                );
+              })}
+            </ResultRows>
+          ) : dueOnly && eligibleTasks.length === 0 ? (
+            <EmptyTasks icon="event_available" label="Aucune tâche à traiter aujourd’hui" />
+          ) : view === "list" ? (
+            <ResultRows key="tasks" className="tasks-list" empty={<EmptyTasks icon="checklist" label={search.trim() ? "Aucune tâche trouvée" : filter === "all" ? "Aucune tâche" : "Aucune tâche à cette étape"} />}>
+              {visibleTasks.map(renderTask)}
+            </ResultRows>
+          ) : (
+            <div className="tasks-board" role="group" aria-label="Tableau de suivi">
+              {TASK_COLUMNS.map(column => {
+                const items = visibleTasks.filter(task => task.status === column.status);
+                return (
+                  <section
+                    key={column.status}
+                    className={`tasks-lane is-${column.status}${dragTargetStatus === column.status ? " is-drop-target" : ""}`}
+                    aria-label={`Colonne ${column.label}`}
+                    onDragOver={event => {
+                      if (!draggedTaskId) return;
+                      event.preventDefault();
+                      event.dataTransfer.dropEffect = "move";
+                      setDragTargetStatus(column.status);
+                    }}
+                    onDrop={event => handleDrop(event, column.status)}
                   >
-                    <span className="material-symbols-rounded">
-                      {task.status === "done" ? "check_circle" : "radio_button_unchecked"}
-                    </span>
-                  </button>
-                  <div className="task-row-content">
-                    <p><TaskText content={task.content} /></p>
-
-                    <div className="task-row-meta">
-                      <TaskStatusSelect
-                        task={task}
-                        disabled={isBusy}
-                        onChange={(status) => void changeTaskStatus(task.id, status)}
-                      />
-                      {task.id.startsWith("offline-task-") ? (
-                        <span className="task-pending-sync">
-                          <span className="material-symbols-rounded">cloud_upload</span>
-                          En attente de synchronisation
-                        </span>
-                      ) : null}
-                      {received ? (
-                        <span className="task-sender">
-                          <span className="material-symbols-rounded">forward_to_inbox</span>
-                          Transmise par <strong>{task.createdByName}</strong>
-                        </span>
-                      ) : (
-                        <span>
-                          <span className="material-symbols-rounded">lock</span>
-                          Personnelle
-                        </span>
-                      )}
-                      <span>{taskDateFormatter.format(new Date(task.createdAt))}</span>
-                    </div>
-                  </div>
-                  <button type="button" className="task-edit-button" aria-label="Modifier la tâche" disabled={isBusy} onClick={() => openEditor(task)}>
-                    <span className="material-symbols-rounded" aria-hidden="true">edit_note</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="task-delete-button"
-                    aria-label="Supprimer la tâche"
-                    disabled={isBusy}
-                    onClick={() => void removeTask(task.id)}
-                  >
-                    <span className="material-symbols-rounded">delete</span>
-                  </button>
-                </article>
-              );
-            })}
-          </div>
-        ) : (
-          <div className="tasks-kanban" aria-label="Tableau Kanban">
-            {TASK_COLUMNS.map((column) => {
-              const columnTasks = visibleTasks.filter((task) => task.status === column.status);
-              const isDropTarget = dragTargetStatus === column.status;
-              return (
-                <section
-                  key={column.status}
-                  className={`kanban-column is-${column.status}${isDropTarget ? " is-drop-target" : ""}`}
-                  aria-label={`Colonne ${column.label}`}
-                  onDragOver={(event) => {
-                    event.preventDefault();
-                    event.dataTransfer.dropEffect = "move";
-                    setDragTargetStatus(column.status);
-                  }}
-                  onDrop={(event) => handleDrop(event, column.status)}
-                >
-                  <header className="kanban-column-header">
-                    <span className="material-symbols-rounded">{column.icon}</span>
-                    <h3>{column.label}</h3>
-                    <span className="kanban-count">{columnTasks.length}</span>
-                  </header>
-                  <div className="kanban-column-body">
-                    {columnTasks.length === 0 ? (
-                      <div className="kanban-column-empty">
-                        <span className="material-symbols-rounded">move_to_inbox</span>
-                        Glissez une tâche ici
-                      </div>
-                    ) : (
-                      columnTasks.map((task) => {
-                        const received = task.createdBy !== user?.id;
-                        return (
-                          <article
-                            key={task.id}
-                            className={`kanban-card${draggedTaskId === task.id ? " is-dragging" : ""}`}
-                            draggable={!isBusy}
-                            aria-label={`Tâche : ${task.content}`}
-                            onDragStart={(event) => handleDragStart(event, task.id)}
-                            onDragEnd={handleDragEnd}
-                          >
-                            <div className="kanban-card-topline">
-                              <span className="material-symbols-rounded kanban-drag-handle">
-                                drag_indicator
-                              </span>
-                              <TaskStatusSelect
-                                task={task}
-                                disabled={isBusy}
-                                onChange={(status) => void changeTaskStatus(task.id, status)}
-                              />
-                              <button type="button" className="task-edit-button" aria-label="Modifier la tâche" disabled={isBusy} onClick={() => openEditor(task)}>
-                                <span className="material-symbols-rounded" aria-hidden="true">edit_note</span>
-                              </button>
-                              <button
-                                type="button"
-                                className="task-delete-button"
-                                aria-label="Supprimer la tâche"
-                                disabled={isBusy}
-                                onClick={() => void removeTask(task.id)}
-                              >
-                                <span className="material-symbols-rounded">delete</span>
-                              </button>
-                            </div>
-                            <p><TaskText content={task.content} /></p>
-
-                            <div className="kanban-card-meta">
-                              {task.id.startsWith("offline-task-") ? (
-                                <span className="task-pending-sync">
-                                  <span className="material-symbols-rounded">cloud_upload</span>
-                                  À synchroniser
-                                </span>
-                              ) : null}
-                              {received ? (
-                                <span className="task-sender">
-                                  <span className="material-symbols-rounded">forward_to_inbox</span>
-                                  {task.createdByName}
-                                </span>
-                              ) : (
-                                <span>
-                                  <span className="material-symbols-rounded">lock</span>
-                                  Personnelle
-                                </span>
-                              )}
-                              <span>{taskDateFormatter.format(new Date(task.createdAt))}</span>
-                            </div>
-                          </article>
-                        );
-                      })
-                    )}
-                  </div>
-                </section>
-              );
-            })}
-          </div>
-        )}
-      </section>
-      </div>
-      <section className="notes-section" aria-labelledby="notes-heading">
-        <h2 id="notes-heading" tabIndex={-1}>Notes <span className="notes-count">{allItems.filter(item => item.kind === "note").length}</span></h2>
-        <div className="notes-toolbar">
-          <input className="input" type="search" aria-label="Rechercher les notes" placeholder="Rechercher…" value={noteSearch} onChange={event => setNoteSearch(event.target.value)} />
-          <button className="btn btn-primary" disabled={sessionUnavailable || isBusy} onClick={() => { setNewNote(true); setEditingTask(null); setEditContent(""); setEditNotes(""); setActionError(null); dialogRef.current?.showModal(); }}>Nouvelle note</button>
-        </div>
-        {tasksQuery.isLoading ? <p role="status">Chargement…</p> : notes.length === 0 ? <div className="tasks-empty-state"><h3>{noteSearch.trim() ? "Aucun résultat" : "Aucune note"}</h3></div> : <div className="notes-grid">{notes.map(note => <article className="card note-card" key={note.id}>
-          <button type="button" className="note-open-button note-body-button" disabled={isBusy} onClick={() => openEditor(note)}>{noteText(note)}</button>
-          <div className="notes-toolbar"><time>{taskDateFormatter.format(new Date(note.updatedAt))}</time>
-            <button className="task-edit-button" aria-label="Modifier la note" disabled={isBusy} onClick={() => openEditor(note)}><span className="material-symbols-rounded" aria-hidden="true">edit</span></button>
-            <button className="task-delete-button" aria-label="Supprimer la note" disabled={isBusy} onClick={() => void removeTask(note.id, true)}><span className="material-symbols-rounded" aria-hidden="true">delete</span></button>
-          </div>
-        </article>)}</div>}
-      </section>
-      </div>
+                    <header>
+                      <span className="tasks-stage-dot" aria-hidden="true" />
+                      <h2>{column.label}</h2>
+                      <span className="tasks-count"><AnimatedCount value={items.length} /></span>
+                    </header>
+                    <ResultRows className="tasks-lane-body" empty={
+                      <div className="tasks-lane-empty">{search.trim() ? "Aucun résultat" : "Aucune tâche"}</div>
+                    }>{items.map(renderTask)}</ResultRows>
+                  </section>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
       <dialog ref={dialogRef} className="task-editor-dialog" aria-labelledby="task-editor-title" onCancel={event => { event.preventDefault(); closeEditor(); }}>
         <form onSubmit={saveEdit} className="task-editor-form" onKeyDown={event => { if ((event.ctrlKey || event.metaKey) && event.key === "Enter") { event.preventDefault(); event.currentTarget.requestSubmit(); } }}>
           <h2 id="task-editor-title">{newNote ? "Nouvelle note" : editingTask?.kind === "note" ? "Modifier la note" : "Modifier la tâche"}</h2>
-          <textarea autoFocus className="textarea" aria-label={isNoteEditor ? "Notes" : "Tâche"} placeholder={isNoteEditor ? "Écrire une note…" : "Tâche"} value={editorText} maxLength={isNoteEditor ? 10000 : 1000} required rows={isNoteEditor ? 10 : 3} disabled={editTask.isPending || createTask.isPending} onChange={event => isNoteEditor ? setEditNotes(event.target.value) : setEditContent(event.target.value)} />
-          {actionError ? <p role="alert">{actionError}</p> : null}
+          <textarea autoFocus className="textarea" aria-label={isNoteEditor ? "Notes" : "Tâche"}
+            placeholder={isNoteEditor ? "Écrire une note…" : "Tâche"} value={editorText}
+            maxLength={isNoteEditor ? 10000 : 1000} rows={isNoteEditor && !editItems.length ? 8 : 3}
+            disabled={editTask.isPending || createTask.isPending}
+            onChange={event => isNoteEditor ? setEditNotes(event.target.value) : setEditContent(event.target.value)} />
+          <ChecklistEditor items={editItems} onChange={setEditItems} disabled={editTask.isPending || createTask.isPending} />
+          {!isNoteEditor && <DueDateField value={editDueDate} onChange={setEditDueDate} disabled={editTask.isPending} />}
+          {editorError && <p className="task-editor-error" role="alert">{editorError}</p>}
           <div className="task-editor-actions">
             <button type="button" className="btn btn-outline" disabled={editTask.isPending || createTask.isPending} onClick={closeEditor}>Annuler</button>
-            <button type="submit" className="btn btn-primary" disabled={!editorText.trim() || editTask.isPending || createTask.isPending}>{editTask.isPending ? "Enregistrement…" : "Enregistrer"}</button>
+            <button type="submit" className="btn btn-primary" disabled={!canSaveEdit || editTask.isPending || createTask.isPending}>{editTask.isPending || createTask.isPending ? "Enregistrement…" : "Enregistrer"}</button>
           </div>
         </form>
       </dialog>
     </div>
   );
+}
+
+function EmptyTasks({ icon, label }: { icon: string; label: string }) {
+  return <div className="tasks-empty-state">
+    <span className="material-symbols-rounded" aria-hidden="true">{icon}</span>
+    <h2>{label}</h2>
+  </div>;
 }
 
 function TaskStatusSelect({
@@ -927,7 +970,7 @@ function TaskStatusSelect({
       <select
         value={task.status}
         disabled={disabled}
-        aria-label={`État de la tâche : ${task.content}`}
+        aria-label={`Étape de la tâche : ${task.content}`}
         onChange={(event) => onChange(event.target.value as TaskStatus)}
       >
         {TASK_COLUMNS.map((column) => (
@@ -940,20 +983,44 @@ function TaskStatusSelect({
   );
 }
 
-function TaskText({ content }: { content: string }) {
-  const parts = content.split(/(#[\p{L}\p{N}._-]+)/gu);
-  return (
-    <>
-      {parts.map((part, index) =>
-        part.startsWith("#") ? (
-          <span className="task-inline-contract-tag" key={`${part}-${index}`}>
-            <span className="material-symbols-rounded" aria-hidden="true">tag</span>
-            {part}
-          </span>
-        ) : (
-          part
-        )
-      )}
-    </>
-  );
+const dueFormatter = new Intl.DateTimeFormat("fr-HT", { day: "numeric", month: "short", year: "numeric" });
+
+function DueDateField({ value, onChange, disabled }: { value: string; onChange: (value: string) => void; disabled: boolean }) {
+  const id = useId();
+  return <div className="task-due-field">
+    <label htmlFor={id}>Échéance</label>
+    <div className="task-due-input">
+      <input id={id} type="date" className="input" value={value} max="9999-12-31" disabled={disabled}
+        onChange={event => onChange(event.target.value)} />
+      {value && <button type="button" className="task-icon-button" aria-label="Retirer l’échéance"
+        disabled={disabled} onClick={() => onChange("")}>
+        <span className="material-symbols-rounded" aria-hidden="true">close</span>
+      </button>}
+    </div>
+  </div>;
+}
+
+function TaskTitle({ content, contracts, disabled, onEdit }: {
+  content: string; contracts: TaskContractRef[]; disabled: boolean; onEdit: () => void;
+}) {
+  const matches = [...contractTagMatches(content)];
+  if (!matches.length) return <button type="button" className="task-item-title" disabled={disabled}
+    title="Modifier la tâche" onClick={onEdit}>{content}</button>;
+
+  const parts = [];
+  let offset = 0;
+  for (const match of matches) {
+    parts.push(content.slice(offset, match.index));
+    const nif = match[1];
+    const links = contracts.filter(ref => normalizeContractNif(ref.nif) === normalizeContractNif(nif));
+    const query = links.length === 1 ? "?" + new URLSearchParams({ id: links[0].id }) : "";
+    parts.push(<Link key={match.index} className="task-inline-contract-tag" draggable={false}
+      aria-label={`Ouvrir le contrat #${nif}`} to={`/app/taches/contrat/${encodeURIComponent(nif)}${query}`}>{match[0]}</Link>);
+    offset = match.index! + match[0].length;
+  }
+  return <div className="task-item-title task-linked-title">
+    <span>{parts}{content.slice(offset)}</span>
+    <button type="button" className="task-icon-button" title="Modifier la tâche" aria-label={`Modifier la tâche ${content}`}
+      disabled={disabled} onClick={onEdit}><span className="material-symbols-rounded" aria-hidden="true">edit</span></button>
+  </div>;
 }

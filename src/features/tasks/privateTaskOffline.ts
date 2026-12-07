@@ -1,5 +1,6 @@
 import { get, update } from "idb-keyval";
 import { withBrowserLock } from "../../lib/browserLock";
+import { readChecklist, writeChecklist, type ChecklistChange } from "./taskChecklist";
 import type {
   PersonalTask,
   TaskRecipient,
@@ -416,18 +417,35 @@ export async function clearPrivateTaskOfflineData(userId: string, sessionToken?:
   });
 }
 
-export async function queueOfflineTaskEdit(
-  userId: string, sessionToken: string, taskId: string, content: string, notes: string
-) {
+function recordTaskEdit(state: PrivateTaskOfflineState, taskId: string, content: string, notes: string) {
   if (!content.trim() || content.trim().length > 1000 || notes.length > 10000) {
     throw new Error("La tâche ou les notes dépassent la longueur autorisée.");
   }
+  const timestamp = new Date().toISOString();
+  state.tasks = state.tasks.map(task => task.id === taskId
+    ? { ...task, content: content.trim(), notes, updatedAt: timestamp } : task);
+  state.outbox = state.outbox.filter(op => op.sent || !(op.type === "edit" && op.taskId === taskId));
+  state.outbox.push({ id: createOfflineId("task-operation"), type: "edit", taskId,
+    content: content.trim(), notes, createdAt: timestamp });
+}
+
+export async function queueOfflineTaskEdit(
+  userId: string, sessionToken: string, taskId: string, content: string, notes: string
+) {
+  await transact(userId, sessionToken, state => recordTaskEdit(state, taskId, content, notes));
+}
+
+export async function queueOfflineChecklistChange(
+  userId: string, sessionToken: string, taskId: string, change: ChecklistChange
+) {
   await transact(userId, sessionToken, state => {
-    const timestamp = new Date().toISOString();
-    state.tasks = state.tasks.map(task => task.id === taskId
-      ? { ...task, content: content.trim(), notes, updatedAt: timestamp } : task);
-    state.outbox = state.outbox.filter(op => op.sent || !(op.type === "edit" && op.taskId === taskId));
-    state.outbox.push({ id: createOfflineId("task-operation"), type: "edit", taskId,
-      content: content.trim(), notes, createdAt: timestamp });
+    const task = state.tasks.find(row => row.id === taskId);
+    if (!task) throw new Error("La tâche ou la note est introuvable.");
+    const { body, items } = readChecklist(task.notes);
+    const item = items[change.index];
+    if (!item || item.label !== change.label) throw new Error("La liste a changé. Actualisez-la puis réessayez.");
+    if (item.checked === change.checked) return;
+    item.checked = change.checked;
+    recordTaskEdit(state, taskId, task.content, writeChecklist(body, items));
   });
 }

@@ -1,3 +1,5 @@
+import { cacheDrafts } from "../settings/draftsCache";
+import { LEGACY_DRAFT } from "../../lib/drafts";
 import { createElement, type PropsWithChildren } from "react";
 import { cacheMinisters } from "../settings/ministersCache";
 import { LEGACY_MINISTER } from "../../lib/ministers";
@@ -15,6 +17,7 @@ afterEach(() => { onlineManager.setOnline(true); vi.unstubAllEnvs(); });
 
 it("persists both identity and contract while React Query considers the device offline", async () => {
   localStorage.clear();
+  cacheDrafts({ drafts: [LEGACY_DRAFT], currentDraftId: LEGACY_DRAFT.id });
   cacheMinisters({ ministers: [LEGACY_MINISTER], currentMinisterId: LEGACY_MINISTER.id });
   onlineManager.setOnline(false);
   const client = new QueryClient();

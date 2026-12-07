@@ -1,3 +1,7 @@
+import { cacheDrafts } from "../../features/settings/draftsCache";
+import { LEGACY_DRAFT } from "../../lib/drafts";
+import { CONTRACT_DRAFTS_2026, CONTRACT_DRAFT_IDS_2026 } from "../../lib/contractDrafts2026";
+import { cacheSalaryGrid } from "../../features/salary-grid/salaryGridCache";
 import { deleteSyncResolutionContract, discardContractSyncChanges } from "./supabaseProvider";
 import { cacheMinisters } from "../../features/settings/ministersCache";
 import { LEGACY_MINISTER } from "../../lib/ministers";
@@ -43,6 +47,7 @@ function contractRow(id: string) {
 }
 beforeEach(() => {
   localStorage.clear();
+  cacheDrafts({ drafts: [LEGACY_DRAFT], currentDraftId: LEGACY_DRAFT.id });
   cacheMinisters({ ministers: [LEGACY_MINISTER], currentMinisterId: LEGACY_MINISTER.id });
   mock.from.mockReset();
   mock.rpc.mockReset().mockResolvedValue({ data: null, error: null });
@@ -137,6 +142,48 @@ describe("offline contract creation and replay", () => {
     expect(inserted.insert).toHaveBeenCalledWith([expect.objectContaining({ ministre_id: successor.id })]);
     expect(getPendingOutbox()).toHaveLength(0);
     expect(loadDb().contracts.find(c => c.id === created.id)).toMatchObject({ ministerId: successor.id, minister: successor });
+  });
+
+  it("replays the captured draft after the salary grid changes", async () => {
+    const draftId = CONTRACT_DRAFT_IDS_2026.support;
+    cacheDrafts({ drafts: [LEGACY_DRAFT, ...CONTRACT_DRAFTS_2026], currentDraftId: LEGACY_DRAFT.id });
+    const entry = { id: "test-analyst", masculine: "Analyste", feminine: "Analyste", category: "Personnel administratif",
+      jobType: "Technique", salaries: [30000], aliases: [], source: "", sourceRows: [], notes: "", active: true, version: 1 };
+    cacheSalaryGrid([{...entry, draftId}]);
+    online(false);
+    const created = await createSupabaseProvider().contracts.create({ ...input, annee_fiscale: "2026-2027" });
+    cacheSalaryGrid([{...entry, version: 2, draftId: CONTRACT_DRAFT_IDS_2026.cabinet}]);
+    expect(getPendingOutbox()[0].payload.draftId).toBe(draftId);
+    online(true);
+    const inserted = reply([{ ...contractRow(created.id), annee_fiscale: "2026-2027", draft_id: draftId }]);
+    mock.from.mockReturnValueOnce(reply(null)).mockReturnValueOnce(reply([])).mockReturnValueOnce(inserted);
+    await syncSupabaseOutbox();
+    expect(inserted.insert).toHaveBeenCalledWith([expect.objectContaining({ draft_id: draftId })]);
+    expect(getPendingOutbox()).toHaveLength(0);
+    expect(loadDb().contracts.find(c => c.id === created.id)?.draftId).toBe(draftId);
+  });
+
+  it("syncs the reference draft against Supabase before the drafts migration", async () => {
+    const otherDraft = { ...LEGACY_DRAFT, id: "other-draft" };
+    cacheDrafts({ drafts: [LEGACY_DRAFT, otherDraft], currentDraftId: otherDraft.id });
+    vi.stubEnv("VITE_DATA_PROVIDER", "supabase");
+    vi.stubEnv("VITE_SUPABASE_CONTRACT_DRAFTS", "legacy");
+    try {
+      const provider = createSupabaseProvider();
+      const created = await provider.contracts.create(input);
+      const inserted = reply([contractRow(created.id)]);
+      mock.from.mockReturnValueOnce(reply(null)).mockReturnValueOnce(reply([])).mockReturnValueOnce(inserted);
+
+      expect(created.draftId).toBe(LEGACY_DRAFT.id);
+      await syncSupabaseOutbox();
+
+      expect(inserted.insert).toHaveBeenCalledOnce();
+      expect(inserted.insert.mock.calls[0][0][0]).not.toHaveProperty("draft_id");
+      expect(getPendingOutbox()).toEqual([]);
+      expect((await provider.contracts.getById(created.id))?.draftId).toBe(LEGACY_DRAFT.id);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("queues creation immediately even when online and rejects a second local duplicate", async () => {
@@ -952,6 +999,38 @@ it("preserves a newer offline identity even if an older remote edit was uploaded
   expect(getPendingOutbox()).toEqual([]);
 });
 
+
+it("replays a trash restoration without duplicating its audit entry after a lost response", async () => {
+  const provider = createSupabaseProvider();
+  const id = "restore-from-trash";
+  const deletedAt = "2026-09-17T10:00:00Z";
+  const trashed = { ...contractRow(id), updated_at: deletedAt, deleted_at: deletedAt };
+  cacheContracts([{ ...input, id, salaryText: "TRENTE MILLE", createdAt: trashed.created_at, updatedAt: deletedAt, deletedAt }]);
+  online(false);
+  await provider.contracts.restore(id, input.workspaceId);
+  const operation = getPendingOutbox()[0];
+  expect(operation).toMatchObject({ type: "contract.restore", payload: { id } });
+  expect(await provider.contracts.getById(id)).toMatchObject({ id, deletedAt: null, status: input.status });
+
+  online(true);
+  const write = reply(null, { message: "Failed to fetch" });
+  mock.from.mockReset().mockReturnValueOnce(reply(trashed)).mockReturnValueOnce(reply([])).mockReturnValueOnce(write);
+  await expect(syncSupabaseOutbox()).rejects.toThrow(/restaurer/);
+  expect(write.eq.mock.calls).toEqual([
+    ["id_contrat", id], ["workspace_id", input.workspaceId], ["deleted_at", deletedAt], ["updated_at", deletedAt]
+  ]);
+  const patch = write.update.mock.calls[0][0];
+  expect(patch).toMatchObject({ deleted_at: null, modified_at: operation.modifiedAt });
+  expect(JSON.parse(patch.historique_saisie).entries).toEqual([expect.objectContaining({ action: "restoration" })]);
+  expect(getPendingOutbox()).toHaveLength(1);
+
+  const restored = reply({ ...trashed, ...patch });
+  mock.from.mockReset().mockReturnValue(restored);
+  await syncSupabaseOutbox();
+  expect(restored.update).not.toHaveBeenCalled();
+  expect(getPendingOutbox()).toHaveLength(0);
+  expect((await provider.contracts.getById(id))?.auditHistory?.entries).toHaveLength(1);
+});
 
 it("restores the newer remote contract when an obsolete offline deletion is acknowledged", async () => {
   const provider = createSupabaseProvider();

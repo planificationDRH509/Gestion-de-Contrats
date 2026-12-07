@@ -1,3 +1,5 @@
+import { formatContractStepError } from "../../lib/contractStepError";
+
 const API_BASE = "/api/local";
 const AUTH_KEY = "contribution_auth";
 
@@ -47,7 +49,7 @@ export async function sqliteApiRequest<T>(path: string, options: RequestOptions 
       data && typeof data === "object" && "error" in data && typeof data.error === "string"
         ? data.error
         : "Erreur API SQLite locale.";
-    throw new Error(message);
+    throw new Error(formatContractStepError(message));
   }
 
   return data as T;

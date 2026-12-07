@@ -99,7 +99,12 @@ export function MultiSelectDropdown({ label, options, selectedValues, onChange, 
         ref={triggerRef}
         disabled={disabled}
         type="button"
-        onClick={() => { setSearchQuery(''); setIsOpen(!isOpen); }}
+        onMouseDown={event => { if (isOpen && event.button === 0) event.preventDefault(); }}
+        onClick={event => {
+          if (isOpen) event.currentTarget.focus({ preventScroll: true });
+          setSearchQuery('');
+          setIsOpen(open => !open);
+        }}
         aria-expanded={isOpen}
         aria-label={toolbarIcon ? `${label}: ${displayText}` : undefined}
         title={toolbarIcon ? displayText : undefined}
@@ -203,7 +208,7 @@ export function MultiSelectDropdown({ label, options, selectedValues, onChange, 
               const isSelected = selectedValues.includes(option);
               return (
                 <label 
-                  key={option} 
+                  key={option} className="search-options-enter"
                   style={{
                     display: 'flex',
                     alignItems: 'center',

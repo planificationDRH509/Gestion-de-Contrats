@@ -1,8 +1,10 @@
 import { Link } from "react-router-dom";
 import { useAuth } from "../auth/auth";
+import { useDraftsOnDesktop } from "./useDraftsOnDesktop";
 
 export function SettingsPage() {
   const { can } = useAuth();
+  const draftsOnDesktop = useDraftsOnDesktop();
 
   return (
     <div className="page-container settings-page">
@@ -40,12 +42,11 @@ export function SettingsPage() {
               title="Affichage"
               description="Personnalisez l'apparence de l'application (mode sombre, thèmes, etc.)."
             />
-            <SettingsCard
-              to="/app/parametres/draft-html"
-              icon="data_object"
-              title="Modèle HTML"
-              description="Personnalisez la structure et le contenu HTML par défaut pour vos contrats."
-            />
+            {draftsOnDesktop && <SettingsCard
+              to="/app/parametres/drafts"
+              icon="description"
+              title="DRAFTS"
+            />}
             <SettingsCard
               to="/app/parametres/suggestions"
               icon="auto_awesome"
@@ -69,12 +70,6 @@ export function SettingsPage() {
               icon="group"
               title="Utilisateurs"
               description="Créez et consultez les comptes des collaborateurs."
-            />
-            <SettingsCard
-              to="/app/controle-qualite"
-              icon="fact_check"
-              title="Contrôle qualité"
-              description="Vérifiez la qualité des données et corrigez les anomalies détectées."
             />
             <SettingsCard
               to="/app/audit"

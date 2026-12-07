@@ -26,6 +26,25 @@ beforeEach(async () => {
 });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
+it("preserves pin order across a write retry and a coalesced edit from an older snapshot", async () => {
+  const { queueOutbox } = await import("./localOutbox");
+  const older = db.loadDb();
+  const payload = { contractId: "c", userId: "u", pinned: true };
+  vi.spyOn(records, "writeRecords").mockRejectedValueOnce(new Error("Storage busy"));
+  const first = queueOutbox("w", "pin.set", payload);
+  await expect(db.flushLocalDbWrites()).rejects.toThrow("Storage busy");
+  payload.pinned = false;
+  const second = queueOutbox("w", "pin.set", payload);
+  older.workspaces[0].name = "Updated";
+  db.saveDb(older);
+  await db.flushLocalDbWrites();
+  const stored = await records.readRecords();
+  expect(stored?.workspaces[0].name).toBe("Updated");
+  expect(stored?.outbox.map(item => [item.id, item.sequence, item.payload.pinned])).toEqual([
+    [first.id, 1, true], [second.id, 2, false]
+  ]);
+});
+
 it("remembers an ignored import after a reload without retrying it or keeping a phantom contract", async () => {
   const { LocalContractRepository } = await import("./localContractRepository");
   const { getPendingOutbox } = await import("./offlineStore");

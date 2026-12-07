@@ -41,8 +41,8 @@ function setMembershipStatus(contract: Contract, listed: boolean, at: string) {
 
 export function assertListStatus(db: LocalDb, contract: Contract, status: Contract["status"]) {
   const listed = db.contractLists.some(list => list.workspaceId === contract.workspaceId && list.members.some(m => m.id === contract.id));
-  if (listed && status !== "liste") throw new Error("Retirez le contrat de sa liste avant de changer son état.");
-  if (!listed && status === "liste") throw new Error("Ajoutez le contrat à une liste pour utiliser l’état Listé.");
+  if (listed && status !== "liste") throw new Error("Retirez le contrat de sa liste avant de changer son étape.");
+  if (!listed && status === "liste") throw new Error("Ajoutez le contrat à une liste pour utiliser l’étape « Listé ».");
 }
 
 export function readCachedContractLists(workspaceId: string): ContractList[] {

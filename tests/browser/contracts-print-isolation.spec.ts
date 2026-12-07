@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 import { expect, test } from '@playwright/test';
+import { CONTRACT_DRAFT_IDS_2026 } from '../../src/lib/contractDrafts2026';
+import { LEGACY_DRAFT } from '../../src/lib/drafts';
 
 // Compare actual Chromium print output, not just visibility in a screen preview.
 // Only the PDF timestamps may differ between two prints of the same document.
@@ -23,7 +25,7 @@ test.beforeEach(async ({ page }) => {
     if (path.endsWith('/app_users')) body = { role: 'admin' };
     if (path.endsWith('/contrat')) body = ['Jean', 'Paul'].map((nom, index) => ({
       id_contrat: `print-${index}`, nif: `123456789${index}`, workspace_id: 'workspace_default',
-      status: 'saisie', duree_contrat: 6, annee_fiscale: '2025-2026', salaire_en_chiffre: 35000,
+      status: 'saisie', duree_contrat: 6, annee_fiscale: index ? '2026-2027' : '2025-2026', salaire_en_chiffre: 35000,
       titre: 'Infirmière', lieu_affectation: 'Direction générale', created_by: 'print-isolation-user',
       created_at: '2026-10-01T12:00:00Z', updated_at: '2026-10-01T12:00:00Z', deleted_at: null,
       contract_tags: [], identification: { nif: `123456789${index}`, prenom: 'Marie', nom, sexe: 'Femme', adresse: 'Delmas' }
@@ -93,6 +95,29 @@ for (const selection of [{ name: 'complete', pages: [1, 2, 3, 4] }, { name: 'par
     await expect(skip).toBeInViewport();
   });
 }
+
+test('the old model toggle also controls the printed pages in a mixed batch', async ({ page }) => {
+  const old = page.locator('#print-contract-print-0');
+  const recent = page.locator('#print-contract-print-1');
+  await expect(old).toHaveAttribute('data-contract-draft', LEGACY_DRAFT.id);
+  await expect(recent).toHaveAttribute('data-contract-draft', CONTRACT_DRAFT_IDS_2026.other);
+  const toggle = page.getByRole('button', { name: 'Ancien modèle', exact: true });
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await expect(recent).toHaveAttribute('data-contract-draft', LEGACY_DRAFT.id);
+  for (const number of [1, 3]) await page.getByRole('button', { name: `Page ${number}`, exact: true }).click();
+  await page.getByRole('button', { name: 'Imprimer', exact: true }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-print-requested', 'true');
+  await page.emulateMedia({ media: 'print' });
+  await expect(toggle).toBeHidden();
+  await expect(page.locator('.contract-sheet:visible')).toHaveCount(4);
+  const pdf = await page.pdf({ preferCSSPageSize: true, tagged: false });
+  expect(pdf.toString('latin1').match(/\/Type \/Page\b/g)).toHaveLength(4);
+  await page.emulateMedia({ media: 'screen' });
+  await toggle.click();
+  await expect(recent).toHaveAttribute('data-contract-draft', CONTRACT_DRAFT_IDS_2026.other);
+  await expect(recent).toHaveAttribute('data-contract-page-selection', '2 4');
+});
 
 test('an empty print selection never falls back to printing the application', async ({ page }) => {
   for (const name of ['Marie JEAN', 'Marie PAUL']) {

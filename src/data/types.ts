@@ -24,7 +24,8 @@ export type ContractAuditAction =
   | "dossier"
   | "duration"
   | "comment"
-  | "deletion";
+  | "deletion"
+  | "restoration";
 
 export type ContractAuditEntry = {
   id: string;
@@ -120,6 +121,7 @@ export type Tag = {
 };
 
 export type Contract = {
+  draftId?: string;
   ministerId?: string;
   /** Immutable reference data cached with the contract for offline printing. */
   minister?: Minister;
@@ -170,6 +172,7 @@ export type OutboxItem = {
     | "contract.create"
     | "contract.update"
     | "contract.delete"
+    | "contract.restore"
     | "applicant.upsert"
     | "applicant.delete"
     | "dossier.create"

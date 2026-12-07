@@ -115,13 +115,17 @@ export function useNifLookupQuery(rawNif: string | null, workspaceId: string) {
 const provider = getDataProvider();
 const usesSupabase = (import.meta.env.VITE_DATA_PROVIDER ?? "local") === "supabase";
 
+export function fetchContractsList(params: ContractListParams) {
+  return listContractsPinnedFirst(input => provider.contracts.list(input), params);
+}
+
 export function useContractsList(
   params: ContractListParams,
   options: { enabled?: boolean } = {}
 ) {
   return useQuery({
     queryKey: ["contracts", params],
-    queryFn: () => listContractsPinnedFirst((listParams) => provider.contracts.list(listParams), params),
+    queryFn: () => fetchContractsList(params),
     placeholderData: params.pinnedIds?.length ? undefined : keepPreviousData,
     initialData: usesSupabase && !params.pinnedIds?.length
       ? () => (params.all
@@ -281,6 +285,37 @@ export function useUpdateContract() {
       queryClient.invalidateQueries({
         queryKey: ["dossiers", "metrics", variables.workspaceId]
       });
+    }
+  });
+}
+
+export function useAppendContractComments() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    networkMode: "always",
+    retry: false,
+    mutationFn: async ({ workspaceId, ids, text }: { workspaceId: string; ids: string[]; text: string }) => {
+      const contracts = await provider.contracts.getByIds(ids, workspaceId);
+      const saved = new Set<string>();
+      for (const contract of contracts) {
+        const previous = contract.commentaire;
+        const commentaire = previous?.trim() ? `${previous}\n***\n${text}` : text;
+        try {
+          await provider.contracts.update({ id: contract.id, workspaceId, commentaire }, contract);
+          saved.add(contract.id);
+        } catch (error) {
+          console.error(error);
+        }
+      }
+      return saved;
+    },
+    onSuccess: async saved => {
+      if (!saved.size) return;
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["contracts"] }),
+        queryClient.invalidateQueries({ queryKey: ["contract"], predicate: query => saved.has(String(query.queryKey[1])) }),
+        queryClient.invalidateQueries({ queryKey: ["nif-lookup"] })
+      ]);
     }
   });
 }
@@ -499,6 +534,23 @@ export function useDeleteContract() {
         queryKey: ["dossiers", "metrics", variables.workspaceId]
       });
     }
+  });
+}
+
+export function useRestoreContract() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    networkMode: "always",
+    mutationFn: ({ id, workspaceId }: { id: string; workspaceId: string }) =>
+      provider.contracts.restore(id, workspaceId),
+    onSuccess: (_data, { id, workspaceId }) => Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["contracts"] }),
+      queryClient.invalidateQueries({ queryKey: ["contract", id] }),
+      queryClient.invalidateQueries({ queryKey: ["contract-lists"] }),
+      queryClient.invalidateQueries({ queryKey: ["nif-lookup"] }),
+      queryClient.invalidateQueries({ queryKey: ["contract-import"] }),
+      queryClient.invalidateQueries({ queryKey: ["dossiers", "metrics", workspaceId] })
+    ])
   });
 }
 

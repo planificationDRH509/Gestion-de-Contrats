@@ -1,9 +1,11 @@
+import { AnimatedCount, useSearchSnapshot } from "../ui/resultMotion";
 import {
   useEffect,
   useMemo,
   useRef,
   useState,
-  type KeyboardEvent as ReactKeyboardEvent
+  type KeyboardEvent as ReactKeyboardEvent,
+  type RefObject
 } from "react";
 import { useNavigate } from "react-router-dom";
 import type { Contract, ContractStatus } from "../../data/types";
@@ -31,27 +33,8 @@ function contractIdentity(contract: Contract) {
 }
 
 export function GlobalContractSearch() {
-  const { user } = useAuth();
-  const navigate = useNavigate();
-  const dialogRef = useRef<HTMLElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
   const [isOpen, setIsOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const [debouncedQuery, setDebouncedQuery] = useState("");
-  const [activeIndex, setActiveIndex] = useState(0);
-
-  const normalizedQuery = debouncedQuery.trim();
-  const { data, isFetching, isError } = useContractsList(
-    {
-      workspaceId: user?.workspaceId ?? "",
-      query: normalizedQuery || undefined,
-      sort: "createdAt_desc",
-      page: 1,
-      pageSize: RESULT_LIMIT
-    },
-    { enabled: isOpen && Boolean(user?.workspaceId) && Boolean(normalizedQuery) }
-  );
-  const results = useMemo(() => data?.items ?? [], [data?.items]);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const handleShortcut = (event: globalThis.KeyboardEvent) => {
@@ -75,8 +58,38 @@ export function GlobalContractSearch() {
     };
   }, []);
 
+  return isOpen ? <ContractSearchDialog inputRef={inputRef} onClose={() => setIsOpen(false)} /> : null;
+}
+
+function ContractSearchDialog({ inputRef, onClose }: {
+  inputRef: RefObject<HTMLInputElement>;
+  onClose: () => void;
+}) {
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  const dialogRef = useRef<HTMLElement>(null);
+  const [query, setQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [activeIndex, setActiveIndex] = useState(0);
+
+  const normalizedQuery = debouncedQuery.trim();
+  const result = useContractsList(
+    {
+      workspaceId: user?.workspaceId ?? "",
+      query: normalizedQuery || undefined,
+      sort: "createdAt_desc",
+      page: 1,
+      pageSize: RESULT_LIMIT
+    },
+    { enabled: Boolean(user?.workspaceId) && Boolean(normalizedQuery) }
+  );
+  const hasQuery = Boolean(query.trim());
+  const waitingForDebounce = query.trim() !== normalizedQuery;
+  const { data, pending } = useSearchSnapshot(result, query.trim(), user?.workspaceId + "/" + user?.id, waitingForDebounce);
+  const { isFetching, isError } = result;
+  const results = useMemo(() => data?.items ?? [], [data?.items]);
+
   useEffect(() => {
-    if (!isOpen) return;
     const previousFocus = document.activeElement as HTMLElement | null;
     const main = document.querySelector<HTMLElement>(".main");
     const previousOverflow = main?.style.overflow;
@@ -87,7 +100,7 @@ export function GlobalContractSearch() {
       if (main) main.style.overflow = previousOverflow ?? "";
       previousFocus?.focus();
     };
-  }, [isOpen]);
+  }, [inputRef]);
 
   useEffect(() => {
     const timeout = window.setTimeout(() => setDebouncedQuery(query), SEARCH_DELAY_MS);
@@ -99,29 +112,22 @@ export function GlobalContractSearch() {
   }, [normalizedQuery]);
 
   useEffect(() => {
-    if (isOpen) document.getElementById(`global-contract-result-${results[activeIndex]?.id}`)?.scrollIntoView?.({ block: "nearest" });
-  }, [activeIndex, isOpen, results]);
-
-  const close = () => {
-    setIsOpen(false);
-    setQuery("");
-    setDebouncedQuery("");
-    setActiveIndex(0);
-  };
+    document.getElementById(`global-contract-result-${results[activeIndex]?.id}`)?.scrollIntoView?.({ block: "nearest" });
+  }, [activeIndex, results]);
 
   const openContract = (contract: Contract) => {
-    close();
+    onClose();
     navigate(`/app/contrats/${contract.id}`);
   };
 
   const handleInputKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
     if (event.key === "Escape") {
       event.preventDefault();
-      close();
+      onClose();
       return;
     }
 
-    if (query.trim() !== normalizedQuery || isFetching || isError || results.length === 0) return;
+    if (!hasQuery || pending || isFetching || isError || results.length === 0) return;
 
     if (event.key === "ArrowDown") {
       event.preventDefault();
@@ -135,18 +141,13 @@ export function GlobalContractSearch() {
     }
   };
 
-  if (!isOpen) return null;
-
-  const hasQuery = Boolean(query.trim());
-  const waitingForDebounce = query.trim() !== normalizedQuery;
-
   return (
-    <div className="global-contract-search-layer" role="presentation" onMouseDown={close}>
+    <div className="global-contract-search-layer" role="presentation" onMouseDown={onClose}>
       <section
         ref={dialogRef}
         className="global-contract-search"
         onKeyDown={(event) => {
-          if (event.key === "Escape") { event.stopPropagation(); close(); }
+          if (event.key === "Escape") { event.stopPropagation(); onClose(); }
           if (event.key !== "Tab") return;
           const items = dialogRef.current?.querySelectorAll<HTMLElement>('input, button:not([disabled]):not([role="option"])');
           if (!items?.length) return;
@@ -179,7 +180,7 @@ export function GlobalContractSearch() {
           {(isFetching || waitingForDebounce) && hasQuery ? (
             <span className="material-symbols-rounded global-contract-search-spinner" aria-label="Recherche en cours">progress_activity</span>
           ) : null}
-          <button type="button" className="global-contract-search-close" onClick={close} aria-label="Fermer la recherche">
+          <button type="button" className="global-contract-search-close" onClick={onClose} aria-label="Fermer la recherche">
             <span className="material-symbols-rounded" aria-hidden="true">close</span>
           </button>
         </div>
@@ -190,19 +191,20 @@ export function GlobalContractSearch() {
               <span className="material-symbols-rounded" aria-hidden="true">manage_search</span>
               <p>Recherchez dans tous les contrats par identité, fonction, affectation ou année fiscale.</p>
             </div>
-          ) : isError ? (
+          ) : isError && !waitingForDebounce ? (
             <div className="global-contract-search-state" role="alert">La recherche est momentanément indisponible.</div>
           ) : !waitingForDebounce && !isFetching && results.length === 0 ? (
             <div className="global-contract-search-state">Aucun contrat trouvé pour « {query.trim()} ».</div>
           ) : (
-            (!hasQuery || waitingForDebounce || isFetching ? [] : results).map((contract, index) => (
+            results.map((contract, index) => (
               <button
                 key={contract.id}
                 id={`global-contract-result-${contract.id}`}
                 type="button"
-                className={`global-contract-search-result${index === activeIndex ? " is-active" : ""}`}
+                className={`global-contract-search-result search-options-enter${index === activeIndex ? " is-active" : ""}`}
                 role="option"
                 tabIndex={-1}
+                disabled={pending || isFetching}
                 aria-selected={index === activeIndex}
                 onMouseEnter={() => setActiveIndex(index)}
                 onClick={() => openContract(contract)}
@@ -226,7 +228,7 @@ export function GlobalContractSearch() {
           <span><kbd>↑</kbd><kbd>↓</kbd> naviguer</span>
           <span><kbd>Entrée</kbd> ouvrir</span>
           <span><kbd>Échap</kbd> fermer</span>
-          {hasQuery && data ? <strong>{data.total} résultat{data.total !== 1 ? "s" : ""}</strong> : null}
+          {hasQuery && data ? <strong><AnimatedCount value={data.total} /> résultat{data.total !== 1 ? "s" : ""}</strong> : null}
         </footer>
       </section>
     </div>

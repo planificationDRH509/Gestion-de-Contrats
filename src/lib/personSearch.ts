@@ -21,18 +21,27 @@ function normalizeText(value: string): string {
     .trim();
 }
 
-function matchesFields(values: Array<string | null | undefined>, query: string): boolean {
+export function prepareSearchQuery(query: string) {
   const normalizedQuery = normalizeText(query);
-  if (!normalizedQuery) return true;
-
   const queryDigits = query.replace(/\D/g, "");
   const isIdentifierQuery = queryDigits.length > 0 && !normalizedQuery.replace(/\d/g, "").trim();
-  if (isIdentifierQuery) {
-    return values.some((value) => (value ?? "").replace(/\D/g, "").includes(queryDigits));
+  return {
+    digits: isIdentifierQuery ? queryDigits : "",
+    tokens: normalizedQuery && !isIdentifierQuery ? normalizedQuery.split(/\s+/) : []
+  };
+}
+
+type SearchQuery = string | ReturnType<typeof prepareSearchQuery>;
+
+function matchesFields(values: Array<string | null | undefined>, query: SearchQuery): boolean {
+  const { digits, tokens } = typeof query === "string" ? prepareSearchQuery(query) : query;
+  if (digits) {
+    return values.some((value) => (value ?? "").replace(/\D/g, "").includes(digits));
   }
 
+  if (!tokens.length) return true;
   const searchableText = normalizeText(values.filter(Boolean).join(" "));
-  return normalizedQuery.split(/\s+/).every((token) => searchableText.includes(token));
+  return tokens.every((token) => searchableText.includes(token));
 }
 
 export function matchesPersonSearch(person: PersonSearchFields, query: string): boolean {
@@ -42,7 +51,7 @@ export function matchesPersonSearch(person: PersonSearchFields, query: string): 
   );
 }
 
-export function matchesContractSearch(contract: ContractSearchFields, query: string): boolean {
+export function matchesContractSearch(contract: ContractSearchFields, query: SearchQuery): boolean {
   return matchesFields(
     [
       contract.firstName,

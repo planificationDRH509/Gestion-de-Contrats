@@ -1,3 +1,5 @@
+import { migrateLegacyDraft } from "../../lib/drafts";
+import { bindContractDraft } from "../settings/draftsCache";
 import { Contract } from "../../data/types";
 import { createId } from "../../lib/uuid";
 import { bindContractMinister } from "../settings/ministersCache";
@@ -9,7 +11,7 @@ export type DraftContract = Contract & { isDraft: true };
 export function saveDraftContract(contract: Omit<Contract, "id" | "createdAt" | "updatedAt">) {
   const now = new Date().toISOString();
   const draft: DraftContract = {
-    ...bindContractMinister(contract),
+    ...bindContractDraft(bindContractMinister(contract)),
     id: createId(),
     createdAt: now,
     updatedAt: now,
@@ -22,7 +24,7 @@ export function saveDraftContract(contract: Omit<Contract, "id" | "createdAt" | 
 export function loadDraftContract(): DraftContract | null {
   const raw = localStorage.getItem(DRAFT_KEY);
   if (!raw) return null;
-  return JSON.parse(raw) as DraftContract;
+  return migrateLegacyDraft(JSON.parse(raw) as DraftContract);
 }
 
 export function clearDraftContract() {

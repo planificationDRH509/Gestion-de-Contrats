@@ -50,11 +50,11 @@ beforeAll(async () => {
     INSERT INTO identification(nif,nom,prenom,sexe,adresse,workspace_id,created_at,updated_at)
       VALUES('111-222-333-4','JEAN','Marie','Femme','Delmas','workspace_default','2026-10-01','2026-10-01');
     INSERT INTO contrat(id_contrat,nif,duree_contrat,annee_fiscale,salaire_en_chiffre,titre,lieu_affectation,
-      historique_saisie,workspace_id,status,created_at,updated_at,deleted_at,ministre_id)
+      historique_saisie,workspace_id,status,created_at,updated_at,deleted_at,ministre_id,draft_id)
       VALUES('trash','111-222-333-4',12,'2026-2027',30000,'Analyste','Direction','{}','workspace_default','saisie',
-        '2026-10-01','2026-10-11','2026-10-11','bertrand-sinal'),
+        '2026-10-01','2026-10-11','2026-10-11','bertrand-sinal','contract-reference-v1'),
       ('active','111-222-333-4',12,'2025-2026',30000,'Analyste','Direction','{}','workspace_default','saisie',
-        '2026-10-01','2026-10-01',NULL,'bertrand-sinal');
+        '2026-10-01','2026-10-01',NULL,'bertrand-sinal','contract-reference-v1');
     INSERT INTO tags(id,workspace_id,name,color,created_at,updated_at)
       VALUES('tag','workspace_default','Test','#64748b','2026-10-01','2026-10-01');
     INSERT INTO contract_tags(contract_id,tag_id,created_at) VALUES('trash','tag','2026-10-01');
@@ -63,15 +63,17 @@ beforeAll(async () => {
 afterAll(() => { db?.close(); vi.unstubAllEnvs(); });
 
 it("refuses non-admin requests and contracts outside this workspace or the trash", async () => {
-  for (const role of ["agent", "controller", "reader", ""]) {
-    expect((await request("/contracts/permanent-delete", { id: "trash", workspaceId: "workspace_default" }, role)).status).toBe(403);
+  for (const action of ["/contracts/permanent-delete", "/contracts/restore"]) {
+    for (const role of ["agent", "controller", "reader", ""]) {
+      expect((await request(action, { id: "trash", workspaceId: "workspace_default" }, role)).status).toBe(403);
+    }
+    for (const body of [
+      { id: "active", workspaceId: "workspace_default" },
+      { id: "trash", workspaceId: "workspace_mouvement" },
+      { id: "missing", workspaceId: "workspace_default" }
+    ]) expect((await request(action, body)).status).toBe(409);
+    expect((await request(action, { id: "trash" })).status).toBe(400);
   }
-  for (const body of [
-    { id: "active", workspaceId: "workspace_default" },
-    { id: "trash", workspaceId: "workspace_mouvement" },
-    { id: "missing", workspaceId: "workspace_default" }
-  ]) expect((await request("/contracts/permanent-delete", body)).status).toBe(409);
-  expect((await request("/contracts/permanent-delete", { id: "trash" })).status).toBe(400);
   expect(db.prepare("SELECT count(*) AS count FROM contrat").get()?.count).toBe(2);
 });
 
@@ -83,5 +85,26 @@ it("physically deletes the contract and its tag links while keeping the person a
   expect(db.prepare("SELECT * FROM identification WHERE nif='111-222-333-4'").get()).toBeDefined();
   expect(db.prepare("SELECT * FROM contrat WHERE id_contrat='active'").get()).toBeDefined();
   expect((await request("/contracts/list", { workspaceId: "workspace_default", deletionState: "deleted", all: true })).body)
+    .toMatchObject({ items: [], total: 0 });
+});
+
+it("restores a contract with its status, history and tags and refuses an active fiscal-year duplicate", async () => {
+  const workspaceId = "workspace_default";
+  const id = "restore";
+  db.exec(`INSERT INTO contrat(id_contrat,nif,duree_contrat,annee_fiscale,salaire_en_chiffre,titre,lieu_affectation,
+    historique_saisie,workspace_id,status,created_at,updated_at,deleted_at,ministre_id,draft_id)
+    SELECT 'restore',nif,duree_contrat,annee_fiscale,salaire_en_chiffre,titre,lieu_affectation,
+      historique_saisie,workspace_id,'signe',created_at,updated_at,'2026-10-20',ministre_id,draft_id
+    FROM contrat WHERE id_contrat='active';
+    INSERT INTO contract_tags(contract_id,tag_id,created_at) VALUES('restore','tag','2026-10-01');`);
+  expect((await request("/contracts/restore", { id, workspaceId })).status).toBe(409);
+  db.prepare("UPDATE contrat SET annee_fiscale='2024-2025' WHERE id_contrat=?").run(id);
+  expect((await request("/contracts/restore", { id, workspaceId })).status).toBe(200);
+  expect((await request("/contracts/restore", { id, workspaceId })).status).toBe(409);
+  expect((await request("/contracts/restore")).body).toMatchObject({
+    id, status: "signe", deletedAt: null, auditHistory: { entries: [expect.objectContaining({ action: "restoration" })] }
+  });
+  expect(db.prepare("SELECT tag_id FROM contract_tags WHERE contract_id=?").get(id)).toEqual({ tag_id: "tag" });
+  expect((await request("/contracts/list", { workspaceId, deletionState: "deleted", all: true })).body)
     .toMatchObject({ items: [], total: 0 });
 });

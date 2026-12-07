@@ -201,6 +201,7 @@ export type Database = {
           dossier_id: string | null
           duree_contrat: number
           historique_saisie: string | null
+          draft_id: string
           ministre_id: string
           id_contrat: string
           lieu_affectation: string
@@ -221,6 +222,7 @@ export type Database = {
           dossier_id?: string | null
           duree_contrat?: number
           historique_saisie?: string | null
+          draft_id?: string
           ministre_id?: string
           id_contrat: string
           lieu_affectation: string
@@ -241,6 +243,7 @@ export type Database = {
           dossier_id?: string | null
           duree_contrat?: number
           historique_saisie?: string | null
+          draft_id?: string
           ministre_id?: string
           id_contrat?: string
           lieu_affectation?: string
@@ -564,6 +567,8 @@ export type Database = {
         Args: { p_username: string; p_password: string }
         Returns: Json
       }
+      read_contract_drafts: { Args: { p_session_token: string }; Returns: Json }
+      manage_contract_drafts: { Args: { p_session_token: string; p_input: Json }; Returns: Json }
       read_ministers: { Args: { p_session_token: string }; Returns: Json }
       manage_ministers: { Args: { p_session_token: string; p_input: Json }; Returns: Json }
       read_institution_prepositions: { Args: { p_session_token: string }; Returns: Json }

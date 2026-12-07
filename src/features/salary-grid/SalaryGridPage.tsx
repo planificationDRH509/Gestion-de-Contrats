@@ -1,7 +1,9 @@
+import { AnimatedCount, ResultRows } from "../../app/ui/resultMotion";
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../auth/auth';
 import { useSalaryGrid } from './salaryGridApi';
-import { normalizeTitle, SalaryGridEntry } from './salaryGrid';
+import { CONTRACT_DRAFTS_2026, type ContractDraftId2026 } from '../../lib/contractDrafts2026';
+import { normalizeTitle, salaryDraftId, type SalaryGridEntry } from './salaryGrid';
 import './salaryGrid.css';
 
 export function SalaryGridPage() {
@@ -23,7 +25,8 @@ export function SalaryGridPage() {
     try {
       const previous = entries.find(entry => entry.id === editing.id);
       const aliases = [...new Set([...editing.aliases, ...(previous && (previous.masculine !== editing.masculine || previous.feminine !== editing.feminine) ? [previous.masculine, previous.feminine] : [])])].filter(Boolean);
-      await save({...editing, aliases, salaries: amounts.split(';').map(v => Number(v.trim().replace(/\s/g,'').replace(',','.')))});
+      const entry = {...editing, aliases, salaries: amounts.split(';').map(v => Number(v.trim().replace(/\s/g,'').replace(',','.')))};
+      await save({...entry, draftId: salaryDraftId(entry)});
       setEditing(null);
     } catch (e) { setFailure(e instanceof Error ? e.message : (e as {message?:string}).message ?? 'Enregistrement impossible.'); }
   }
@@ -40,14 +43,13 @@ export function SalaryGridPage() {
     <div className="salary-grid-toolbar">
       <input className="input" aria-label="Rechercher un titre" placeholder="Rechercher un titre" value={search} onChange={e => setSearch(e.target.value)} />
       <select className="input" aria-label="Type de personnel" value={category} onChange={e => setCategory(e.target.value)}><option value="">Tous les types</option>{categories.map(c => <option key={c}>{c}</option>)}</select>
-      <span>{rows.length} {rows.length === 1 ? "titre" : "titres"}</span>
+      <span><AnimatedCount value={rows.length} /> {rows.length === 1 ? "titre" : "titres"}</span>
     </div>
     {isLoading && <p role="status">Chargement…</p>}
     {error && <div role="alert">Grille indisponible. <button className="btn" onClick={() => void refetch()}>Réessayer</button></div>}
-    <div className="salary-grid-table"><table><thead><tr><th>Titre masculin</th><th>Titre féminin</th><th>Type de personnel</th><th>Type de poste</th><th>Salaires (HTG)</th><th>Statut</th>{can('settings.manage') && <th aria-label="Actions" />}</tr></thead><tbody>
-      {rows.map(entry => <tr key={entry.id} className={entry.active ? '' : 'salary-grid-inactive'}><td>{entry.masculine}</td><td>{entry.feminine}</td><td>{entry.category}</td><td>{entry.jobType}</td><td className="salary-grid-money">{entry.salaries.map(s => s.toLocaleString('fr-HT')).join(' / ')}</td><td>{entry.active ? 'Actif' : 'À valider / inactif'}</td>{can('settings.manage') && <td><button className="btn" aria-label={`Modifier ${entry.masculine}`} onClick={() => edit(entry)}>Modifier</button><button type="button" className="btn salary-grid-delete" aria-label={`Supprimer ${entry.masculine}`} title="Supprimer le titre" onClick={() => { setRemoving(entry); setFailure(''); }}><span className="material-symbols-rounded" aria-hidden="true">delete</span></button></td>}</tr>)}
-      {!isLoading && !rows.length && <tr><td colSpan={can('settings.manage') ? 7 : 6}>Aucun titre</td></tr>}
-    </tbody></table></div>
+    <div className="salary-grid-table"><table><thead><tr><th>Titre masculin</th><th>Titre féminin</th><th>Type de personnel</th><th>Type de poste</th><th>Salaires (HTG)</th><th>Modèle de contrat</th><th>Statut</th>{can('settings.manage') && <th aria-label="Actions" />}</tr></thead><ResultRows as="tbody" empty={!isLoading && <tr><td colSpan={can('settings.manage') ? 8 : 7}>Aucun titre</td></tr>}>
+      {rows.map(entry => <tr key={entry.id} className={entry.active ? '' : 'salary-grid-inactive'}><td>{entry.masculine}</td><td>{entry.feminine}</td><td>{entry.category}</td><td>{entry.jobType}</td><td className="salary-grid-money">{entry.salaries.map(s => s.toLocaleString('fr-HT')).join(' / ')}</td><td>{CONTRACT_DRAFTS_2026.find(draft => draft.id === salaryDraftId(entry))?.name}</td><td>{entry.active ? 'Actif' : 'À valider / inactif'}</td>{can('settings.manage') && <td><button className="btn" aria-label={`Modifier ${entry.masculine}`} onClick={() => edit(entry)}>Modifier</button><button type="button" className="btn salary-grid-delete" aria-label={`Supprimer ${entry.masculine}`} title="Supprimer le titre" onClick={() => { setRemoving(entry); setFailure(''); }}><span className="material-symbols-rounded" aria-hidden="true">delete</span></button></td>}</tr>)}
+    </ResultRows></table></div>
     {removing && <DeleteTitleDialog entry={removing} pending={deleting} failure={failure} onCancel={() => setRemoving(null)} onConfirm={() => void deleteTitle()} />}
     {editing && <div className="salary-grid-overlay"><form className="salary-grid-editor" role="dialog" aria-modal="true" aria-labelledby="salary-grid-edit-title" onSubmit={submit} onKeyDown={event => { if(event.key==='Escape' && !saving) setEditing(null); }}>
       <h2 id="salary-grid-edit-title">{editing.version ? 'Modifier le titre' : 'Ajouter un titre'}</h2>
@@ -56,6 +58,9 @@ export function SalaryGridPage() {
       <label>Type de personnel<input required className="input" list="salary-categories" value={editing.category} onChange={e => setEditing({...editing,category:e.target.value})} /></label>
       <datalist id="salary-categories">{categories.map(c => <option key={c} value={c} />)}</datalist>
       <label>Type de poste<select className="input" value={editing.jobType} onChange={e => setEditing({...editing,jobType:e.target.value})}><option value="Universitaire">Universitaire</option><option value="Technique">Technique</option></select></label>
+      <label>Modèle de contrat<select className="input" value={salaryDraftId(editing)} onChange={e => setEditing({...editing, draftId: e.target.value as ContractDraftId2026})}>
+        {CONTRACT_DRAFTS_2026.map(draft => <option key={draft.id} value={draft.id}>{draft.name}</option>)}
+      </select></label>
       <label>Salaires autorisés (HTG)<input required className="input" placeholder="37200; 41700" value={amounts} onChange={e => setAmounts(e.target.value)} /></label>
       <label>Autres écritures<textarea className="input" value={editing.aliases.join('\n')} onChange={e => setEditing({...editing,aliases:e.target.value.split('\n')})} /></label>
       <label>Source<input className="input" value={editing.source} onChange={e => setEditing({...editing,source:e.target.value})} /></label>

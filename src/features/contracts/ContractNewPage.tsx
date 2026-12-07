@@ -1,8 +1,9 @@
+import { useContractFormDraft } from "./useContractFormDraft";
 import { EditorMandateAlert } from "./ContractMandateAlert";
 import { useSalaryGrid } from "../salary-grid/salaryGridApi";
 import { approvedSalaries, genderedTitle, gridPositions, salaryOutsideGrid } from "../salary-grid/salaryGrid";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { useForm } from "react-hook-form";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useForm, Watch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { contractFormSchema, ContractFormSchema } from "./contractSchema";
@@ -10,9 +11,7 @@ import { useApplicantUpsert, useContractsList, useCreateContract, useNifLookupQu
 import {
   clearUnsavedDraft,
   contractFormDraftKey,
-  isContractFormDraftEmpty,
-  loadDraftValue,
-  saveUnsavedDraft
+  loadDraftValue
 } from "./contractUnsavedDrafts";
 import { useAuth } from "../auth/auth";
 import { numberToFrenchWords } from "../../lib/numberToFrenchWords";
@@ -54,15 +53,6 @@ function readStoredPageSize(key: string, fallback = 25) {
   return CONTRACT_PAGE_SIZE_OPTIONS.includes(value as any) ? value : fallback;
 }
 
-function normalize(str: string): string {
-  if (!str) return "";
-  return str
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .trim();
-}
-
 export function ContractNewPage() {
   const { user, can } = useAuth();
   const navigate = useNavigate();
@@ -83,7 +73,6 @@ export function ContractNewPage() {
   const dossierSelectRef = useRef<HTMLSelectElement | null>(null);
   const durationInputRef = useRef<HTMLInputElement | null>(null);
   const saveButtonRef = useRef<HTMLButtonElement | null>(null);
-  const draftHydratedRef = useRef(false);
   const preselectedDossierId = searchParams.get("dossierId") ?? "";
   const workspaceId = user?.workspaceId ?? "";
   const userId = user?.id ?? "";
@@ -148,10 +137,13 @@ export function ContractNewPage() {
   );
 
   const {
+    control,
     register,
     handleSubmit,
     setValue,
     watch,
+    subscribe,
+    getValues,
     reset,
     setFocus,
     formState: { errors, isSubmitting, isDirty }
@@ -166,20 +158,19 @@ export function ContractNewPage() {
     [workspaceId, userId]
   );
 
-  const formValues = watch();
   const salaryNumber = watch("salaryNumber");
   const genderValue = watch("gender");
   const durationValue = watch("durationMonths");
   const addressValue = watch("address");
   const positionValue = watch("position");
   const allPositions = useMemo(() => gridPositions(salaryGrid, genderValue), [salaryGrid, genderValue]);
-  const salaryMismatch = salaryGridData !== undefined && salaryOutsideGrid(salaryGrid, positionValue || "", parseMoney(salaryNumber || ""));
-  const availableSalaries = approvedSalaries(salaryGrid, positionValue || "");
+  const availableSalaries = useMemo(() => approvedSalaries(salaryGrid, positionValue || ""), [salaryGrid, positionValue]);
+  const salaryMismatch = salaryGridData !== undefined && salaryOutsideGrid(salaryGrid, positionValue || "", parseMoney(salaryNumber || ""), availableSalaries);
+  const salaryItems = useMemo(() => availableSalaries.map(salary => ({ id: String(salary), label: String(salary) })), [availableSalaries]);
   useEffect(() => {
     const title = genderedTitle(salaryGrid, positionValue || "", genderValue);
     if (title !== positionValue) setValue("position", title, { shouldDirty: true });
   }, [salaryGrid, positionValue, genderValue, setValue]);
-  const assignmentValue = watch("assignment");
   const nifValue = watch("nif");
 
   // ── NIF Lookup State ────────────────────────────────────────────────────────
@@ -207,22 +198,13 @@ export function ContractNewPage() {
   const isMedical = /infirmi|medecin|médecin|pharmacien|sage-femme|laboratoire/i.test(positionValue || "");
 
   useEffect(() => {
-    draftHydratedRef.current = false;
     if (!workspaceId || !userId) return;
 
     const savedDraft = loadDraftValue<ContractFormSchema>(unsavedDraftKey);
     reset(savedDraft ? { ...defaultValues, ...savedDraft } : defaultValues);
-    draftHydratedRef.current = true;
   }, [defaultValues, reset, unsavedDraftKey, userId, workspaceId]);
 
-  useEffect(() => {
-    if (!draftHydratedRef.current || !workspaceId || !userId) return;
-    if (isContractFormDraftEmpty(formValues)) {
-      clearUnsavedDraft(unsavedDraftKey);
-      return;
-    }
-    saveUnsavedDraft(unsavedDraftKey, formValues);
-  }, [formValues, unsavedDraftKey, userId, workspaceId]);
+  useContractFormDraft(workspaceId && userId ? unsavedDraftKey : null, getValues, subscribe);
 
   function handleVerifyMspp() {
     const rawNif = (nifValue || "").replace(/\D/g, "");
@@ -234,37 +216,23 @@ export function ContractNewPage() {
   }
 
   // ── Autocomplete items ──────────────────────────────
-  const addressItems: AutocompleteItem[] = useMemo(() => {
-    const q = normalize(addressValue || "");
-    return allAddresses
-      .filter(a => normalize(a.label).includes(q))
-      .map((a) => ({ id: a.id, label: a.label }));
-  }, [allAddresses, addressValue]);
-
+  const addressItems = useMemo(
+    () => allAddresses.map(address => ({ id: address.id, label: address.label })),
+    [allAddresses]
+  );
   const allPositionItems = useMemo(
     () => buildPositionSalaryItems(allPositions),
     [allPositions]
   );
-
-  const positionItems = useMemo(() => {
-    const q = normalize(positionValue || "");
-    return allPositionItems.filter((item) => normalize(item.label).includes(q));
-  }, [allPositionItems, positionValue]);
-
-  const assignmentItems: AutocompleteItem[] = useMemo(() => {
-    const q = normalize(assignmentValue || "");
-    return allInstitutions
-      .filter(i => {
-        const matchesQ = normalize(i.label).includes(q);
-        return matchesQ;
-      })
-      .map((i) => ({
-        id: i.id,
-        label: i.label,
-        sublabel: formatInstitutionLocation(i),
-        rankingBoost: getInstitutionAddressRankingBoost(i, addressValue || ""),
-      }));
-  }, [allInstitutions, assignmentValue, addressValue]);
+  const getAssignmentItems = useCallback(
+    () => allInstitutions.map(institution => ({
+      id: institution.id,
+      label: institution.label,
+      sublabel: formatInstitutionLocation(institution),
+      rankingBoost: getInstitutionAddressRankingBoost(institution, addressValue || "")
+    })),
+    [allInstitutions, addressValue]
+  );
 
   const featuredAddress = useMemo(() => {
     const last = getLastChoice("address");
@@ -937,7 +905,7 @@ export function ContractNewPage() {
               onSelect={handlePositionSelect}
               onAfterSelect={() => assignmentContainerRef.current?.querySelector("input")?.focus()}
               featuredItem={featuredPosition}
-              items={positionItems}
+              items={allPositionItems}
               placeholder="Poste *"
               ariaLabel="Poste"
               style={isMedical ? { paddingRight: "42px" } : undefined}
@@ -960,28 +928,30 @@ export function ContractNewPage() {
           </div>
 
           <div className="field contract-compact-field" ref={assignmentContainerRef}>
-            <AutocompleteField
-              value={assignmentValue}
-              onChange={(val) => setValue("assignment", val, { shouldValidate: true, shouldDirty: true })}
-              onAfterSelect={() => focusFormField("salaryNumber")}
-              featuredItem={featuredAssignment}
-              items={assignmentItems}
-              placeholder="Affectation *"
-              ariaLabel="Affectation"
-              hasError={!!errors.assignment}
-              name="assignment"
-              pinCategory="assignment"
-            />
+            <Watch control={control} name="assignment" render={value => (
+              <AutocompleteField
+                value={value}
+                onChange={(val) => setValue("assignment", val, { shouldValidate: true, shouldDirty: true })}
+                onAfterSelect={() => focusFormField("salaryNumber")}
+                featuredItem={featuredAssignment}
+                items={getAssignmentItems}
+                placeholder="Affectation *"
+                ariaLabel="Affectation"
+                hasError={!!errors.assignment}
+                name="assignment"
+                pinCategory="assignment"
+              />
+            )} />
             {errors.assignment ? <span className="form-error">{errors.assignment.message}</span> : null}
           </div>
 
           <div className="field contract-compact-field" ref={salaryContainerRef}>
             <AutocompleteField
-              value={watch("salaryNumber")}
+              value={salaryNumber}
               onChange={(val) => {
                 setValue("salaryNumber", val, { shouldValidate: true, shouldDirty: true });
               }}
-              items={availableSalaries.map(s => ({ id: s.toString(), label: s.toString() }))}
+              items={salaryItems}
               placeholder="Salaire HTG *"
               ariaLabel="Salaire en gourdes"
               hasError={!!errors.salaryNumber || salaryMismatch}
