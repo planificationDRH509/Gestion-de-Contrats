@@ -34,7 +34,7 @@ async function fixture(context: BrowserContext, role: "agent" | "reader", rows: 
   });
 }
 
-test("imports restrictions offline, keeps both categories and shares them with another account", async ({ page, context, browser }) => {
+test("applies one category to a three-column import offline and shares the batch with another account", async ({ page, context, browser }) => {
   const rows: Row[] = [{ nif: "012-345-678-9", lastName: "Jean", firstName: "Lise", category: "Nomination en cours" }];
   await fixture(context, "agent", rows);
   await page.goto(origin + "/app/parametres");
@@ -47,15 +47,24 @@ test("imports restrictions offline, keeps both categories and shares them with a
   await page.getByRole("button", { name: "Importer depuis Excel" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("textbox", { name: "Source Excel" }).fill(
-    "Prénom\tMotif\tNom\tNIF\nLise\tBannissement\tJean\t0123456789\nLise\tnomination en cours\tJean\t012-345-678-9\nLuc\tAutre motif\tPaul\t123"
+    "Prénom\tNom\tNIF\nLise\tJean\t0123456789\nLise\tJean\t012-345-678-9\nLuc\tPaul\t123"
   );
-  await expect(dialog.getByText("Doublon ignoré")).toBeVisible();
+  const category = dialog.getByRole("combobox", { name: "Catégorie du lot" });
+  await expect(dialog.getByRole("columnheader", { name: "Catégorie" })).toHaveCount(0);
+  await category.fill("Bannissement");
+  await expect(dialog.getByText("Doublon ignoré")).toHaveCount(1);
   await expect(dialog.getByRole("button", { name: "Importer 1 ligne" })).toBeDisabled();
   await dialog.getByLabel("NIF, ligne 4").fill("0123456788");
+  await category.fill("   ");
+  await expect(dialog.getByRole("button", { name: /^Importer/ })).toBeDisabled();
+  await category.fill("nomination en cours");
+  await expect(dialog.getByText("Doublon ignoré")).toHaveCount(2);
+  await expect(dialog.getByRole("button", { name: "Importer 1 ligne" })).toBeEnabled();
+  await category.fill("Bannissement");
   await dialog.getByRole("button", { name: "Importer 2 lignes" }).click();
   await expect(page.getByText("Import en attente de synchronisation.")).toBeVisible();
   await page.reload();
-  await expect(page.getByRole("cell", { name: "Bannissement" })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "Bannissement" })).toHaveCount(2);
   expect(rows).toHaveLength(1);
   await page.getByRole("link", { name: /Nouveau contrat/ }).click();
   await page.getByRole("button", { name: /Formulaire/ }).click();
@@ -77,8 +86,26 @@ test("imports restrictions offline, keeps both categories and shares them with a
     await fixture(other, "reader", rows);
     const reader = await other.newPage();
     await reader.goto(origin + "/app/parametres/restrictions");
-    await expect(reader.getByRole("cell", { name: "Bannissement" })).toBeVisible();
-    await expect(reader.getByRole("cell", { name: "Autre motif" })).toBeVisible();
+    await expect(reader.getByRole("row").filter({ hasText: "Lise" }).filter({ hasText: "Bannissement" })).toBeVisible();
+    await expect(reader.getByRole("row").filter({ hasText: "Luc" }).filter({ hasText: "Bannissement" })).toBeVisible();
     await expect(reader.getByRole("button", { name: "Importer depuis Excel" })).toHaveCount(0);
   } finally { await other.close(); }
+});
+
+test("ignores a category pasted from Excel and saves the custom batch category", async ({ page, context }) => {
+  const rows: Row[] = [];
+  await fixture(context, "agent", rows);
+  await page.goto(origin + "/app/parametres/restrictions");
+  await page.getByRole("button", { name: "Importer depuis Excel" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Source Excel").fill("NIF\tNom\tPrénom\tCatégorie\n0123456789\tJean\tLise\tBannissement");
+  const mapping = dialog.getByLabel("Associer la colonne Catégorie");
+  await expect(mapping).toHaveValue("ignore");
+  await expect(mapping.getByRole("option", { name: "Catégorie" })).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: /^Importer/ })).toBeDisabled();
+  await dialog.getByLabel("Catégorie du lot").fill("Vérification en cours");
+  await dialog.getByRole("button", { name: "Importer 1 ligne" }).click();
+  await expect.poll(() => rows).toEqual([
+    { nif: "012-345-678-9", lastName: "Jean", firstName: "Lise", category: "Vérification en cours" }
+  ]);
 });

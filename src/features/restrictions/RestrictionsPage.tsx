@@ -4,7 +4,7 @@ import { MAX_IMPORT_ROWS, parsePastedContractTable } from "../contracts/contract
 import { ListDialog, ListIcon } from "../lists/ListDialog";
 import { normalizeListSearch } from "../lists/listModel";
 import { useRestrictions } from "./RestrictionRegistry";
-import { inferRestrictionColumns, mapRestrictionRows, restrictionFields, reviewRestrictions,
+import { inferRestrictionColumns, mapRestrictionRows, restrictionImportFields, reviewRestrictions,
   type RestrictionColumn, type RestrictionEntry, type RestrictionField } from "./restrictionImport";
 import { queueRestrictions } from "./restrictionStore";
 import "../lists/lists.css";
@@ -51,19 +51,22 @@ function ImportDialog({ existing, onClose, onSave }: {
   existing: RestrictionEntry[]; onClose: () => void; onSave: (rows: RestrictionEntry[]) => Promise<void>;
 }) {
   const [source, setSource] = useState("");
+  const [category, setCategory] = useState("");
+  const categories = useMemo(() => [...new Set(["Nomination en cours", "Bannissement", ...existing.map(row => row.category)])]
+    .sort((a, b) => a.localeCompare(b, "fr")), [existing]);
   const [columns, setColumns] = useState<RestrictionColumn[]>([]);
-  const [edits, setEdits] = useState<Record<number, Partial<RestrictionEntry>>>({});
+  const [edits, setEdits] = useState<Record<number, Partial<Record<RestrictionField, string>>>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const table = useMemo(() => parsePastedContractTable(source), [source]);
   const overflow = table.rows.length > MAX_IMPORT_ROWS;
-  const missing = restrictionFields.filter(field => !columns.includes(field.id));
-  const repeated = restrictionFields.filter(field => columns.indexOf(field.id) !== columns.lastIndexOf(field.id));
+  const missing = restrictionImportFields.filter(field => !columns.includes(field.id));
+  const repeated = restrictionImportFields.filter(field => columns.indexOf(field.id) !== columns.lastIndexOf(field.id));
   const ready = table.rows.length > 0 && !overflow && !missing.length && !repeated.length;
-  const rows = useMemo(() => ready ? mapRestrictionRows(table.rows, columns).map((row, index) => ({ ...row, ...edits[index] })) : [],
-    [ready, table, columns, edits]);
+  const rows = useMemo(() => ready ? mapRestrictionRows(table.rows, columns, category).map((row, index) => ({ ...row, ...edits[index] })) : [],
+    [ready, table, columns, category, edits]);
   const review = useMemo(() => reviewRestrictions(rows, existing), [rows, existing]);
-  const canSave = ready && !review.invalid && review.additions.length > 0 && !busy;
+  const canSave = ready && Boolean(category.trim()) && !review.invalid && review.additions.length > 0 && !busy;
   async function save() {
     if (!canSave) return;
     setBusy(true); setError("");
@@ -72,6 +75,10 @@ function ImportDialog({ existing, onClose, onSave }: {
   }
   return <ListDialog title="Importer depuis Excel" busy={busy} wide onClose={onClose}>
     <fieldset className="lists-dialog-body restriction-source" disabled={busy}>
+      <label className="form-label">Catégorie du lot
+        <input className="input" list="restriction-categories" required value={category} onChange={event => setCategory(event.target.value)} />
+      </label>
+      <datalist id="restriction-categories">{categories.map(value => <option key={value} value={value} />)}</datalist>
       <label className="form-label">Source Excel
         <textarea data-autofocus className="textarea" rows={4} value={source} placeholder="Collez les lignes copiées depuis Excel"
           onChange={event => {
@@ -84,7 +91,7 @@ function ImportDialog({ existing, onClose, onSave }: {
           <select className="select" value={columns[index] ?? "ignore"} aria-label={`Associer la colonne ${header}`}
             onChange={event => { setColumns(columns.map((field, i) => i === index ? event.target.value as RestrictionColumn : field)); setEdits({}); }}>
             <option value="ignore">Ignorer</option>
-            {restrictionFields.map(field => <option key={field.id} value={field.id}>{field.label}</option>)}
+            {restrictionImportFields.map(field => <option key={field.id} value={field.id}>{field.label}</option>)}
           </select>
         </label>)}</div>}
       {table.headers.length > 0 && missing.length > 0 && <p className="form-error">Colonnes manquantes · {missing.map(field => field.label).join(", ")}</p>}
@@ -113,13 +120,13 @@ function RestrictionTable({ rows, issues, onEdit }: {
   return <div>
     <div className="restriction-scroll">
       <table className="lists-members-table"><thead><tr>
-        {restrictionFields.map(field => <th key={field.id} scope="col">{field.label}</th>)}
-        {onEdit && <th scope="col">État</th>}
+        {restrictionImportFields.map(field => <th key={field.id} scope="col">{field.label}</th>)}
+        <th scope="col">{onEdit ? "État" : "Catégorie"}</th>
       </tr></thead><tbody>{rows.slice(start, start + pageSize).map((row, i) => <tr key={start + i}>
-        {restrictionFields.map(field => <td key={field.id}>{onEdit ?
+        {restrictionImportFields.map(field => <td key={field.id}>{onEdit ?
           <input className="input" aria-label={`${field.label}, ligne ${start + i + 2}`} value={row[field.id]}
             onChange={event => onEdit(start + i, field.id, event.target.value)} /> : row[field.id]}</td>)}
-        {onEdit && <td>{issues?.[start + i] || "Prête"}</td>}
+        <td>{onEdit ? issues?.[start + i] || "Prête" : row.category}</td>
       </tr>)}</tbody></table>
     </div>
     {pages > 1 && <nav className="pagination" aria-label="Pages de la liste de restriction">
