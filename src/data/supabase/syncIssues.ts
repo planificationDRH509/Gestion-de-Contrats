@@ -95,7 +95,7 @@ function title(item: OutboxItem, db: LocalDb): string {
   if (t?.kind === "applicant") return `Identification · ${item.payload.nif || t.id}`;
   if (t?.kind === "dossier") return `Dossier · ${db.dossiers.find(d => d.id === t.id)?.name || item.payload.name || t.id}`;
   if (t?.kind === "tag") return `Tag · ${item.payload.name || t.id}`;
-  if (t?.kind === "list") return "Liste de contrats";
+  if (t?.kind === "list") return "Lot de contrats";
   if (item.type === "print.create") return "Historique d’impression";
   if (item.type === "reference.change") return "Référentiel";
   return "Modification de contrats";
@@ -172,9 +172,9 @@ async function readRestoration(items: OutboxItem[], workspaceId: string, root: O
     if (!user?.taskSessionToken) throw new Error("Session utilisateur indisponible.");
     const response = await getSupabaseClient().rpc("read_contract_lists", { p_session_token: user.taskSessionToken, p_workspace_id: workspaceId });
     if (response.error) throw response.error;
-    if (!Array.isArray(response.data)) throw new Error("Impossible de récupérer les listes du serveur.");
+    if (!Array.isArray(response.data)) throw new Error("Impossible de récupérer les lots du serveur.");
     lists = response.data as unknown as ContractList[];
-    if (lists.some(list => list.workspaceId !== workspaceId)) throw new Error("Liste inaccessible dans cet espace.");
+    if (lists.some(list => list.workspaceId !== workspaceId)) throw new Error("Lot inaccessible dans cet espace.");
   }
   if (items.some(item => item.type === "pin.set")) {
     if (!user?.taskSessionToken) throw new Error("Session utilisateur indisponible.");

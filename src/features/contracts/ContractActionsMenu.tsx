@@ -48,10 +48,10 @@ export function ContractActionsMenu(props: Props) {
       <div><strong>{count} contrat{single ? "" : "s"}{single ? "" : " sélectionnés"}</strong><small>{props.label ?? "Actions sur la sélection"}</small></div>
       <button type="button" className="icon-btn" onClick={props.onClose} aria-label="Fermer le menu"><span className="material-symbols-rounded" aria-hidden="true">close</span></button>
     </div>
-    {can("contracts.edit") && !card && <div className="contract-menu-group" role="group" aria-label="Listes">
-      <div className="contract-menu-label">Listes de contrats</div>
-      <Action icon="playlist_add" label="Attribuer à une liste…" onClick={() => props.onList("assign")} />
-      <Action icon="add_box" label="Créer une liste avec la sélection…" onClick={() => props.onList("create")} />
+    {can("contracts.edit") && !card && <div className="contract-menu-group" role="group" aria-label="Lots">
+      <div className="contract-menu-label">Lots de contrats</div>
+      <Action icon="playlist_add" label="Attribuer à un lot…" onClick={() => props.onList("assign")} />
+      <Action icon="add_box" label="Créer un lot avec la sélection…" onClick={() => props.onList("create")} />
     </div>}
     {can("dossiers.manage") && !card && <div className="contract-menu-group" role="group" aria-label="Dossiers">
       <div className="contract-menu-label">Dossiers</div>

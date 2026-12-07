@@ -316,7 +316,7 @@ export function StatisticsPage() {
   const statusLabels: Record<string, string> = {
     draft: "Brouillon",
     saisie: "Saisie",
-    liste: "Listé",
+    liste: "En lot",
     correction: "Correction",
     impression_partiel: "Impr. partiel",
     imprime: "Imprimé",

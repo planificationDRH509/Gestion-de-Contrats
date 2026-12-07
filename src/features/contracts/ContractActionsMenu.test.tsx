@@ -14,14 +14,14 @@ describe('contract selection context menu',()=>{
  });
  it('offers existing and new lists with a clear selection count',async()=>{
    const props=setup(); expect(screen.getByText('3 contrats sélectionnés')).toBeInTheDocument();
-   await userEvent.click(screen.getByRole('menuitem',{name:'Attribuer à une liste…'})); expect(props.onList).toHaveBeenCalledWith('assign');
-   await userEvent.click(screen.getByRole('menuitem',{name:'Créer une liste avec la sélection…'})); expect(props.onList).toHaveBeenCalledWith('create');
+   await userEvent.click(screen.getByRole('menuitem',{name:'Attribuer à un lot…'})); expect(props.onList).toHaveBeenCalledWith('assign');
+   await userEvent.click(screen.getByRole('menuitem',{name:'Créer un lot avec la sélection…'})); expect(props.onList).toHaveBeenCalledWith('create');
    expect(screen.queryByRole('menuitem',{name:'Supprimer le contrat…'})).not.toBeInTheDocument();
    expect(screen.queryByRole('menuitem',{name:'Lettre d’affectation'})).not.toBeInTheDocument();
  });
  it('respects read-only permissions',()=>{
    setup(1,()=>false);
-   expect(screen.queryByRole('group',{name:'Listes'})).not.toBeInTheDocument();
+   expect(screen.queryByRole('group',{name:'Lots'})).not.toBeInTheDocument();
    expect(screen.queryByRole('group',{name:'Dossiers'})).not.toBeInTheDocument();
    expect(screen.queryByRole('group',{name:'Suivi'})).not.toBeInTheDocument();
    expect(screen.getByRole('menuitem',{name:'Afficher les informations'})).toBeInTheDocument();

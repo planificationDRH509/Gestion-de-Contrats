@@ -55,7 +55,7 @@ export function useListOperation() {
   return useMutation({
     networkMode: "always",
     mutationFn: async (operation: ListOperation): Promise<string | null> => {
-      if (!user || !can("contracts.edit")) throw new Error("Vous n’avez pas le droit de modifier les listes.");
+      if (!user || !can("contracts.edit")) throw new Error("Vous n’avez pas le droit de modifier les lots.");
       if (!remote) return sqliteApiRequest("/lists", { method: "POST", body: { ...operation, workspaceId: user.workspaceId } });
       return mutateContractListOffline(user, operation);
     },

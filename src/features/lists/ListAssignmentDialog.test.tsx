@@ -34,16 +34,16 @@ describe('selection list dialog',()=>{
   });
   it('offers creation when no existing lot matches',async()=>{
     render(<ListAssignmentDialog contractIds={['c1','c2']} onClose={mocks.close}/>);
-    await userEvent.click(screen.getByRole('button',{name:'Créer une liste avec cette sélection'}));
+    await userEvent.click(screen.getByRole('button',{name:'Créer un lot avec cette sélection'}));
     expect(screen.getByRole('button',{name:'Créer et attribuer'})).toBeEnabled();
   });
   it('blocks mixed-duration creation but permits removing from current lists',async()=>{
     mocks.contracts[1].durationMonths=12;
     render(<ListAssignmentDialog contractIds={['c1','c2']} initialMode="create" onClose={mocks.close}/>);
     expect(screen.getByRole('button',{name:'Créer et attribuer'})).toBeDisabled();
-    const user=userEvent.setup(); await user.click(screen.getByRole('button',{name:'Liste existante'}));
-    await user.selectOptions(screen.getByLabelText('Liste de destination'),'');
-    expect(screen.getByRole('button',{name:'Retirer de la liste'})).toBeEnabled();
+    const user=userEvent.setup(); await user.click(screen.getByRole('button',{name:'Lot existant'}));
+    await user.selectOptions(screen.getByLabelText('Lot de destination'),'');
+    expect(screen.getByRole('button',{name:'Retirer du lot'})).toBeEnabled();
   });
   it('blocks creation from a sealed source and keeps the dialog open on server failure',async()=>{
     mocks.lists=[{id:'l',sealedAt:'2026-09-20',members:[{id:'c1'}]} as ContractList];

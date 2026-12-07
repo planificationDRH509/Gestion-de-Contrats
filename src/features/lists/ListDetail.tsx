@@ -59,7 +59,7 @@ export function ListDetail({ list, onDeleted, onBack }: { list: ContractList; on
     try {
       await operation.mutateAsync({ listId: list.id, version: list.version, ...input });
       setConfirm(null); setEditingVisa(false); setSelected([]);
-      setNotice(input.action === "visa" ? "Visa enregistré." : input.action === "seal" ? "Liste scellée." : input.action === "reopen" ? "Liste rouverte." : "Liste mise à jour.");
+      setNotice(input.action === "visa" ? "Visa enregistré." : input.action === "seal" ? "Lot scellé." : input.action === "reopen" ? "Lot rouvert." : "Lot mis à jour.");
       if (input.action === "delete") onDeleted();
     } catch (error) { setActionError(listError(error)); }
   }
@@ -75,17 +75,17 @@ export function ListDetail({ list, onDeleted, onBack }: { list: ContractList; on
         const result = await query.refetch();
         if (result.error) throw result.error;
         const current = result.data?.find(item => item.id === list.id && item.workspaceId === user?.workspaceId);
-        if (!current) throw new Error("Cette liste n’est plus disponible. Actualisez la page.");
+        if (!current) throw new Error("Ce lot n’est plus disponible. Actualisez la page.");
         return current;
       }, reference.data);
     } catch (error) { setExportError(listError(error)); }
     finally { setExporting(false); }
   }
 
-  return <section className="lists-detail" aria-label="Liste sélectionnée">
-    {isMobile && <button className="lists-back" onClick={onBack}><ListIcon name="arrow_back" />Toutes les listes</button>}
+  return <section className="lists-detail" aria-label="Lot sélectionné">
+    {isMobile && <button className="lists-back" onClick={onBack}><ListIcon name="arrow_back" />Tous les lots</button>}
     <header className="lists-detail-heading"><div>
-      <div className="lists-detail-status">{list.sealedAt ? <span className="badge list-sealed"><ListIcon name="lock" />Scellée</span> : <span>En préparation</span>}<span>Réf. {list.id.slice(0, 8)}</span></div>
+      <div className="lists-detail-status">{list.sealedAt ? <span className="badge list-sealed"><ListIcon name="lock" />Scellé</span> : <span>En préparation</span>}<span>Réf. {list.id.slice(0, 8)}</span></div>
       <h2>{listName(list)}</h2>
     </div>
       {can("contracts.export") && <button className="btn btn-primary lists-export" onClick={() => void exportExcel()} disabled={exporting || !members.length || operation.isPending}><ListIcon name="download" />{exporting ? "Export en cours…" : "Exporter en Excel"}</button>}
@@ -99,25 +99,25 @@ export function ListDetail({ list, onDeleted, onBack }: { list: ContractList; on
     {notice && <p className="lists-notice" role="status"><ListIcon name="check_circle" />{notice}</p>}
     {exportError && <p className="lists-error" role="alert">{exportError}</p>}
     <div className="lists-detail-navigation">
-      <div className="lists-detail-tabs" role="group" aria-label="Contenu de la liste">
+      <div className="lists-detail-tabs" role="group" aria-label="Contenu du lot">
         <button aria-pressed={tab === "members"} onClick={() => setTab("members")}>Contrats <span>{members.length}</span></button>
         <button aria-pressed={tab === "history"} onClick={() => setTab("history")}>Historique</button>
       </div>
       {canManage && <div className="lists-lifecycle-actions">
-        {editable && members.length > 0 && <button className="btn btn-outline" onClick={() => ask("seal")} disabled={operation.isPending}><ListIcon name="lock" />Sceller la liste</button>}
-        {editable && !members.length && <button className="lists-icon-button" aria-label="Supprimer la liste vide" onClick={() => ask("delete")} disabled={operation.isPending}><ListIcon name="delete" /></button>}
-        {list.sealedAt && user?.role === "admin" && <button className="btn btn-outline" onClick={() => ask("reopen")} disabled={operation.isPending}><ListIcon name="lock_open" />Rouvrir la liste</button>}
+        {editable && members.length > 0 && <button className="btn btn-outline" onClick={() => ask("seal")} disabled={operation.isPending}><ListIcon name="lock" />Sceller le lot</button>}
+        {editable && !members.length && <button className="lists-icon-button" aria-label="Supprimer le lot vide" onClick={() => ask("delete")} disabled={operation.isPending}><ListIcon name="delete" /></button>}
+        {list.sealedAt && user?.role === "admin" && <button className="btn btn-outline" onClick={() => ask("reopen")} disabled={operation.isPending}><ListIcon name="lock_open" />Rouvrir le lot</button>}
       </div>}
     </div>
     {tab === "history" ? <div className="lists-history">
-      {[...list.history].reverse().map((event, index) => <article key={index}><span className="lists-history-icon"><ListIcon name={event.action === "seal" ? "lock" : event.action === "reopen" ? "lock_open" : "edit"} /></span><div><strong>{historyLabels[event.action] ?? event.action}</strong><p>{event.actor}</p>{event.reason && <p className="lists-history-reason">{event.reason}</p>}</div><time dateTime={event.at}>{new Date(event.at).toLocaleString("fr-FR")}</time></article>)}
+      {[...list.history].reverse().map((event, index) => <article key={index}><span className="lists-history-icon"><ListIcon name={event.action === "seal" ? "lock" : event.action === "reopen" ? "lock_open" : "edit"} /></span><div><strong>{historyLabels[event.action] ?? event.action}</strong><p>{event.actor}</p>{event.reason && <p className="lists-history-reason">{event.action === "assign" ? event.reason.replace(/sans liste$/, "sans lot") : event.reason}</p>}</div><time dateTime={event.at}>{new Date(event.at).toLocaleString("fr-FR")}</time></article>)}
       {!list.history.length && <div className="lists-empty">Aucun événement</div>}
     </div> : <>
       <div className="lists-members-toolbar"><div className="lists-search"><ListIcon name="search" /><input type="search" aria-label="Rechercher dans les contrats du lot" placeholder="Nom, NIF ou titre…" value={search} onChange={event => setSearch(event.target.value)} />
         {search && <button className="lists-icon-button" aria-label="Effacer la recherche de contrats" onClick={() => setSearch("")}><ListIcon name="close" /></button>}
       </div>{editable && <button className="btn btn-outline" disabled={operation.isPending} onClick={() => setAdding(true)}><ListIcon name="add" />Ajouter des contrats</button>}</div>
       {editable && selected.length > 0 && <div className="lists-selection" role="region" aria-label="Contrats sélectionnés"><strong>{selected.length} sélectionné{selected.length > 1 ? "s" : ""}</strong>
-        <button className="btn btn-outline" onClick={() => setMoving([...selected])} disabled={operation.isPending}>Changer de liste</button>
+        <button className="btn btn-outline" onClick={() => setMoving([...selected])} disabled={operation.isPending}>Changer de lot</button>
         <button className="btn btn-outline" onClick={() => ask("remove")} disabled={operation.isPending}>Retirer</button>
         <button className="lists-icon-button" aria-label="Annuler la sélection" onClick={() => setSelected([])}><ListIcon name="close" /></button>
       </div>}
@@ -129,7 +129,7 @@ export function ListDetail({ list, onDeleted, onBack }: { list: ContractList; on
           {editable && <td className="lists-checkbox-cell"><input type="checkbox" aria-label={`Sélectionner ${member.firstName} ${member.lastName}`} checked={selected.includes(member.id)} onChange={event => setSelected(ids => event.target.checked ? [...ids, member.id] : ids.filter(id => id !== member.id))} /></td>}
           <td><Link to={`/app/contrats/${encodeURIComponent(member.id)}`}>{formatLastName(member.lastName)} {formatFirstName(member.firstName)}</Link></td><td>{member.nif}</td><td>{member.position}</td><td>{formatCurrency(member.salaryNumber)} HTG</td>
         </tr>)}</ResultRows></table></div>}
-      {!visibleMembers.length && <div className="lists-empty"><ListIcon name={search ? "search_off" : "description"} /><h3>{search ? "Aucun contrat trouvé" : "Cette liste est vide"}</h3>{search && <button className="btn btn-outline" onClick={() => setSearch("")}>Effacer la recherche</button>}</div>}
+      {!visibleMembers.length && <div className="lists-empty"><ListIcon name={search ? "search_off" : "description"} /><h3>{search ? "Aucun contrat trouvé" : "Ce lot est vide"}</h3>{search && <button className="btn btn-outline" onClick={() => setSearch("")}>Effacer la recherche</button>}</div>}
       {visibleMembers.length > 0 && <div className="lists-members-count"><AnimatedCount value={visibleMembers.length} /> contrat{visibleMembers.length > 1 ? "s" : ""}{search && ` sur ${members.length}`}</div>}
     </>}
     {editingVisa && editable && <ListDialog title="Modifier le visa" busy={operation.isPending} onClose={() => setEditingVisa(false)}>
@@ -138,10 +138,10 @@ export function ListDetail({ list, onDeleted, onBack }: { list: ContractList; on
         <footer className="lists-dialog-footer"><button type="button" className="btn btn-outline" disabled={operation.isPending} onClick={() => setEditingVisa(false)}>Annuler</button><button className="btn btn-primary" disabled={operation.isPending || visa.trim() === (list.visaNumber ?? "")}>Enregistrer le visa</button></footer>
       </form>
     </ListDialog>}
-    {confirm && canManage && <ListDialog title={confirm.action === "seal" ? "Sceller la liste" : confirm.action === "reopen" ? "Rouvrir la liste" : confirm.action === "delete" ? "Supprimer la liste vide" : "Retirer les contrats"} busy={operation.isPending} onClose={() => setConfirm(null)}>
+    {confirm && canManage && <ListDialog title={confirm.action === "seal" ? "Sceller le lot" : confirm.action === "reopen" ? "Rouvrir le lot" : confirm.action === "delete" ? "Supprimer le lot vide" : "Retirer les contrats"} busy={operation.isPending} onClose={() => setConfirm(null)}>
       <div className="lists-dialog-body">
         <strong>{listName(list)}</strong>
-        <p>{confirm.action === "seal" ? `${members.length} contrats · ${list.durationMonths} mois · ${formatCurrency(totals.total)} HTG. Le contenu et le visa seront verrouillés.` : confirm.action === "reopen" ? "Le lot redeviendra modifiable. Le motif sera conservé dans l’historique." : confirm.action === "remove" ? `${confirm.contractIds.length} contrat(s) seront conservés sans liste.` : "Cette liste vide sera supprimée."}</p>
+        <p>{confirm.action === "seal" ? `${members.length} contrats · ${list.durationMonths} mois · ${formatCurrency(totals.total)} HTG. Le contenu et le visa seront verrouillés.` : confirm.action === "reopen" ? "Le lot redeviendra modifiable. Le motif sera conservé dans l’historique." : confirm.action === "remove" ? `${confirm.contractIds.length} contrat(s) seront conservés sans lot.` : "Ce lot vide sera supprimé."}</p>
         {confirm.action === "reopen" && <label className="lists-field">Motif de réouverture<textarea className="textarea" data-autofocus value={reason} onChange={event => setReason(event.target.value)} maxLength={500} disabled={operation.isPending} /></label>}
         {actionError && <p className="lists-error" role="alert">{actionError}</p>}
       </div>

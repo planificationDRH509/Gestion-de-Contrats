@@ -36,33 +36,33 @@ describe('ListsPage', () => {
     const rows=within(screen.getByRole('table')).getAllByRole('row');
     expect(rows[1]).toHaveTextContent('ÉTIENNE Ana'); expect(rows[2]).toHaveTextContent('LOUIS Louvens');
     expect(screen.getByText('Montant total').parentElement).toHaveTextContent('1,800.00 HTG');
-    expect(screen.queryByText('Scellée')).not.toBeInTheDocument();
+    expect(screen.queryByText('Scellé')).not.toBeInTheDocument();
   });
   it('filters lists by member, visa, state and duration with accent-insensitive search', async () => {
     mocks.lists.push({...mocks.lists[0],id:'l2',durationMonths:9,visaNumber:'V-NORD',sealedAt:'2026-09-20',members:[]});
     mount('/app/listes');
-    await userEvent.type(screen.getByRole('searchbox',{name:'Rechercher une liste'}),'etienne');
+    await userEvent.type(screen.getByRole('searchbox',{name:'Rechercher un lot'}),'etienne');
     expect(screen.getByRole('heading',{name:'LOT-2-ÉTIENNE-Ana'})).toBeInTheDocument();
     expect(screen.queryByRole('button',{name:/LOT-0/})).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button',{name:'Effacer la recherche'}));
-    await userEvent.selectOptions(screen.getByLabelText('Durée des listes'),'9');
+    await userEvent.selectOptions(screen.getByLabelText('Durée des lots'),'9');
     expect(screen.getByRole('heading',{name:'LOT-0'})).toBeInTheDocument();
-    await userEvent.click(within(screen.getByRole('group',{name:'Étapes des listes'})).getByRole('button',{name:/En préparation/}));
+    await userEvent.click(within(screen.getByRole('group',{name:'Étapes des lots'})).getByRole('button',{name:/En préparation/}));
     expect(screen.getByText('Aucun résultat')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button',{name:'Réinitialiser les filtres'}));
     expect(screen.getAllByRole('button',{name:/LOT-/})).toHaveLength(2);
   });
   it('creates a list in a dialog with duration and optional visa', async () => {
-    mount(); await userEvent.click(screen.getByRole('button',{name:/Nouvelle liste/}));
+    mount(); await userEvent.click(screen.getByRole('button',{name:/Nouveau lot/}));
     const dialog = screen.getByRole('dialog');
     await userEvent.selectOptions(within(dialog).getByLabelText('Durée commune'),'9');
     await userEvent.type(within(dialog).getByLabelText('Numéro de visa'),'V-42');
-    await userEvent.click(within(dialog).getByRole('button',{name:'Créer la liste'}));
+    await userEvent.click(within(dialog).getByRole('button',{name:'Créer le lot'}));
     expect(mocks.mutate).toHaveBeenCalledWith({action:'create',durationMonths:9,visaNumber:'V-42'});
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
   it('requires explicit sealing confirmation with the confirmed version', async () => {
-    const view=mount(); await userEvent.click(screen.getByRole('button',{name:'Sceller la liste'}));
+    const view=mount(); await userEvent.click(screen.getByRole('button',{name:'Sceller le lot'}));
     expect(mocks.mutate).not.toHaveBeenCalled();
     mocks.lists=[{...mocks.lists[0],version:5}];
     view.rerender(<MemoryRouter initialEntries={['/app/listes?liste=l1']}><ListsPage /></MemoryRouter>);
@@ -71,20 +71,20 @@ describe('ListsPage', () => {
   });
   it('requires an admin reopening reason and renders the sealed badge', async () => {
     mocks.lists[0].sealedAt='2026-09-20T10:00:00Z'; mount();
-    expect(screen.getByText('Scellée')).toHaveClass('list-sealed');
+    expect(screen.getByText('Scellé')).toHaveClass('list-sealed');
     expect(screen.queryByRole('button',{name:'Ajouter des contrats'})).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button',{name:'Rouvrir la liste'}));
+    await userEvent.click(screen.getByRole('button',{name:'Rouvrir le lot'}));
     expect(screen.getByRole('button',{name:'Confirmer'})).toBeDisabled();
     await userEvent.type(screen.getByLabelText('Motif de réouverture'),'Corriger le visa');
     await userEvent.click(screen.getByRole('button',{name:'Confirmer'}));
     expect(mocks.mutate).toHaveBeenCalledWith(expect.objectContaining({action:'reopen',reason:'Corriger le visa'}));
   });
   it('edits the visa in its own dialog and keeps input on failure', async () => {
-    mocks.mutate.mockRejectedValueOnce(new Error('La liste a changé.'));
+    mocks.mutate.mockRejectedValueOnce(new Error('Le lot a changé.'));
     mount(); await userEvent.click(screen.getByRole('button',{name:'Modifier le visa'}));
     await userEvent.type(screen.getByLabelText('Numéro de visa'),'V-NEW');
     await userEvent.click(screen.getByRole('button',{name:'Enregistrer le visa'}));
-    expect(screen.getByRole('alert')).toHaveTextContent('La liste a changé.');
+    expect(screen.getByRole('alert')).toHaveTextContent('Le lot a changé.');
     expect(screen.getByLabelText('Numéro de visa')).toHaveValue('V-NEW');
     await userEvent.click(screen.getByRole('button',{name:'Enregistrer le visa'}));
     expect(mocks.mutate).toHaveBeenLastCalledWith({action:'visa',listId:'l1',version:4,visaNumber:'V-NEW'});
@@ -120,7 +120,7 @@ describe('ListsPage', () => {
   });
   it('keeps readers read-only according to their existing permissions', () => {
     mocks.role='reader'; mount();
-    expect(screen.queryByRole('button',{name:/Nouvelle liste|Ajouter des contrats|Modifier le visa|Exporter en Excel|Sceller la liste/})).not.toBeInTheDocument();
+    expect(screen.queryByRole('button',{name:/Nouveau lot|Ajouter des contrats|Modifier le visa|Exporter en Excel|Sceller le lot/})).not.toBeInTheDocument();
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
   });
   it('lets mobile users only browse and export, including when they are administrators', async () => {
@@ -128,12 +128,12 @@ describe('ListsPage', () => {
     expect(screen.queryByRole('heading',{name:'LOT-2-ÉTIENNE-Ana'})).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button',{name:/LOT-2-ÉTIENNE-Ana/}));
     expect(screen.getByRole('heading',{name:'LOT-2-ÉTIENNE-Ana'})).toBeInTheDocument();
-    expect(screen.queryByRole('button',{name:/Nouvelle liste|Ajouter des contrats|Modifier le visa|Sceller la liste|Retirer|Changer de liste/})).not.toBeInTheDocument();
+    expect(screen.queryByRole('button',{name:/Nouveau lot|Ajouter des contrats|Modifier le visa|Sceller le lot|Retirer|Changer de lot/})).not.toBeInTheDocument();
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument(); expect(screen.queryByRole('link')).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button',{name:'Exporter en Excel'}));
     expect(mocks.exportExcel).toHaveBeenCalledWith(expect.any(Function), []);
     expect(mocks.mutate).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByRole('button',{name:'Toutes les listes'}));
+    await userEvent.click(screen.getByRole('button',{name:'Tous les lots'}));
     expect(screen.queryByRole('heading',{name:'LOT-2-ÉTIENNE-Ana'})).not.toBeInTheDocument();
   });
   it('removes management dialogs when switching to mobile and hides reopening and deletion', async () => {
@@ -143,10 +143,10 @@ describe('ListsPage', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     mocks.lists=[{...mocks.lists[0],sealedAt:'2026-09-20'}];
     view.rerender(<MemoryRouter initialEntries={['/app/listes?liste=l1']}><ListsPage /></MemoryRouter>);
-    expect(screen.queryByRole('button',{name:'Rouvrir la liste'})).not.toBeInTheDocument();
+    expect(screen.queryByRole('button',{name:'Rouvrir le lot'})).not.toBeInTheDocument();
     mocks.lists=[{...mocks.lists[0],sealedAt:null,members:[]}];
     view.rerender(<MemoryRouter initialEntries={['/app/listes?liste=l1']}><ListsPage /></MemoryRouter>);
-    expect(screen.queryByRole('button',{name:'Supprimer la liste vide'})).not.toBeInTheDocument();
+    expect(screen.queryByRole('button',{name:'Supprimer le lot vide'})).not.toBeInTheDocument();
   });
   it('exports sealed lists without reopening and leaves export disabled for empty lists', async () => {
     mocks.lists[0].sealedAt='2026-09-20T10:00:00Z'; const view=mount();
@@ -161,9 +161,9 @@ describe('ListsPage', () => {
     mount(); await userEvent.click(screen.getByRole('button',{name:'Exporter en Excel'}));
     expect(mocks.grid).not.toHaveBeenCalled();
     expect(mocks.exportExcel).toHaveBeenCalledOnce();
-    mocks.exportExcel.mockRejectedValueOnce(new Error('La liste a changé pendant l’export.'));
+    mocks.exportExcel.mockRejectedValueOnce(new Error('Le lot a changé pendant l’export.'));
     await userEvent.click(screen.getByRole('button',{name:'Exporter en Excel'}));
-    expect(await screen.findByRole('alert')).toHaveTextContent('La liste a changé pendant l’export.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Le lot a changé pendant l’export.');
     await userEvent.click(screen.getByRole('button',{name:'Exporter en Excel'}));
     expect(mocks.exportExcel).toHaveBeenCalledTimes(3); expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });

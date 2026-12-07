@@ -412,7 +412,7 @@ export function deleteApplicantOffline(id: string, workspaceId: string) {
   if (index === -1) return;
   if (db.contractLists.some(list => list.workspaceId === workspaceId && list.sealedAt &&
       list.members.some(member => member.nif === db.applicants[index].nif))) {
-    throw new Error("Cette personne appartient à une liste scellée. Faites rouvrir la liste avant de modifier son identité.");
+    throw new Error("Cette personne appartient à un lot scellé. Faites rouvrir le lot avant de modifier son identité.");
   }
   const timestamp = now();
   db.applicants[index] = {

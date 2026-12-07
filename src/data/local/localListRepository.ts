@@ -41,8 +41,8 @@ function setMembershipStatus(contract: Contract, listed: boolean, at: string) {
 
 export function assertListStatus(db: LocalDb, contract: Contract, status: Contract["status"]) {
   const listed = db.contractLists.some(list => list.workspaceId === contract.workspaceId && list.members.some(m => m.id === contract.id));
-  if (listed && status !== "liste") throw new Error("Retirez le contrat de sa liste avant de changer son étape.");
-  if (!listed && status === "liste") throw new Error("Ajoutez le contrat à une liste pour utiliser l’étape « Listé ».");
+  if (listed && status !== "liste") throw new Error("Retirez le contrat de son lot avant de changer son étape.");
+  if (!listed && status === "liste") throw new Error("Ajoutez le contrat à un lot pour utiliser l’étape « En lot ».");
 }
 
 export function readCachedContractLists(workspaceId: string): ContractList[] {
@@ -70,11 +70,11 @@ export function updateListedContract(db: LocalDb, previous: Contract, next: Cont
   for (const list of db.contractLists.filter(l => l.workspaceId === previous.workspaceId)) {
     if (!list.members.some(member => member.id === previous.id)) continue;
     if (next.durationMonths !== list.durationMonths || next.workspaceId !== previous.workspaceId) {
-      throw new Error("Retirez le contrat de sa liste avant de modifier sa durée.");
+      throw new Error("Retirez le contrat de son lot avant de modifier sa durée.");
     }
     const protectedFields = ["firstName", "lastName", "nif", "ninu", "gender", "address", "salaryNumber", "position", "assignment", "annee_fiscale", "deletedAt"] as const;
     if (list.sealedAt && protectedFields.some(key => (previous[key] ?? null) !== (next[key] ?? null))) {
-      throw new Error("Faites rouvrir la liste scellée avant de modifier ce contrat.");
+      throw new Error("Faites rouvrir le lot scellé avant de modifier ce contrat.");
     }
     list.members = next.deletedAt ? list.members.filter(member => member.id !== previous.id)
       : list.members.map(member => member.id === previous.id ? memberFromContract(next) : member);
@@ -83,13 +83,13 @@ export function updateListedContract(db: LocalDb, previous: Contract, next: Cont
 }
 
 export async function mutateContractListOffline(user: AuthUser, operation: ListOperation): Promise<string | null> {
-  if (!["admin", "agent", "controller"].includes(user.role)) throw new Error("Vous n’avez pas le droit de modifier les listes.");
+  if (!["admin", "agent", "controller"].includes(user.role)) throw new Error("Vous n’avez pas le droit de modifier les lots.");
   if ((operation.visaNumber ?? "").trim().length > 120) throw new Error("Le numéro de visa est limité à 120 caractères.");
   const db = loadDb();
   const lists = db.contractLists.filter(list => list.workspaceId === user.workspaceId);
   let id = operation.listId ?? null;
   let target = lists.find(list => list.id === id);
-  if (id && !target) throw new Error("Liste introuvable.");
+  if (id && !target) throw new Error("Lot introuvable.");
   const expectedLists: QueuedListOperation["expectedLists"] = {};
   const expectedMemberships: QueuedListOperation["expectedMemberships"] = {};
   const affectedContracts = new Set(operation.contractIds ?? []);
@@ -115,41 +115,41 @@ export async function mutateContractListOffline(user: AuthUser, operation: ListO
   if (operation.action === "assign" || (operation.action === "create" && operation.contractIds !== undefined)) {
     const ids = [...new Set(operation.contractIds ?? [])];
     if (!ids.length) throw new Error("Sélectionnez au moins un contrat.");
-    if (target?.sealedAt) throw new Error("Faites rouvrir la liste scellée avant de la modifier.");
+    if (target?.sealedAt) throw new Error("Faites rouvrir le lot scellé avant de le modifier.");
     const changed = new Set<ContractList>();
     for (const contractId of ids) {
       const contract = db.contracts.find(c => c.id === contractId && c.workspaceId === user.workspaceId && !c.deletedAt);
       if (!contract) throw new Error("Un contrat est introuvable sur cet appareil.");
-      if (target && contract.durationMonths !== target.durationMonths) throw new Error("Tous les contrats d’une liste doivent avoir la même durée.");
+      if (target && contract.durationMonths !== target.durationMonths) throw new Error("Tous les contrats d’un lot doivent avoir la même durée.");
       const source = lists.find(list => list.members.some(member => member.id === contractId));
       expectedMemberships[contractId] = source?.id ?? null;
       applicantIds.add(contract.nif ?? contract.applicantId ?? "");
       if (source) remember(source);
       if (source?.id === id) continue;
-      if (source?.sealedAt) throw new Error("Faites rouvrir la liste scellée avant de déplacer ses contrats.");
+      if (source?.sealedAt) throw new Error("Faites rouvrir le lot scellé avant de déplacer ses contrats.");
       if (source) { source.members = source.members.filter(member => member.id !== contractId); changed.add(source); }
       if (target) { target.members.push(memberFromContract(contract)); changed.add(target); }
       setMembershipStatus(contract, Boolean(target), at);
     }
     for (const list of changed) {
       list.version += 1;
-      list.history.push({ ...event, action: "assign", reason: `${ids.length} contrat(s) · destination : ${id ?? "sans liste"}` });
+      list.history.push({ ...event, action: "assign", reason: `${ids.length} contrat(s) · destination : ${id ?? "sans lot"}` });
     }
   } else if (operation.action !== "create") {
-    if (!target) throw new Error("Liste introuvable.");
-    if (target.version !== operation.version) throw new Error("La liste a changé. Actualisez-la avant de continuer.");
+    if (!target) throw new Error("Lot introuvable.");
+    if (target.version !== operation.version) throw new Error("Le lot a changé. Actualisez-le avant de continuer.");
     if (operation.action === "reopen") {
-      if (user.role !== "admin") throw new Error("Seul un administrateur peut rouvrir une liste.");
+      if (user.role !== "admin") throw new Error("Seul un administrateur peut rouvrir un lot.");
       if (!target.sealedAt || !operation.reason?.trim()) throw new Error("Indiquez le motif de réouverture.");
       target.sealedAt = null;
     } else {
-      if (target.sealedAt) throw new Error("Faites rouvrir la liste scellée avant de la modifier.");
+      if (target.sealedAt) throw new Error("Faites rouvrir le lot scellé avant de le modifier.");
       if (operation.action === "visa") target.visaNumber = operation.visaNumber?.trim() || null;
       else if (operation.action === "seal") {
-        if (!target.members.length) throw new Error("Une liste vide ne peut pas être scellée.");
+        if (!target.members.length) throw new Error("Un lot vide ne peut pas être scellé.");
         target.sealedAt = at;
       } else if (operation.action === "delete") {
-        if (target.members.length) throw new Error("Retirez les contrats avant de supprimer la liste.");
+        if (target.members.length) throw new Error("Retirez les contrats avant de supprimer le lot.");
         lists.splice(lists.indexOf(target), 1);
       } else throw new Error("Action inconnue.");
     }

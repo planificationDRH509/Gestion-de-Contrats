@@ -99,7 +99,7 @@ describe("contract list filters", () => {
     expect(screen.queryByTitle("Retirer le filtre utilisateurs")).not.toBeInTheDocument();
   });
 
-  it("reads the persisted Listé state and filters by status", async () => {
+  it("reads the persisted En lot state and filters by status", async () => {
     const contract = {
       id: "c1", workspaceId: "w", firstName: "Jean", lastName: "Louis", nif: "1234567890",
       gender: "Homme", address: "Delmas", position: "Infirmier", assignment: "Hôpital",
@@ -109,8 +109,8 @@ describe("contract list filters", () => {
     mocks.list.mockReturnValue({ data: { items: [contract], total: 1, page: 1, pageSize: 25 }, isLoading: false });
     mocks.lists = [{ id: "lot", workspaceId: "w", durationMonths: 6, visaNumber: null, sealedAt: null, version: 1, createdAt: contract.createdAt, history: [], members: [{ ...contract, nif: contract.nif! }] }];
     setup();
-    expect(screen.getAllByText("Listé")).toHaveLength(1);
-    expect(screen.getByRole("button", { name: /Listé/ })).toBeDisabled();
+    expect(screen.getAllByText("En lot")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: /En lot/ })).toBeDisabled();
     expect(screen.queryByText("Signé")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /Filtres/ }));
     await userEvent.click(screen.getByRole("button", { name: /Étape/ }));
@@ -119,22 +119,45 @@ describe("contract list filters", () => {
     mocks.lists = [];
     mocks.list.mockReturnValue({ data: { items: [{ ...contract, status: "saisie" }], total: 1, page: 1, pageSize: 25 }, isLoading: false });
     await userEvent.click(screen.getByRole("button", { name: "Réinitialiser" }));
-    expect(screen.queryByText("Listé")).not.toBeInTheDocument();
+    expect(screen.queryByText("En lot")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Saisie/ })).toBeInTheDocument();
   });
 
-  it("filters Listé from the database even when lists are not cached", async () => {
-    mocks.lists = [{ id: "lot", members: [{ id: "c1" }, { id: "c2" }] } as ContractList];
+  it("filters En lot from the database even when lists are not cached", async () => {
     setup();
     await userEvent.click(screen.getByRole("button", { name: /Filtres/ }));
     await userEvent.click(screen.getByRole("button", { name: /Étape/ }));
-    await userEvent.click(screen.getByRole("button", { name: /Listé/ }));
+    await userEvent.click(screen.getByRole("button", { name: /En lot/ }));
     expectParams({ status: "liste", page: 1 });
     mocks.lists = [];
     await userEvent.type(screen.getByRole("searchbox", { name: "Rechercher par nom, NIF ou NINU" }), "Jean");
     expectParams({ status: "liste" });
     await userEvent.click(screen.getByRole("button", { name: "Réinitialiser" }));
     expectParams({ status: undefined });
+  });
+
+  it("combines lot membership with other filters and handles empty lots and reset", async () => {
+    const member = { id: "c1", firstName: "Ana", lastName: "Jean", nif: "0123", position: "Agent", salaryNumber: 100, durationMonths: 6 };
+    const lot: ContractList = { id: "lot-a", workspaceId: "w", durationMonths: 6, version: 1, sealedAt: null,
+      createdAt: new Date().toISOString(), visaNumber: "V-01", history: [], members: [member] };
+    mocks.lists = [lot, { ...lot, id: "lot-b", visaNumber: "V-02", sealedAt: lot.createdAt,
+      members: [{ ...member, id: "c2" }] }, { ...lot, id: "empty", members: [] }];
+    setup();
+    await userEvent.click(screen.getByRole("button", { name: "Aujourd'hui" }));
+    await userEvent.click(screen.getByRole("button", { name: /Filtres/ }));
+    await userEvent.click(screen.getByRole("button", { name: /Tous les lots/ }));
+    await userEvent.click(screen.getByRole("checkbox", { name: /LOT-0/ }));
+    expectParams({ includeIds: [], dateFilterMode: "day", page: 1 });
+    await userEvent.click(screen.getByRole("checkbox", { name: /LOT-1.*V-01/ }));
+    expectParams({ includeIds: ["c1"] });
+    await userEvent.click(screen.getByRole("checkbox", { name: /LOT-1.*V-02/ }));
+    expectParams({ includeIds: ["c1", "c2"], dateFilterMode: "day" });
+    await userEvent.click(screen.getByTitle("Retirer le filtre par lot"));
+    expectParams({ includeIds: undefined, dateFilterMode: "day" });
+    await userEvent.click(screen.getByRole("button", { name: /Tous les lots/ }));
+    await userEvent.click(screen.getByRole("checkbox", { name: /LOT-0/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Réinitialiser" }));
+    expectParams({ includeIds: undefined, dateFilterMode: undefined, page: 1 });
   });
 
   it("selects a fiscal year independently of dates and restores the current year on reset", async () => {

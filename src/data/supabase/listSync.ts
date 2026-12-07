@@ -16,7 +16,7 @@ export async function syncQueuedList(item: OutboxItem): Promise<void> {
   const payload = item.payload as QueuedListOperation;
   // Never replay a previous user's actions under the current user's identity.
   if (!user?.taskSessionToken || user.id !== payload.actorId || user.workspaceId !== item.workspaceId) {
-    throw new Error("Reconnectez le compte ayant modifié ces listes pour les synchroniser.");
+    throw new Error("Reconnectez le compte ayant modifié ces lots pour les synchroniser.");
   }
   const { error } = await getSupabaseClient().rpc("sync_contract_list", {
     p_session_token: user.taskSessionToken, p_workspace_id: item.workspaceId,

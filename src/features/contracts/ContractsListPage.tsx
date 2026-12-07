@@ -102,7 +102,7 @@ function readContractsPageSize() {
 }
 
 const STATUS_FILTER_OPTIONS: { id: ContractStatus; label: string }[] = [
-  { id: "liste", label: "Listé" },
+  { id: "liste", label: "En lot" },
   { id: "saisie", label: "Saisie" },
   { id: "correction", label: "Correction" },
   { id: "impression_partiel", label: "Imp. Part." },
@@ -174,6 +174,7 @@ export function ContractsListPage() {
   const [showAll, setShowAll] = useState(() => localStorage.getItem("contracts_view_all") === "true");
   const [statusFilter, setStatusFilter] = useState<ContractStatus | "all">("all");
   const [dossierFilterId, setDossierFilterId] = useState<string | null>(null);
+  const [selectedLotIds, setSelectedLotIds] = useState<string[]>([]);
   const [fiscalYearFilter, setFiscalYearFilter] = useFiscalYearFilter(workspaceId, userId);
   const [dateFilterMode, setDateFilterMode] = useState<ContractDateFilterMode>("all");
   const [dateFilterDate, setDateFilterDate] = useState(() => getTodayDateInputValue());
@@ -328,6 +329,17 @@ export function ContractsListPage() {
     [institutionsData, selectedAssignments, selectedCommunes, selectedDepartments]
   );
 
+  const lotLabels = useMemo(() => new Map((listsQuery.data ?? []).map(lot => [
+    lot.id, `${listName(lot)} · ${lot.visaNumber || lot.id.slice(0, 8)}`
+  ])), [listsQuery.data]);
+  const lotLabel = (id: string) => lotLabels.get(id) ?? id;
+  const lotContractIds = useMemo(() => {
+    if (!selectedLotIds.length) return undefined;
+    const selectedLots = new Set(selectedLotIds);
+    return (listsQuery.data ?? []).filter(lot => selectedLots.has(lot.id))
+      .flatMap(lot => lot.members.map(member => member.id));
+  }, [listsQuery.data, selectedLotIds]);
+
   const queryParams = useMemo(() => ({
     workspaceId,
     query: search || undefined,
@@ -340,6 +352,7 @@ export function ContractsListPage() {
     createdByIds: selectedUserIds.length > 0 ? selectedUserIds : undefined,
     status: statusFilter !== "all" ? statusFilter : undefined,
     dossierId: dossierFilterId ?? undefined,
+    includeIds: lotContractIds,
     fiscalYear: fiscalYearFilter,
     dateFilterMode: dateFilterMode !== "all" ? dateFilterMode : undefined,
     dateFilterDate: dateFilterMode === "day" ? dateFilterDate : undefined,
@@ -356,6 +369,7 @@ export function ContractsListPage() {
     dateFilterMode,
     dateFilterStart,
     dossierFilterId,
+    lotContractIds,
     effectiveAssignments,
     page,
     pageSize,
@@ -557,12 +571,13 @@ export function ContractsListPage() {
     Boolean(dateFilterStart) &&
     Boolean(dateFilterEnd) &&
     dateFilterStart > dateFilterEnd;
-  const advancedFilterCount = [selectedAssignments, selectedDepartments, selectedCommunes, selectedPositions, selectedDurations, selectedUserIds]
+  const advancedFilterCount = [selectedAssignments, selectedDepartments, selectedCommunes, selectedPositions, selectedDurations, selectedUserIds, selectedLotIds]
     .filter(values => values.length > 0).length + Number(statusFilter !== "all") + Number(dateFilterMode !== "all") + Number(fiscalYearFilter !== currentFiscalYear);
   const isTodayFilterActive = dateFilterMode === "day" && dateFilterDate === getTodayDateInputValue();
   const hasActiveFilters =
     statusFilter !== "all" ||
     Boolean(dossierFilterId) ||
+    selectedLotIds.length > 0 ||
     Boolean(tagFilterId) ||
     dateFilterMode !== "all" ||
     fiscalYearFilter !== currentFiscalYear ||
@@ -574,13 +589,14 @@ export function ContractsListPage() {
     selectedDepartments.length > 0 ||
     selectedCommunes.length > 0;
   const hasFilterChips = Boolean(dossierFilterId || tagFilterId) ||
-    [selectedAssignments, selectedPositions, selectedDurations, selectedDepartments, selectedCommunes, selectedUserIds]
+    [selectedAssignments, selectedPositions, selectedDurations, selectedDepartments, selectedCommunes, selectedUserIds, selectedLotIds]
       .some(values => values.length > 0);
 
   function clearFilters() {
     const today = getTodayDateInputValue();
     setStatusFilter("all");
     setDossierFilterId(null);
+    setSelectedLotIds([]);
     setTagFilterId(null);
     setDateFilterMode("all");
     setFiscalYearFilter(currentFiscalYear);
@@ -1138,7 +1154,7 @@ export function ContractsListPage() {
 
   function getContractStatusLabel(status: string): string {
     switch (status) {
-      case "liste": return "Listé";
+      case "liste": return "En lot";
       case "draft": return "Brouillon";
       case "saisie": return "Saisie";
       case "correction": return "Correction";
@@ -1291,7 +1307,7 @@ export function ContractsListPage() {
 
   return (
     <div className={`page-container contracts-page${activeView === "dossiers" ? " contracts-dossiers-view" : ""}`}>
-      {listsQuery.isError && <p className="list-notice" role="status">Listes non actualisées : {listError(listsQuery.error)} <button className="btn btn-outline" onClick={() => void listsQuery.refetch()}>Réessayer</button></p>}
+      {listsQuery.isError && <p className="list-notice" role="status">Lots non actualisés : {listError(listsQuery.error)} <button className="btn btn-outline" onClick={() => void listsQuery.refetch()}>Réessayer</button></p>}
       <header className="section-header contracts-page-header">
         <div className="toolbar-unified contracts-filter-toolbar">
           <div className="contracts-controls-row">
@@ -1409,6 +1425,17 @@ export function ContractsListPage() {
                     <span className="material-symbols-rounded">event</span><span>Date</span>
                   </button>
                   <MultiSelectDropdown
+                    toolbarIcon="inventory_2"
+                    label="Lots"
+                    options={[...lotLabels.keys()]}
+                    getOptionLabel={lotLabel}
+                    selectedValues={selectedLotIds}
+                    onChange={values => { setSelectedLotIds(values); setPage(1); }}
+                    placeholder="Tous les lots"
+                    allOptionsLabel="Tous"
+                    searchable
+                  />
+                  <MultiSelectDropdown
                     toolbarIcon="schedule"
                     label="Durée"
                     options={DURATION_FILTER_OPTIONS}
@@ -1477,6 +1504,14 @@ export function ContractsListPage() {
             )}
             {hasFilterChips && (
               <div className="contracts-active-filters" aria-label="Filtres actifs">
+              {selectedLotIds.length > 0 && (
+                <button type="button" className="badge filter-pill" title="Retirer le filtre par lot"
+                  onClick={() => { setSelectedLotIds([]); setPage(1); }}>
+                  <span className="material-symbols-rounded" aria-hidden="true">inventory_2</span>
+                  {selectedLotIds.length === 1 ? lotLabel(selectedLotIds[0]) : `${selectedLotIds.length} lots`}
+                  <span className="material-symbols-rounded" aria-hidden="true">close</span>
+                </button>
+              )}
               {selectedUserIds.length > 0 ? (
                 <button
                   type="button"
@@ -1847,16 +1882,16 @@ export function ContractsListPage() {
                           
                           {listsByContract.has(contract.id) ? (
                             <button type="button" className={`badge list-contract-badge ${listsByContract.get(contract.id)!.sealedAt ? "list-sealed" : ""}`}
-                              title="Ouvrir la liste" onClick={event => { event.stopPropagation(); navigate(`/app/listes?liste=${listsByContract.get(contract.id)!.id}`); }}>
+                              title="Ouvrir le lot" onClick={event => { event.stopPropagation(); navigate(`/app/listes?liste=${listsByContract.get(contract.id)!.id}`); }}>
                               <span className="material-symbols-rounded">{listsByContract.get(contract.id)!.sealedAt ? "lock" : "inventory_2"}</span>
                               {listName(listsByContract.get(contract.id)!)}
                             </button>
                           ) : null}
                           {can("contracts.edit") && <button type="button" className="badge list-contract-badge"
-                            title={listsByContract.get(contract.id)?.sealedAt ? "Rouvrez la liste pour déplacer ce contrat" : "Attribuer ou changer de liste"}
+                            title={listsByContract.get(contract.id)?.sealedAt ? "Rouvrez le lot pour déplacer ce contrat" : "Attribuer ou changer de lot"}
                             disabled={Boolean(listsByContract.get(contract.id)?.sealedAt) || listsQuery.isPending || listsQuery.isError}
                             onClick={event => { event.stopPropagation(); setListAssignmentMode("assign"); setListAssignmentIds([contract.id]); }}>
-                            <span className="material-symbols-rounded">playlist_add</span>{listsByContract.has(contract.id) ? "Changer" : "Liste"}
+                            <span className="material-symbols-rounded">playlist_add</span>{listsByContract.has(contract.id) ? "Changer" : "Lot"}
                           </button>}
                           {contract.tags && contract.tags.length > 0 && (
                             <div style={{ display: "flex", gap: "4px", flexWrap: "wrap", marginLeft: "4px" }}>
@@ -2689,8 +2724,8 @@ export function ContractsListPage() {
               </button>
             </div>
             <div className="selection-actions-row">
-              {can("contracts.edit") && <button className="btn btn-outline selection-bar-button" type="button" aria-label="Attribuer la sélection à une liste" aria-haspopup="dialog" onClick={() => { setContextMenu(null); setListAssignmentMode("assign"); setListAssignmentIds([...selected]); }}>
-                <span className="material-symbols-rounded" aria-hidden="true">inventory_2</span>Listes
+              {can("contracts.edit") && <button className="btn btn-outline selection-bar-button" type="button" aria-label="Attribuer la sélection à un lot" aria-haspopup="dialog" onClick={() => { setContextMenu(null); setListAssignmentMode("assign"); setListAssignmentIds([...selected]); }}>
+                <span className="material-symbols-rounded" aria-hidden="true">inventory_2</span>Lots
               </button>}
               {can("dossiers.manage") && <button className="btn btn-outline selection-bar-button" type="button" aria-label="Changer le dossier de la sélection" aria-haspopup="menu" aria-expanded={contextMenu?.id === "selection-actions" && menuView === "dossiers"} onClick={event => toggleContextMenu(event, "selection-actions", "dossiers")}>
                 <span className="material-symbols-rounded" aria-hidden="true">folder_open</span>Dossier<span className="material-symbols-rounded selection-bar-chevron" aria-hidden="true">expand_more</span>

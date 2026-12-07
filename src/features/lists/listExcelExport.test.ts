@@ -38,7 +38,7 @@ async function parts(blob: Blob) {
 const emblem = new Uint8Array([137, 80, 78, 71]);
 beforeEach(() => localStorage.clear());
 
-describe("Excel des listes", () => {
+describe("Excel des lots", () => {
   const gridEntry = (overrides: Partial<SalaryGridEntry> = {}): SalaryGridEntry => ({
     id: "nurse", masculine: "Infirmier de ligne", feminine: "Infirmière de ligne", jobType: "Universitaire",
     category: "Soins", aliases: ["Infirmière"], salaries: [25000.25], source: "", sourceRows: [], notes: "", active: true, version: 1, ...overrides
@@ -114,10 +114,10 @@ describe("Excel des listes", () => {
     const contracts = Array.from({length: 125}, (_, i) => contract(String(i)));
     const result = await parts(createListExcelWorkbook(list(contracts, {sealedAt: "2026-09-01"}), contracts, [], emblem));
     expect(result.sheet.querySelector('c[r="N137"] f')?.textContent).toBe("SUM(N12:N136)");
-    expect(result.value("A9")).toContain("Scellée");
+    expect(result.value("A9")).toContain("Scellé");
     expect(result.sheet.querySelector("pageSetup")?.getAttribute("orientation")).toBe("landscape");
     expect(result.sheet.querySelector("pageSetup")?.getAttribute("fitToHeight")).toBe("0");
-    expect(result.files.get("xl/workbook.xml")).toContain("'Liste'!$10:$11");
+    expect(result.files.get("xl/workbook.xml")).toContain("'Lot'!$10:$11");
     expect(result.files.has("xl/media/emblem.png")).toBe(true);
     expect(result.files.get("xl/styles.xml")).toContain("Times New Roman");
   });

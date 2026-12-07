@@ -37,7 +37,7 @@ const STATUS_LABELS: Record<string, string> = {
   draft: "Brouillon",
   final: "Final",
   saisie: "Saisie",
-  liste: "Listé",
+  liste: "En lot",
   correction: "Correction",
   impression_partiel: "Impression partielle",
   imprime: "Imprimé",

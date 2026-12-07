@@ -1,3 +1,4 @@
+import { formatContractStepError } from "../../lib/contractStepError";
 import { formatFirstName, formatLastName } from "../../lib/format";
 
 export type ListMember = {
@@ -44,9 +45,9 @@ export function listTotals(list: ContractList) {
 }
 export function listError(error: unknown): string {
   const message = error instanceof Error ? error.message : String((error as { message?: string })?.message ?? "Erreur inconnue.");
-  if (/TASK_SESSION/.test(message)) return "Votre session a expiré. Reconnectez-vous pour accéder aux listes.";
-  if (/PGRST202|Could not find the function/.test(message)) return "La mise à jour des listes doit être appliquée à la base de données.";
-  return message;
+  if (/TASK_SESSION/.test(message)) return "Votre session a expiré. Reconnectez-vous pour accéder aux lots.";
+  if (/PGRST202|Could not find the function/.test(message)) return "La mise à jour des lots doit être appliquée à la base de données.";
+  return formatContractStepError(message);
 }
 
 export const normalizeListSearch = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("fr");

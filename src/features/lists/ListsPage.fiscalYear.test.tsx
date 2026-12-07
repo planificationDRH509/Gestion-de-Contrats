@@ -32,5 +32,5 @@ it("defaults to the current fiscal year and follows the home selection across na
   render(<MemoryRouter initialEntries={["/?liste=current"]}><ListsPage /></MemoryRouter>);
   expect(screen.getByText("Visa PAST")).toBeInTheDocument();
   expect(screen.queryByText("Detail current")).not.toBeInTheDocument();
-  expect(screen.getByText("Liste introuvable")).toBeInTheDocument();
+  expect(screen.getByText("Lot introuvable")).toBeInTheDocument();
 });

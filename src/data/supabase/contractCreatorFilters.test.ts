@@ -35,6 +35,23 @@ beforeEach(() => {
 });
 afterEach(() => { localStorage.clear(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
 
+it("combines large lot selections with creators and sorts across requests before pagination", async () => {
+  const provider = createSupabaseProvider();
+  await provider.contracts.list({ workspaceId, pageSize: 25 });
+  const includeIds = ["contract-3", ...Array.from({ length: 100 }, (_, i) => `missing-${i}`),
+    "contract-1", "contract-2", "contract-3", "contract-6", "contract-7"];
+  const params: ContractListParams = { workspaceId, includeIds, excludeIds: ["contract-2"],
+    createdByIds: ["alice", "bob"], fiscalYear: "2025-2026", sort: "name_asc", pageSize: 1, page: 2 };
+  const connected = await provider.contracts.list(params);
+  expect(connected.items.map(contract => contract.id)).toEqual(["contract-3"]);
+  expect(connected.total).toBe(2);
+  const requests = mocks.inFilter.mock.calls.filter(([key]) => key === "id_contrat");
+  expect(requests).toHaveLength(2);
+  expect(requests.every(([, ids]) => ids.length <= 100)).toBe(true);
+  vi.stubGlobal("navigator", { onLine: false });
+  expect(await provider.contracts.list(params)).toEqual(connected);
+});
+
 it.each([false, true])("combines creators with filters before pagination online and offline (date/search=%s)", async withClientFilters => {
   const provider = createSupabaseProvider();
   expect((await provider.contracts.list({ workspaceId, pageSize: 25 })).total).toBe(6);

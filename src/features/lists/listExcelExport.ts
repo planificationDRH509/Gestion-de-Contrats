@@ -50,20 +50,20 @@ function institutionKey(value: string) {
 
 /** Refuse a partial or stale export instead of silently omitting a contract. */
 export function orderedListContracts(list: ContractList, contracts: Contract[]) {
-  if (!list.members.length) throw new Error("Ajoutez des contrats avant d’exporter cette liste.");
+  if (!list.members.length) throw new Error("Ajoutez des contrats avant d’exporter ce lot.");
   const byId = new Map(contracts.map(contract => [contract.id, contract]));
   if (new Set(list.members.map(member => member.id)).size !== list.members.length) {
-    throw new Error("La liste contient des contrats en double. Actualisez-la avant l’export.");
+    throw new Error("Le lot contient des contrats en double. Actualisez-le avant l’export.");
   }
   return sortedMembers(list.members).map(member => {
     const contract = byId.get(member.id);
     if (!contract || contract.deletedAt || contract.workspaceId !== list.workspaceId) {
-      throw new Error("Certains contrats ne sont pas disponibles. Actualisez la liste puis réessayez l’export.");
+      throw new Error("Certains contrats ne sont pas disponibles. Actualisez le lot puis réessayez l’export.");
     }
     if (contract.durationMonths !== list.durationMonths || !Number.isFinite(contract.salaryNumber)
       || contract.salaryNumber !== member.salaryNumber || contract.firstName !== member.firstName
       || contract.lastName !== member.lastName || (contract.nif ?? "") !== member.nif || contract.position !== member.position) {
-      throw new Error("Les contrats ont changé. Actualisez la liste puis réessayez l’export.");
+      throw new Error("Les contrats ont changé. Actualisez le lot puis réessayez l’export.");
     }
     return contract;
   });
@@ -85,7 +85,7 @@ export function createListExcelWorkbook(list: ContractList, contracts: Contract[
   merged(6, "Tableau résumé de contrat d’Agents Publics", "subtitle", 20);
   merged(7, `${years.length > 1 ? "EXERCICES" : "EXERCICE"} ${years.join(" / ")}`, "subtitle", 18);
   merged(8, "CODE BUDGÉTAIRE : ………………………………    DISPONIBILITÉS BUDGÉTAIRES À LA DATE DE SIGNATURE DU CONTRAT : ………………………………    DATE : ……/……/…………", "metadata", 24);
-  merged(9, `${listName(list)}   ·   ${ordered.length} contrat(s)   ·   ${list.durationMonths} mois   ·   ${list.sealedAt ? "Scellée" : "En préparation"}`, "subtitle", 30);
+  merged(9, `${listName(list)}   ·   ${ordered.length} contrat(s)   ·   ${list.durationMonths} mois   ·   ${list.sealedAt ? "Scellé" : "En préparation"}`, "subtitle", 30);
   row(10, 24, headers.map((label, index) => {
     merges.push(`${letters[index]}10:${letters[index]}11`);
     return cell(`${letters[index]}10`, label, "header");
@@ -135,8 +135,8 @@ export function createListExcelWorkbook(list: ContractList, contracts: Contract[
       <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
       <Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/></Types>` },
     { name: "_rels/.rels", data: `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rId1" Type="${REL}/officeDocument" Target="xl/workbook.xml"/></Relationships>` },
-    { name: "xl/workbook.xml", data: `<workbook xmlns="${MAIN}" xmlns:r="${REL}"><sheets><sheet name="Liste" sheetId="1" r:id="rId1"/></sheets>
-      <definedNames><definedName name="_xlnm.Print_Area" localSheetId="0">'Liste'!$A$1:$O$${lastRow}</definedName><definedName name="_xlnm.Print_Titles" localSheetId="0">'Liste'!$10:$11</definedName></definedNames>
+    { name: "xl/workbook.xml", data: `<workbook xmlns="${MAIN}" xmlns:r="${REL}"><sheets><sheet name="Lot" sheetId="1" r:id="rId1"/></sheets>
+      <definedNames><definedName name="_xlnm.Print_Area" localSheetId="0">'Lot'!$A$1:$O$${lastRow}</definedName><definedName name="_xlnm.Print_Titles" localSheetId="0">'Lot'!$10:$11</definedName></definedNames>
       <calcPr calcMode="auto" fullCalcOnLoad="1"/></workbook>` },
     { name: "xl/_rels/workbook.xml.rels", data: `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rId1" Type="${REL}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${REL}/styles" Target="styles.xml"/></Relationships>` },
     { name: "xl/worksheets/sheet1.xml", data: sheet },

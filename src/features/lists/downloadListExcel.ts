@@ -20,7 +20,7 @@ export async function downloadListExcel(readCurrentList: () => Promise<ContractL
   const emblem = new Uint8Array(await emblemResponse.arrayBuffer());
   const blob = createListExcelWorkbook(list, contracts, institutions, emblem, salaryGrid);
   if (snapshot(await readCurrentList()) !== snapshot(list)) {
-    throw new Error("La liste a changé pendant l’export. Vérifiez son contenu puis réessayez.");
+    throw new Error("Le lot a changé pendant l’export. Vérifiez son contenu puis réessayez.");
   }
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");

@@ -27,7 +27,7 @@ beforeEach(() => {
 });
 
 describe("durable offline lists", () => {
-  it("persists Listé across assignment, moves and reloads, and resets after removal", async () => {
+  it("persists En lot across assignment, moves and reloads, and resets after removal", async () => {
     const a = (await create())!, b = (await create())!;
     await mutateContractListOffline(user, { action: "assign", listId: a, contractIds: ["c1"] });
     expect(loadDb().contracts.find(c => c.id === "c1")?.status).toBe("liste");
@@ -68,14 +68,14 @@ describe("durable offline lists", () => {
     const id = (await mutateContractListOffline(user, { action: "create", durationMonths: 6, contractIds: ["c1"] }))!;
     const version = get(id).version;
     await mutateContractListOffline(user, { action: "seal", listId: id, version });
-    await expect(mutateContractListOffline(user, { action: "assign", listId: null, contractIds: ["c1"] })).rejects.toThrow(/scellée/);
+    await expect(mutateContractListOffline(user, { action: "assign", listId: null, contractIds: ["c1"] })).rejects.toThrow(/scellé/);
     await expect(mutateContractListOffline({ ...user, role: "agent" }, { action: "reopen", listId: id, version: get(id).version, reason: "Test" })).rejects.toThrow(/administrateur/);
     await expect(mutateContractListOffline(user, { action: "reopen", listId: id, version, reason: "Test" })).rejects.toThrow(/changé/);
     await expect(mutateContractListOffline({ ...user, workspaceId: "other" }, { action: "assign", listId: id, contractIds: ["c1"] })).rejects.toThrow(/introuvable/);
     const contracts = new LocalContractRepository();
-    await expect(contracts.update({ id: "c1", salaryNumber: 200 })).rejects.toThrow(/scellée/);
-    await expect(contracts.softDelete("c1", "w")).rejects.toThrow(/scellée/);
-    expect(() => upsertApplicantOffline({ workspaceId: "w", id: "n1", nif: "n1", firstName: "Autre", lastName: "LOUIS", gender: "Femme", address: "Test" })).toThrow(/scellée/);
+    await expect(contracts.update({ id: "c1", salaryNumber: 200 })).rejects.toThrow(/scellé/);
+    await expect(contracts.softDelete("c1", "w")).rejects.toThrow(/scellé/);
+    expect(() => upsertApplicantOffline({ workspaceId: "w", id: "n1", nif: "n1", firstName: "Autre", lastName: "LOUIS", gender: "Femme", address: "Test" })).toThrow(/scellé/);
     await expect(contracts.updateStatus("w", ["c1"], "signe")).rejects.toThrow(/Retirez/);
   });
 
@@ -113,11 +113,11 @@ describe("durable offline lists", () => {
     const id = (await create())!;
     await mutateContractListOffline(user, { action: "visa", listId: id, version: get(id).version, visaNumber: "V-1" });
     await create();
-    sync.replay.mockRejectedValueOnce(new Error("Conflit de liste"));
+    sync.replay.mockRejectedValueOnce(new Error("Conflit de lot"));
     await syncSupabaseOutbox();
     expect(sync.replay).toHaveBeenCalledTimes(2);
     expect(getPendingOutbox()).toHaveLength(2);
-    expect(getPendingOutbox()[0].lastError).toBe("Conflit de liste");
+    expect(getPendingOutbox()[0].lastError).toBe("Conflit de lot");
     expect(getPendingOutbox()[1]).toMatchObject({ payload: { operation: { action: "visa", listId: id } }, failureKind: "dependency" });
   });
 });

@@ -749,6 +749,19 @@ class SupabaseContractRepository implements ContractRepository {
     const pageSize = params.pageSize ?? 10;
     const from = params.offset ?? (page - 1) * pageSize;
     const to = from + pageSize - 1;
+    // A large lot can exceed the request URL limit if all its UUIDs go into one IN filter.
+    const maxIdsPerRequest = 100;
+    if (params.includeIds && params.includeIds.length > maxIdsPerRequest) {
+      const excluded = new Set(params.excludeIds);
+      const ids = [...new Set(params.includeIds)].filter(id => !excluded.has(id));
+      const matches: Contract[] = [];
+      for (const includeIds of chunksOf(ids, maxIdsPerRequest)) {
+        const result = await this.list({ ...params, includeIds, excludeIds: undefined, all: true });
+        matches.push(...result.items);
+      }
+      const sorted = sortContracts(matches, params.sort);
+      return { items: params.all ? sorted : sorted.slice(from, to + 1), total: sorted.length, page, pageSize };
+    }
     const hasDateFilter = Boolean(params.dateFilterMode && params.dateFilterMode !== "all");
     const requiresIdentitySorting = params.sort?.startsWith("name_") || params.sort?.startsWith("nif_");
     const requiresClientFiltering =

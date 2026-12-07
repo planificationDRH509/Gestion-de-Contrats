@@ -52,7 +52,7 @@ it("shows every error without uploading anything and uses only the actions offer
 it("uses the current step wording for a previously saved contract error", () => {
   mocks.issues = [{ ...first, message: "Retirez le contrat de sa liste avant de changer son état." }];
   show();
-  expect(screen.getByRole("article", { name: first.title })).toHaveTextContent("Retirez le contrat de sa liste avant de changer son étape.");
+  expect(screen.getByRole("article", { name: first.title })).toHaveTextContent("Retirez le contrat de son lot avant de changer son étape.");
 });
 
 it("links corrections to the affected contract only for an allowed editor", () => {

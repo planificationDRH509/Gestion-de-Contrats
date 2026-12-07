@@ -44,7 +44,7 @@ export function PrintAddContractsDialog({ workspaceId, contracts, onAdd, onClose
           })}</ResultRows>
           {candidates.length > limit && <button className="btn btn-outline" onClick={() => setLimit(value => value + 50)}>Afficher plus</button>}
         </div>}
-      {lists.isError && <p className="lists-error" role="alert">Listes indisponibles. <button onClick={() => void lists.refetch()}>Réessayer</button></p>}
+      {lists.isError && <p className="lists-error" role="alert">Lots indisponibles. <button onClick={() => void lists.refetch()}>Réessayer</button></p>}
     </div>
     <footer className="lists-dialog-footer"><span>{selectedIds.length} sélectionné{selectedIds.length > 1 ? "s" : ""}</span><button className="btn btn-outline" onClick={onClose}>Annuler</button><button className="btn btn-primary" disabled={!ready || !selectedIds.length} onClick={() => onAdd(selectedIds)}>Ajouter{selectedIds.length ? ` (${selectedIds.length})` : ""}</button></footer>
   </ListDialog>;
