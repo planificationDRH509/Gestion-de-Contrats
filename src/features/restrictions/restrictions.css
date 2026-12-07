@@ -6,3 +6,6 @@
 .restriction-scroll td:first-child { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .restriction-scroll .input { min-width: 105px; }
 .restriction-source .restriction-scroll { max-height: 40vh; }
+.restriction-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.restriction-actions strong { margin-right: auto; }
+.restriction-scroll input[type="checkbox"] { width: 17px; height: 17px; cursor: pointer; }

@@ -3,11 +3,11 @@ import { expect, test, type BrowserContext } from "@playwright/test";
 type Row = { nif: string; lastName: string; firstName: string; category: string };
 const origin = "http://127.0.0.1:5180";
 
-async function fixture(context: BrowserContext, role: "agent" | "reader", rows: Row[]) {
+async function fixture(context: BrowserContext, role: "admin" | "agent" | "reader", rows: Row[]) {
   await context.addInitScript(role => {
     localStorage.setItem("contribution_auth", JSON.stringify({
       id: "restriction-" + role, username: role, name: role, role, taskSessionToken: "fixture",
-      workspaceId: role === "agent" ? "workspace_default" : "workspace_avantages"
+      workspaceId: role !== "reader" ? "workspace_default" : "workspace_avantages"
     }));
     localStorage.setItem("contribution_last_activity", String(Date.now()));
   }, role);
@@ -16,16 +16,26 @@ async function fixture(context: BrowserContext, role: "agent" | "reader", rows: 
     const path = new URL(req.url()).pathname;
     let data: unknown = [];
     if (path.endsWith("/app_users")) data = { role, is_suspended: false };
-    if (path.endsWith("/restriction_entries")) {
-      if (req.method() === "POST") {
-        expect(role).toBe("agent");
-        expect(req.headers().prefer).toContain("resolution=ignore-duplicates");
-        for (const row of req.postDataJSON()) {
-          if (!rows.some(r => r.nif === row.nif && r.category.toLowerCase() === row.categorie.toLowerCase()))
-            rows.push({ nif: row.nif, lastName: row.nom, firstName: row.prenom, category: row.categorie });
+    if (path.endsWith("/rpc/read_restriction_snapshot")) {
+      const revision = JSON.stringify(rows);
+      data = req.postDataJSON().p_revision === revision ? { revision } : { revision, rows };
+    }
+    if (path.endsWith("/rpc/apply_restriction_change")) {
+      const { p_kind, p_items } = req.postDataJSON();
+      data = "ok";
+      if (p_kind === "import") {
+        expect(role).not.toBe("reader");
+        for (const row of p_items as Row[]) if (!rows.some(r => r.nif === row.nif && r.category.toLowerCase() === row.category.toLowerCase())) rows.push(row);
+      } else {
+        expect(role).toBe("admin");
+        const patches: { before: Row; after: Row | null }[] = p_items;
+        const indexes = patches.map(({ before }) => rows.findIndex(row => (Object.keys(before) as (keyof Row)[]).every(k => before[k] === row[k])));
+        if (indexes.includes(-1)) data = "conflict";
+        else {
+          for (const i of indexes.sort((a, b) => b - a)) rows.splice(i, 1);
+          for (const { after } of patches) if (after) rows.push(after);
         }
       }
-      data = rows;
     }
     const count = Array.isArray(data) ? data.length : 1;
     await route.fulfill({ status: 200, contentType: "application/json", headers: {
@@ -40,6 +50,7 @@ test("applies one category to a three-column import offline and shares the batch
   await page.goto(origin + "/app/parametres");
   await page.getByRole("link", { name: /Liste de restriction/ }).click();
   await expect(page.getByRole("cell", { name: "Nomination en cours" })).toBeVisible();
+  await expect(page.getByRole("checkbox")).toHaveCount(0);
   await page.evaluate(async () => { await navigator.serviceWorker.ready; });
   await page.reload();
   await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
@@ -62,7 +73,7 @@ test("applies one category to a three-column import offline and shares the batch
   await expect(dialog.getByRole("button", { name: "Importer 1 ligne" })).toBeEnabled();
   await category.fill("Bannissement");
   await dialog.getByRole("button", { name: "Importer 2 lignes" }).click();
-  await expect(page.getByText("Import en attente de synchronisation.")).toBeVisible();
+  await expect(page.getByText("Synchronisation en attente.")).toBeVisible();
   await page.reload();
   await expect(page.getByRole("cell", { name: "Bannissement" })).toHaveCount(2);
   expect(rows).toHaveLength(1);
@@ -108,4 +119,73 @@ test("ignores a category pasted from Excel and saves the custom batch category",
   await expect.poll(() => rows).toEqual([
     { nif: "012-345-678-9", lastName: "Jean", firstName: "Lise", category: "Vérification en cours" }
   ]);
+});
+
+test("edits offline, changes categories across pages and confirms grouped deletion", async ({ page, context }) => {
+  const rows = Array.from({ length: 51 }, (_, i) => ({
+    nif: `012-345-${String(i).padStart(3, "0")}-1`, lastName: "Nom" + String(i).padStart(2, "0"), firstName: "Luc", category: "Initiale"
+  }));
+  await fixture(context, "admin", rows);
+  await page.goto(origin + "/app/parametres/restrictions");
+  await page.getByRole("cell", { name: "Nom00" }).waitFor();
+  await page.evaluate(async () => { await navigator.serviceWorker.ready; });
+  await page.reload();
+  await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
+  await context.setOffline(true);
+  await page.getByLabel("Sélectionner 012-345-000-1 · Initiale").check();
+  await page.getByRole("button", { name: "Modifier", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Nom", { exact: true }).fill("Nom00 corrigé");
+  await dialog.getByLabel("NIF", { exact: true }).fill("9876543210");
+  await dialog.getByRole("button", { name: "Enregistrer" }).click();
+  await page.getByLabel("Sélectionner 987-654-321-0 · Initiale").check();
+  await page.getByRole("button", { name: "Suivant" }).click();
+  await page.getByLabel("Sélectionner 012-345-050-1 · Initiale").check();
+  await expect(page.getByText("2 entrées sélectionnées")).toBeVisible();
+  await page.getByRole("button", { name: "Changer de catégorie" }).click();
+  await dialog.getByLabel("Catégorie", { exact: true }).fill("À vérifier");
+  await dialog.getByRole("button", { name: "Enregistrer" }).click();
+  await expect(page.getByRole("cell", { name: "À vérifier", exact: true })).toBeVisible();
+  await page.reload();
+  await page.getByRole("searchbox", { name: "Rechercher dans la liste de restriction" }).fill("À vérifier");
+  await expect(page.getByRole("cell", { name: "À vérifier", exact: true })).toHaveCount(2);
+  expect(rows[0].lastName).toBe("Nom00");
+  await context.setOffline(false);
+  await expect.poll(() => rows.filter(row => row.category === "À vérifier").length, { timeout: 20_000 }).toBe(2);
+  expect(rows.find(row => row.nif === "987-654-321-0")?.lastName).toBe("Nom00 corrigé");
+  await page.getByLabel("Sélectionner tous les résultats").check();
+  await page.getByRole("button", { name: "Supprimer", exact: true }).click();
+  await dialog.getByRole("button", { name: "Annuler" }).click();
+  expect(rows).toHaveLength(51);
+  await page.getByRole("button", { name: "Supprimer", exact: true }).click();
+  await context.setOffline(true);
+  await dialog.getByRole("button", { name: "Supprimer", exact: true }).click();
+  await expect(page.getByText("Aucun résultat.", { exact: true })).toBeVisible();
+  expect(rows).toHaveLength(51);
+  await context.setOffline(false);
+  await expect.poll(() => rows.length, { timeout: 20_000 }).toBe(49);
+  await expect(page.getByText("Aucun résultat.", { exact: true })).toBeVisible();
+});
+
+test("keeps the other category of a NIF and reports an offline edit conflict", async ({ page, context }) => {
+  const base = { nif: "012-345-678-9", lastName: "Jean", firstName: "Lise", category: "A" };
+  const rows = [base, { ...base, category: "B" }];
+  await fixture(context, "admin", rows);
+  await page.goto(origin + "/app/parametres/restrictions");
+  await page.getByLabel("Sélectionner 012-345-678-9 · A").check();
+  await page.getByRole("button", { name: "Changer de catégorie" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Catégorie", { exact: true }).fill("b");
+  await expect(dialog.getByRole("alert")).toContainText("possède déjà cette catégorie");
+  await expect(dialog.getByRole("button", { name: "Enregistrer" })).toBeDisabled();
+  await context.setOffline(true);
+  await dialog.getByLabel("Catégorie", { exact: true }).fill("C");
+  await dialog.getByRole("button", { name: "Enregistrer" }).click();
+  await expect(page.getByRole("cell", { name: "C", exact: true })).toBeVisible();
+  rows[0] = { ...base, lastName: "Ailleurs" };
+  await context.setOffline(false);
+  await expect(page.getByRole("alert").filter({ hasText: "Une action a été annulée" })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "Ailleurs" })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "B", exact: true })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "C", exact: true })).toHaveCount(0);
 });

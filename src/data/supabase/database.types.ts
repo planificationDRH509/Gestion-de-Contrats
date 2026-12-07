@@ -573,6 +573,11 @@ export type Database = {
         Args: { p_username: string; p_password: string }
         Returns: Json
       }
+      read_restriction_snapshot: {
+        Args: { p_revision: string | null }
+        Returns: { revision: string; rows?: { nif: string; firstName: string; lastName: string; category: string }[] }
+      }
+      apply_restriction_change: { Args: { p_id: string; p_kind: string; p_items: Json }; Returns: string }
       read_contract_drafts: { Args: { p_session_token: string }; Returns: Json }
       manage_contract_drafts: { Args: { p_session_token: string; p_input: Json }; Returns: Json }
       read_ministers: { Args: { p_session_token: string }; Returns: Json }

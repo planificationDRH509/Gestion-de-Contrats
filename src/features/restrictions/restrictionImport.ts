@@ -46,3 +46,22 @@ export function mapRestrictionRows(rows: string[][], columns: RestrictionColumn[
     return { nif: normalizeNif(nif) ?? nif, lastName, firstName, category };
   });
 }
+
+export type RestrictionPatch = { before: RestrictionEntry; after: RestrictionEntry | null };
+
+export function sameRestriction(a: RestrictionEntry | undefined, b: RestrictionEntry) {
+  return a?.nif === b.nif && a.lastName === b.lastName && a.firstName === b.firstName && a.category === b.category;
+}
+
+export function restrictionPatchError(existing: Map<string, RestrictionEntry>, patches: RestrictionPatch[]) {
+  const originals = new Set(patches.map(({ before }) => restrictionKey(before)));
+  const destinations = new Set<string>();
+  for (const { before, after } of patches) {
+    if (!sameRestriction(existing.get(restrictionKey(before)), before)) return "La sélection a été modifiée. Vérifiez les lignes puis réessayez.";
+    if (!after) continue;
+    const key = restrictionKey(after);
+    if (destinations.has(key) || (existing.has(key) && !originals.has(key))) return `Le NIF ${after.nif} possède déjà cette catégorie.`;
+    destinations.add(key);
+  }
+  return "";
+}

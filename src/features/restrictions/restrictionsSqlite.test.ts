@@ -24,19 +24,19 @@ beforeAll(() => {
 });
 afterAll(() => vi.unstubAllEnvs());
 
-function request(role: string, rows?: unknown[]) {
+function request(role: string, body?: unknown) {
   return new Promise<{ status: number; data: unknown }>((resolve, reject) => {
     const stream = new PassThrough();
     const req = stream as unknown as IncomingMessage;
     req.url = "/api/local/restrictions";
-    req.method = rows ? "POST" : "GET";
+    req.method = body ? "POST" : "GET";
     req.headers = { "x-operator-id": role, "x-operator-role": role };
     const response = {
       statusCode: 200, setHeader: () => {},
       end: (payload: string) => resolve({ status: response.statusCode, data: JSON.parse(payload) })
     };
     middleware(req, response as unknown as ServerResponse, reject);
-    stream.end(rows ? JSON.stringify({ rows }) : undefined);
+    stream.end(body ? JSON.stringify(Array.isArray(body) ? { rows: body } : body) : undefined);
   });
 }
 
@@ -49,4 +49,20 @@ it("shares distinct NIF/category pairs, rolls back invalid batches and preserves
   expect((await request("admin", [{ ...second, category: "bannissement", lastName: "Autre" }])).data).toBe(0);
   expect((await request("reader", [entry])).status).toBe(403);
   expect((await request("reader")).data).toEqual([second, entry]);
+});
+
+it("reserves edits for administrators, rolls back conflicting batches and replays a deletion safely", async () => {
+  const a = { nif: "987-654-321-0", lastName: "Jean", firstName: "Lise", category: "A" };
+  const b = { ...a, category: "B" };
+  const change = (id: string, items: unknown[]) => ({ id, kind: "change", items });
+  const remove = change("delete-a", [{ before: a, after: null }]);
+  expect((await request("agent", { id: "new-import", kind: "import", items: [a, b] })).data).toBe("ok");
+  for (const role of ["agent", "reader", "controller"]) expect((await request(role, remove)).data).toBe("denied");
+  expect((await request("admin", change("duplicate", [{ before: a, after: b }]))).data).toBe("conflict");
+  expect((await request("admin", change("stale", [{ before: a, after: null }, { before: { ...b, lastName: "Autre" }, after: null }]))).data).toBe("conflict");
+  expect((await request("reader")).data).toEqual(expect.arrayContaining([a, b]));
+  expect((await request("admin", remove)).data).toBe("ok");
+  await request("agent", [a]);
+  expect((await request("admin", remove)).data).toBe("ok");
+  expect((await request("reader")).data).toEqual(expect.arrayContaining([a, b]));
 });

@@ -740,6 +740,13 @@ function getDb(): DatabaseSync {
       deleted_at TEXT
     );
 
+    CREATE TABLE IF NOT EXISTS restriction_operations (
+      actor_id TEXT NOT NULL,
+      operation_id TEXT NOT NULL,
+      result TEXT NOT NULL,
+      PRIMARY KEY (actor_id, operation_id)
+    );
+
     CREATE TABLE IF NOT EXISTS restriction_entries (
       nif TEXT NOT NULL CHECK (nif GLOB '[0-9][0-9][0-9]-[0-9][0-9][0-9]-[0-9][0-9][0-9]-[0-9]'),
       nom TEXT NOT NULL CHECK (trim(nom) <> ''),
@@ -1240,27 +1247,64 @@ async function handleRestrictions(req: IncomingMessage, res: ServerResponse, db:
     return;
   }
   if (method === "POST") {
-    if (actor.role !== "admin" && actor.role !== "agent") throw new HttpError(403, "Import non autorisé.");
-    const { rows } = await parseBody(req);
-    if (!Array.isArray(rows) || !rows.length || rows.length > 5000) throw new HttpError(400, "Lot de restrictions invalide.");
+    const body = await parseBody(req);
+    const legacy = body.kind === undefined;
+    const kind = legacy ? "import" : body.kind;
+    const items = legacy ? body.rows : body.items;
+    const id = asString(body.id);
+    if ((!legacy && (!id.trim() || id.length > 150)) || (kind !== "import" && kind !== "change") ||
+        !Array.isArray(items) || !items.length || (kind === "import" && items.length > 5000)) {
+      throw new HttpError(400, "Lot de restrictions invalide.");
+    }
+    if (actor.role !== "admin" && (kind === "change" || actor.role !== "agent")) {
+      if (legacy) throw new HttpError(403, "Import non autorisé.");
+      sendJson(res, 200, "denied");
+      return;
+    }
     const insert = db.prepare("INSERT INTO restriction_entries (nif, nom, prenom, categorie, category_key) VALUES (?, ?, ?, ?, ?) ON CONFLICT (nif, category_key) DO NOTHING");
+    const remove = db.prepare("DELETE FROM restriction_entries WHERE nif = ? AND category_key = ? AND nom = ? AND prenom = ? AND categorie = ?");
     let added = 0;
+    let result = "ok";
     db.exec("BEGIN IMMEDIATE");
     try {
-      for (const row of rows) {
-        const nif = asString(row?.nif);
-        const lastName = asString(row?.lastName).trim();
-        const firstName = asString(row?.firstName).trim();
-        const category = asString(row?.category).trim().normalize("NFC");
-        if (!/^\d{3}-\d{3}-\d{3}-\d$/.test(nif) || !lastName || !firstName || !category) throw new HttpError(400, "Ligne de restriction invalide.");
-        added += Number(insert.run(nif, lastName, firstName, category, category.toLowerCase()).changes);
+      const receipt = !legacy && db.prepare("SELECT result FROM restriction_operations WHERE actor_id = ? AND operation_id = ?").get(actor.id, id);
+      if (receipt) {
+        result = String(receipt.result);
+      } else {
+        db.exec("SAVEPOINT restriction_batch");
+        if (kind === "change") {
+          for (const patch of items) {
+            if (!patch?.before || patch.after === undefined) throw new HttpError(400, "Modification invalide.");
+            const row = patch.before;
+            if (!remove.run(asString(row.nif), asString(row.category).trim().toLowerCase(),
+              asString(row.lastName), asString(row.firstName), asString(row.category)).changes) {
+              result = "conflict";
+              break;
+            }
+          }
+        }
+        if (result === "ok") for (const item of items) {
+          const row = kind === "change" ? item.after : item;
+          if (kind === "change" && row === null) continue;
+          const nif = asString(row?.nif);
+          const lastName = asString(row?.lastName).trim();
+          const firstName = asString(row?.firstName).trim();
+          const category = asString(row?.category).trim().normalize("NFC");
+          if (!/^\d{3}-\d{3}-\d{3}-\d$/.test(nif) || !lastName || !firstName || !category) throw new HttpError(400, "Ligne de restriction invalide.");
+          const count = Number(insert.run(nif, lastName, firstName, category, category.toLowerCase()).changes);
+          if (!count && kind === "change") { result = "conflict"; break; }
+          added += count;
+        }
+        if (result === "conflict") db.exec("ROLLBACK TO restriction_batch");
+        db.exec("RELEASE restriction_batch");
+        if (!legacy) db.prepare("INSERT INTO restriction_operations VALUES (?, ?, ?)").run(actor.id, id, result);
       }
       db.exec("COMMIT");
     } catch (error) {
       db.exec("ROLLBACK");
       throw error;
     }
-    sendJson(res, 200, added);
+    sendJson(res, 200, legacy ? added : result);
     return;
   }
   throw new HttpError(405, "Méthode non autorisée.");
