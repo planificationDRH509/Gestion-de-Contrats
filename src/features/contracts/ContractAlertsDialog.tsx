@@ -12,7 +12,9 @@ const documents: { name: string; identifiers?: IdentifierAlert[] }[] = [
   { name: "CV" },
   { name: "Déclaration définitive d’impôt" },
   { name: "Termes de référence" },
-  { name: "Permis de conduite" }
+  { name: "Permis de conduite" },
+  { name: "Diplôme" },
+  { name: "Licence" }
 ];
 type AlertRow = { document: string; status: DocumentAlert["status"] | "" };
 
