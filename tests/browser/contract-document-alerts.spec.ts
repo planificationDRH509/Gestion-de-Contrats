@@ -37,17 +37,16 @@ test("conserve les alertes du tableur, puis permet de les lever depuis la carte"
   await national.getByLabel("NINU invalide", { exact: true }).check();
   await national.getByLabel("Le NINU ne correspond pas au nom").check();
   await dialog.getByRole("combobox", {name: "Matricule fiscal", exact: true}).selectOption("illegible");
-  await dialog.getByRole("button", { name: "Ajouter une pièce" }).click();
-  await dialog.getByRole("textbox").fill("Attestation de stage");
+  await expect(dialog.getByRole("button", { name: "Ajouter une pièce" })).toHaveCount(0);
   await page.emulateMedia({ media: "print" });
   await expect(dialog).toBeHidden();
   await expect(page.locator("body")).toBeHidden();
   await page.emulateMedia({ media: "screen" });
-  await dialog.getByLabel("Attestation de stage", { exact: true }).selectOption("illegible");
+  await dialog.getByLabel("Déclaration définitive d’impôt", { exact: true }).selectOption("illegible");
   await dialog.getByRole("button", { name: "Enregistrer" }).click();
   await page.reload();
   await openRowAlerts(page);
-  await expect(dialog.getByLabel("Attestation de stage", { exact: true })).toHaveValue("illegible");
+  await expect(dialog.getByLabel("Déclaration définitive d’impôt", { exact: true })).toHaveValue("illegible");
   await expect(national.getByLabel("NINU invalide", { exact: true })).toBeChecked();
   await dialog.getByRole("button", { name: "Annuler" }).click();
   await page.locator('.contracts-sheet-row-new [data-sheet-col="0"]').first().evaluate(el => {
@@ -68,6 +67,7 @@ test("conserve les alertes du tableur, puis permet de les lever depuis la carte"
   await page.setViewportSize({ width: 390, height: 844 });
   await card.getByRole("button", { name: "Actions autorisées" }).click();
   await page.getByRole("menuitem", { name: "Alertes (11)" }).click();
+  expect(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
   for (const name of ["Diplôme", "Licence"]) {
     await expect(dialog.getByRole("combobox", { name, exact: true })).toHaveValue("missing");
   }
@@ -76,7 +76,7 @@ test("conserve les alertes du tableur, puis permet de les lever depuis la carte"
     await expect(issue).toBeChecked();
     await issue.uncheck();
   }
-  for (const document of ["CV", "Matricule fiscal", "Diplôme", "Licence", "Termes de référence", "Permis de conduite", "Attestation de stage"]) {
+  for (const document of ["CV", "Matricule fiscal", "Diplôme", "Licence", "Termes de référence", "Permis de conduite", "Déclaration définitive d’impôt"]) {
     await dialog.getByLabel(document, { exact: true }).selectOption("");
   }
   await dialog.getByRole("button", { name: "Enregistrer" }).click();

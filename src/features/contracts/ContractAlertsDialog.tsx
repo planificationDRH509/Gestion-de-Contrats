@@ -64,10 +64,8 @@ export function ContractAlertsDialog({ initial = [], initialIdentifiers = [], na
     <div className="lists-dialog-body document-alerts-body">
       {rows.map((row, index) => <div key={index}>
         <div className="document-alert-row">
-          {index < documents.length ? <label htmlFor={`alert-status-${index}`}>{row.document}</label> :
-            <input className="input" aria-label={`Nom de la pièce ${index + 1}`} placeholder="Nom de la pièce"
-              disabled={busy} value={row.document} onChange={event => edit(index, { document: event.target.value })} />}
-          <select id={`alert-status-${index}`} className="input" aria-label={row.document || "État de la pièce"}
+          <label htmlFor={`alert-status-${index}`}>{row.document}</label>
+          <select id={`alert-status-${index}`} className="input" data-status={row.status} aria-label={row.document || "État de la pièce"}
             disabled={busy} value={row.status} onChange={event => edit(index, { status: event.target.value as AlertRow["status"] })}>
             <option value="">Aucune alerte</option>
             <option value="missing">{documentAlertLabels.missing}</option>
@@ -85,8 +83,6 @@ export function ContractAlertsDialog({ initial = [], initialIdentifiers = [], na
           </label>)}
         </div>}
       </div>)}
-      <button type="button" className="btn btn-outline" disabled={busy}
-        onClick={() => setRows([...rows, { document: "", status: "missing" }])}>Ajouter une pièce</button>
       {error && <p role="alert" className="lists-error">{error}</p>}
     </div>
     <footer className="lists-dialog-footer">
