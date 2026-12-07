@@ -27,7 +27,16 @@ test("conserve les alertes du tableur, puis permet de les lever depuis la carte"
   const dialog = page.getByRole("dialog");
   await openRowAlerts(page);
   await dialog.getByLabel("CV", { exact: true }).selectOption("missing");
-  await dialog.getByLabel("Matricule fiscal").selectOption("illegible");
+  for (const name of ["Termes de référence", "Permis de conduite"]) {
+    await dialog.getByRole("combobox", { name, exact: true }).selectOption("missing");
+  }
+  const fiscal = dialog.getByRole("group", { name: "Signalements du numéro · Matricule fiscal" });
+  const national = dialog.getByRole("group", { name: "Signalements du numéro · Carte d’identification nationale" });
+  await fiscal.getByLabel("NIF invalide", { exact: true }).check();
+  await fiscal.getByLabel("Le NIF ne correspond pas au nom").check();
+  await national.getByLabel("NINU invalide", { exact: true }).check();
+  await national.getByLabel("Le NINU ne correspond pas au nom").check();
+  await dialog.getByRole("combobox", {name: "Matricule fiscal", exact: true}).selectOption("illegible");
   await dialog.getByRole("button", { name: "Ajouter une pièce" }).click();
   await dialog.getByRole("textbox").fill("Diplôme");
   await page.emulateMedia({ media: "print" });
@@ -39,6 +48,7 @@ test("conserve les alertes du tableur, puis permet de les lever depuis la carte"
   await page.reload();
   await openRowAlerts(page);
   await expect(dialog.getByLabel("Diplôme", { exact: true })).toHaveValue("illegible");
+  await expect(national.getByLabel("NINU invalide", { exact: true })).toBeChecked();
   await dialog.getByRole("button", { name: "Annuler" }).click();
   await page.locator('.contracts-sheet-row-new [data-sheet-col="0"]').first().evaluate(el => {
     const clipboardData = new DataTransfer();
@@ -48,17 +58,22 @@ test("conserve les alertes du tableur, puis permet de les lever depuis la carte"
   await page.getByRole("button", { name: /Enregistrer les lignes collées/ }).click();
   await expect(page.locator("#sheet-recent-contracts").getByRole("button", { name: "Actions de la ligne" })).toBeVisible();
   await page.locator("#sheet-recent-contracts").getByRole("button", { name: "Actions de la ligne" }).click();
-  await page.getByRole("menuitem", { name: "Alertes (3)" }).click();
+  await page.getByRole("menuitem", { name: "Alertes (9)" }).click();
   await expect(dialog.getByLabel("CV", { exact: true })).toHaveValue("missing");
   await dialog.getByRole("button", { name: "Annuler" }).click();
 
   await page.goto(url);
   const card = page.locator(".contracts-row").filter({ hasText: "Marie" });
-  await expect(card.getByText("3 alertes")).toBeVisible();
+  await expect(card.getByText("9 alertes")).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   await card.getByRole("button", { name: "Actions autorisées" }).click();
-  await page.getByRole("menuitem", { name: "Alertes (3)" }).click();
-  for (const document of ["CV", "Matricule fiscal", "Diplôme"]) {
+  await page.getByRole("menuitem", { name: "Alertes (9)" }).click();
+  for (const label of ["NIF invalide", "Le NIF ne correspond pas au nom", "NINU invalide", "Le NINU ne correspond pas au nom"]) {
+    const issue = dialog.getByRole("checkbox", { name: label, exact: true });
+    await expect(issue).toBeChecked();
+    await issue.uncheck();
+  }
+  for (const document of ["CV", "Matricule fiscal", "Diplôme", "Termes de référence", "Permis de conduite"]) {
     await dialog.getByLabel(document, { exact: true }).selectOption("");
   }
   await dialog.getByRole("button", { name: "Enregistrer" }).click();
@@ -76,13 +91,15 @@ test("le formulaire conserve une alerte à la création et réinitialise le cont
   await page.getByRole("button", { name: "Actions du nouveau contrat" }).click();
   await page.getByRole("menuitem", { name: "Alertes", exact: true }).click();
   const dialog = page.getByRole("dialog");
-  await dialog.getByLabel("Carte d’identification nationale").selectOption("missing");
+  await dialog.getByRole("checkbox", { name: "NINU invalide", exact: true }).check();
+  await dialog.getByRole("combobox", { name: "Carte d’identification nationale", exact: true }).selectOption("missing");
   await dialog.getByLabel("Déclaration définitive d’impôt").selectOption("illegible");
   await dialog.getByRole("button", { name: "Enregistrer" }).click();
   await page.reload();
   await page.getByRole("button", { name: "Actions du nouveau contrat" }).click();
-  await page.getByRole("menuitem", { name: "Alertes (2)" }).click();
-  await expect(dialog.getByLabel("Carte d’identification nationale")).toHaveValue("missing");
+  await page.getByRole("menuitem", { name: "Alertes (3)" }).click();
+  await expect(dialog.getByRole("checkbox", { name: "NINU invalide", exact: true })).toBeChecked();
+  await expect(dialog.getByRole("combobox", { name: "Carte d’identification nationale", exact: true })).toHaveValue("missing");
   await expect(dialog.getByLabel("Déclaration définitive d’impôt")).toHaveValue("illegible");
   await dialog.getByRole("button", { name: "Annuler" }).click();
   await page.locator('[name="nif"]').fill("2223334445");
@@ -99,5 +116,5 @@ test("le formulaire conserve une alerte à la création et réinitialise le cont
   await page.getByRole("button", { name: "Actions du nouveau contrat" }).click();
   await expect(page.getByRole("menuitem", { name: "Alertes", exact: true })).toBeVisible();
   await page.goto(url);
-  await expect(page.locator(".contracts-row").filter({ hasText: "Anne" }).getByText("2 alertes")).toBeVisible();
+  await expect(page.locator(".contracts-row").filter({ hasText: "Anne" }).getByText("3 alertes")).toBeVisible();
 });

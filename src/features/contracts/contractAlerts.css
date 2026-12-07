@@ -9,3 +9,6 @@
     display: none !important;
   }
 }
+
+.identifier-alert-options { display: grid; gap: 4px; margin-top: 6px; }
+.identifier-alert-options label { display: flex; align-items: center; gap: 8px; min-height: 28px; cursor: pointer; }

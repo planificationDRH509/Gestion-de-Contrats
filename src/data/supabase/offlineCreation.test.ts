@@ -146,24 +146,27 @@ describe("offline contract creation and replay", () => {
 
   it("replays document alerts on creation and clears them on a later edit", async () => {
     const documentAlerts = [{ document: "CV", status: "missing" as const }];
+    const identifierAlerts = ["ninu_invalid" as const];
     online(false);
     const provider = createSupabaseProvider();
-    const created = await provider.contracts.create({ ...input, documentAlerts });
-    const row = { ...contractRow(created.id), document_alerts: documentAlerts };
+    const created = await provider.contracts.create({ ...input, documentAlerts, identifierAlerts });
+    const row = { ...contractRow(created.id), document_alerts: documentAlerts, identifier_alerts: identifierAlerts };
     online(true);
     const inserted = reply([row]);
     mock.from.mockReturnValueOnce(reply(null)).mockReturnValueOnce(reply([])).mockReturnValueOnce(inserted);
     await syncSupabaseOutbox();
-    expect(inserted.insert).toHaveBeenCalledWith([expect.objectContaining({ document_alerts: documentAlerts })]);
+    expect(inserted.insert).toHaveBeenCalledWith([expect.objectContaining({ document_alerts: documentAlerts, identifier_alerts: identifierAlerts })]);
     expect(loadDb().contracts.find(contract => contract.id === created.id)?.documentAlerts).toEqual(documentAlerts);
 
+    expect(loadDb().contracts.find(contract => contract.id === created.id)?.identifierAlerts).toEqual(identifierAlerts);
+
     online(false);
-    await provider.contracts.update({ id: created.id, documentAlerts: [] });
+    await provider.contracts.update({ id: created.id, documentAlerts: [], identifierAlerts: [] });
     online(true);
-    const cleared = reply({ ...row, document_alerts: [] });
+    const cleared = reply({ ...row, document_alerts: [], identifier_alerts: [] });
     mock.from.mockReturnValueOnce(reply(row)).mockReturnValueOnce(cleared);
     await syncSupabaseOutbox();
-    expect(cleared.update).toHaveBeenCalledWith(expect.objectContaining({ document_alerts: [] }));
+    expect(cleared.update).toHaveBeenCalledWith(expect.objectContaining({ document_alerts: [], identifier_alerts: [] }));
     expect(getPendingOutbox()).toEqual([]);
     expect(loadDb().contracts.find(contract => contract.id === created.id)?.documentAlerts).toEqual([]);
   });

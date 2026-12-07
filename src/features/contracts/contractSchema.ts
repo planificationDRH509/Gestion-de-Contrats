@@ -1,8 +1,9 @@
-import { documentAlertsSchema } from "../../lib/contractDocumentAlerts";
+import { documentAlertsSchema, identifierAlertsSchema } from "../../lib/contractDocumentAlerts";
 import { z } from "zod";
 
 export const contractFormSchema = z.object({
   documentAlerts: documentAlertsSchema.optional(),
+  identifierAlerts: identifierAlertsSchema.optional(),
   gender: z
     .string()
     .refine((value) => value === "Homme" || value === "Femme", {

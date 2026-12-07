@@ -1,4 +1,4 @@
-import type { DocumentAlert } from "../lib/contractDocumentAlerts";
+import type { DocumentAlert, IdentifierAlert } from "../lib/contractDocumentAlerts";
 import type { AppRole } from "../features/auth/permissions";
 import type { Minister } from "../lib/ministers";
 
@@ -154,6 +154,7 @@ export type Contract = {
   deletedAt?: string | null;
   createdBy?: string | null;
   documentAlerts?: DocumentAlert[];
+  identifierAlerts?: IdentifierAlert[];
   commentaire?: string | null;
   tags?: Tag[];
   auditHistory?: ContractAuditHistory;

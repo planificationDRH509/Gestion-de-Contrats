@@ -201,6 +201,7 @@ export type Database = {
           modified_at: string | null
           annee_fiscale: string
           document_alerts: Json
+          identifier_alerts: string[]
           commentaire: string | null
           created_at: string
           created_by: string | null
@@ -223,6 +224,7 @@ export type Database = {
           modified_at?: string | null
           annee_fiscale: string
           document_alerts?: Json
+          identifier_alerts?: string[]
           commentaire?: string | null
           created_at?: string
           created_by?: string | null
@@ -245,6 +247,7 @@ export type Database = {
           modified_at?: string | null
           annee_fiscale?: string
           document_alerts?: Json
+          identifier_alerts?: string[]
           commentaire?: string | null
           created_at?: string
           created_by?: string | null

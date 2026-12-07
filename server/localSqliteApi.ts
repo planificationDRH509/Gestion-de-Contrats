@@ -1,4 +1,4 @@
-import { describeDocumentAlerts, documentAlertsSchema } from "../src/lib/contractDocumentAlerts";
+import { describeDocumentAlerts, describeIdentifierAlerts, documentAlertsSchema, identifierAlertsSchema } from "../src/lib/contractDocumentAlerts";
 import { initializeDrafts, readDrafts, selectContractDraft, manageDrafts } from "./drafts";
 import { initializeMinisters, readMinisters, readContractMinister, selectContractMinister, manageMinisters } from "./ministers";
 import { assertContractDuration } from "../src/lib/contractDuration";
@@ -103,6 +103,7 @@ type ContractRow = {
   updated_at: string;
   deleted_at: string | null;
   historique_saisie: string;
+  identifier_alerts: string;
   document_alerts: string;
   commentaire: string | null;
   created_by: string | null;
@@ -195,6 +196,12 @@ function asNumber(value: unknown, fallback = 0): number {
 function asInteger(value: unknown, fallback = 0): number {
   const parsed = Math.trunc(asNumber(value, fallback));
   return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function readIdentifierAlerts(value: unknown) {
+  const parsed = identifierAlertsSchema.safeParse(value);
+  if (!parsed.success) throw new HttpError(400, "Alerte NIF ou NINU invalide.");
+  return parsed.data;
 }
 
 function readDocumentAlerts(value: unknown) {
@@ -666,6 +673,7 @@ function mapContract(row: ContractRow) {
     updatedAt: row.updated_at,
     deletedAt: row.deleted_at,
     createdBy: row.created_by,
+    identifierAlerts: JSON.parse(row.identifier_alerts),
     documentAlerts: JSON.parse(row.document_alerts),
     commentaire: row.commentaire,
     auditHistory: parseHistory(row.historique_saisie),
@@ -961,6 +969,10 @@ function getDb(): DatabaseSync {
   ]);
   ensureColumns("contrat", [
     {
+      name: "identifier_alerts",
+      sql: "ALTER TABLE contrat ADD COLUMN identifier_alerts TEXT NOT NULL DEFAULT '[]';"
+    },
+    {
       name: "document_alerts",
       sql: "ALTER TABLE contrat ADD COLUMN document_alerts TEXT NOT NULL DEFAULT '[]';"
     },
@@ -1182,6 +1194,7 @@ function buildContractRows(
         c.updated_at,
         c.deleted_at,
         c.historique_saisie,
+        c.identifier_alerts,
         c.document_alerts,
         c.commentaire,
         c.created_by,
@@ -2351,6 +2364,7 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
         titre,
         lieu_affectation,
         historique_saisie,
+        identifier_alerts,
         document_alerts,
         commentaire,
         created_by,
@@ -2371,6 +2385,7 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
         :titre,
         :lieu_affectation,
         :historique_saisie,
+        :identifier_alerts,
         :document_alerts,
         :commentaire,
         :created_by,
@@ -2392,6 +2407,7 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
       titre: position,
       lieu_affectation: assignment,
       historique_saisie: JSON.stringify(history),
+      identifier_alerts: JSON.stringify(readIdentifierAlerts(body.identifierAlerts ?? [])),
       document_alerts: JSON.stringify(readDocumentAlerts(body.documentAlerts ?? [])),
       commentaire: asNullableString(body.commentaire),
       created_by: asNullableString(body.createdBy) ?? operator.id ?? null,
@@ -2419,6 +2435,7 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
           c.updated_at,
           c.deleted_at,
           c.historique_saisie,
+          c.identifier_alerts,
           c.document_alerts,
           c.commentaire,
           c.created_by,
@@ -2757,6 +2774,7 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
           c.updated_at,
           c.deleted_at,
           c.historique_saisie,
+          c.identifier_alerts,
           c.document_alerts,
           c.commentaire,
           c.created_by,
@@ -2852,6 +2870,8 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
       body.dossierId !== undefined
         ? asNullableString(body.dossierId)
         : asNullableString(current.dossier_id);
+    const previousIdentifiers = JSON.parse(asString(current.identifier_alerts));
+    const nextIdentifiers = body.identifierAlerts === undefined ? previousIdentifiers : readIdentifierAlerts(body.identifierAlerts);
     const previousAlerts = JSON.parse(asString(current.document_alerts));
     const nextAlerts = body.documentAlerts === undefined ? previousAlerts : readDocumentAlerts(body.documentAlerts);
     const nextComment =
@@ -2871,6 +2891,7 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
         changes.push({ field, previousValue, newValue });
       }
     };
+    addChange("identifierAlerts", describeIdentifierAlerts(previousIdentifiers), describeIdentifierAlerts(nextIdentifiers));
     addChange("documentAlerts", describeDocumentAlerts(previousAlerts), describeDocumentAlerts(nextAlerts));
     addChange("createdAt", asString(current.created_at), nextCreatedAt);
     addChange("nif", asString(current.nif), nextNif);
@@ -2909,6 +2930,7 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
           titre = :titre,
           lieu_affectation = :lieu_affectation,
           historique_saisie = :historique_saisie,
+          identifier_alerts = :identifier_alerts,
           document_alerts = :document_alerts,
           commentaire = :commentaire,
           dossier_id = :dossier_id,
@@ -2925,6 +2947,7 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
       titre: nextTitle,
       lieu_affectation: nextAssignment,
       historique_saisie: JSON.stringify(history),
+      identifier_alerts: JSON.stringify(nextIdentifiers),
       document_alerts: JSON.stringify(nextAlerts),
       commentaire: nextComment,
       dossier_id: nextDossierId,
@@ -2951,6 +2974,7 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
           c.updated_at,
           c.deleted_at,
           c.historique_saisie,
+          c.identifier_alerts,
           c.document_alerts,
           c.commentaire,
           c.created_by,

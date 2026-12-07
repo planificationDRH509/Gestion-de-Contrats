@@ -51,6 +51,7 @@ import {
 } from "./contractUnsavedDrafts";
 import { getStoredFiscalYear } from "../settings/settingsApi";
 import { ContractCommentModal } from "./ContractCommentModal";
+import { contractAlertCount } from "../../lib/contractDocumentAlerts";
 import { ContractAlertsDialog, SavedContractAlertsDialog, alertsMenuLabel } from "./ContractAlertsDialog";
 import { SpreadsheetRowMenu } from "./SpreadsheetRowMenu";
 import { TagBadge } from "./TagBadge";
@@ -527,7 +528,7 @@ function toContractDraft(contract: Contract, phone?: string): SpreadsheetDraft {
 
 function isDraftEmpty(draft: SpreadsheetDraft): boolean {
   return (
-    !draft.documentAlerts?.length &&
+    !contractAlertCount(draft) &&
     !draft.nif.trim() &&
     !draft.firstName.trim() &&
     !draft.lastName.trim() &&
@@ -543,6 +544,7 @@ function normalizeDraft(draft: SpreadsheetDraft): SpreadsheetDraft {
   const salaryText = computeSalaryText(salaryNumber);
   return {
     documentAlerts: draft.documentAlerts,
+    identifierAlerts: draft.identifierAlerts,
     nif: formatNifInput(draft.nif),
     firstName: formatFirstName(draft.firstName),
     lastName: formatLastName(draft.lastName),
@@ -1704,6 +1706,7 @@ export function ContractsSpreadsheetView({
         salaryText: candidate.salaryText,
         durationMonths: parseInt(candidate.durationMonths) || 12,
         documentAlerts: candidate.documentAlerts,
+        identifierAlerts: candidate.identifierAlerts,
         commentaire: candidate.comment
       });
 
@@ -1905,8 +1908,8 @@ export function ContractsSpreadsheetView({
                 onSaveClick: correctionIds.has(contract.id) ? () => { void saveExistingRow(contract.id); } : undefined,
                 showCommentButton: true,
                 hasComment: Boolean(contract.commentaire?.trim()),
-                alertsCount: contract.documentAlerts?.length,
-                onAlertsClick: (canEdit || contract.documentAlerts?.length) && !saving ? () => setAlertsContract(contract) : undefined,
+                alertsCount: contractAlertCount(contract),
+                onAlertsClick: (canEdit || contractAlertCount(contract)) && !saving ? () => setAlertsContract(contract) : undefined,
                 onCommentClick: () => openCommentDialog(contract),
                 onDeleteClick: canDelete
                   ? () => {
@@ -2109,7 +2112,7 @@ export function ContractsSpreadsheetView({
                 <div className={`contracts-sheet-row-shell ${creating ? "is-saving" : ""}`}>
                   {renderRowStatusIcon(rowKey, syncState, label, {
                     hasComment: Boolean(row.draft.comment.trim()),
-                    alertsCount: row.draft.documentAlerts?.length,
+                    alertsCount: contractAlertCount(row.draft),
                     onAlertsClick: !creating ? () => setAlertsRowId(row.id) : undefined,
                     onCommentClick: () => openNewRowComment(row),
                     onAddClick: !hasValues && !creating ? () => insertNewRowAfter(row.id) : undefined,
@@ -2344,13 +2347,13 @@ export function ContractsSpreadsheetView({
         </div>
       </div>
       {alertsContract && <SavedContractAlertsDialog contract={alertsContract} readOnly={!canEdit} onClose={() => setAlertsContract(null)} />}
-      {alertsRow && <ContractAlertsDialog initial={alertsRow.draft.documentAlerts}
+      {alertsRow && <ContractAlertsDialog initial={alertsRow.draft.documentAlerts} initialIdentifiers={alertsRow.draft.identifierAlerts}
         name={`${alertsRow.draft.firstName} ${alertsRow.draft.lastName}`.trim()}
-        onClose={() => setAlertsRowId(null)} onSave={documentAlerts => {
+        onClose={() => setAlertsRowId(null)} onSave={(documentAlerts, identifierAlerts) => {
           const row = newRowsRef.current.find(item => item.id === alertsRow.id);
           if (!row || creatingRowIdsRef.current.has(row.id)) throw new Error("La ligne est en cours d’enregistrement.");
           const rowKey = getNewRowKey(row.id);
-          const draft = { ...row.draft, documentAlerts };
+          const draft = { ...row.draft, documentAlerts, identifierAlerts };
           recordChanges([{ rowKey, before: row.draft, after: draft }], rowKey, 0);
           const rows = newRowsRef.current.map(item => item.id === row.id ? { ...item, draft } : item);
           newRowsRef.current = rows;

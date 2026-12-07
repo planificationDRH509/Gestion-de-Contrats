@@ -69,7 +69,7 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
     }
     return to.concat(ar || Array.prototype.slice.call(from));
 };
-import { describeDocumentAlerts, documentAlertsSchema } from "../src/lib/contractDocumentAlerts";
+import { describeDocumentAlerts, describeIdentifierAlerts, documentAlertsSchema, identifierAlertsSchema } from "../src/lib/contractDocumentAlerts";
 import { initializeDrafts, readDrafts, selectContractDraft, manageDrafts } from "./drafts";
 import { initializeMinisters, readMinisters, readContractMinister, selectContractMinister, manageMinisters } from "./ministers";
 import { assertContractDuration } from "../src/lib/contractDuration";
@@ -149,6 +149,12 @@ function asInteger(value, fallback) {
     if (fallback === void 0) { fallback = 0; }
     var parsed = Math.trunc(asNumber(value, fallback));
     return Number.isFinite(parsed) ? parsed : fallback;
+}
+function readIdentifierAlerts(value) {
+    var parsed = identifierAlertsSchema.safeParse(value);
+    if (!parsed.success)
+        throw new HttpError(400, "Alerte NIF ou NINU invalide.");
+    return parsed.data;
 }
 function readDocumentAlerts(value) {
     var parsed = documentAlertsSchema.safeParse(value);
@@ -566,6 +572,7 @@ function mapContract(row) {
         updatedAt: row.updated_at,
         deletedAt: row.deleted_at,
         createdBy: row.created_by,
+        identifierAlerts: JSON.parse(row.identifier_alerts),
         documentAlerts: JSON.parse(row.document_alerts),
         commentaire: row.commentaire,
         auditHistory: parseHistory(row.historique_saisie),
@@ -676,6 +683,10 @@ function getDb() {
         }
     ]);
     ensureColumns("contrat", [
+        {
+            name: "identifier_alerts",
+            sql: "ALTER TABLE contrat ADD COLUMN identifier_alerts TEXT NOT NULL DEFAULT '[]';"
+        },
         {
             name: "document_alerts",
             sql: "ALTER TABLE contrat ADD COLUMN document_alerts TEXT NOT NULL DEFAULT '[]';"
@@ -835,7 +846,7 @@ function buildContractRows(workspaceId, deletionState) {
         ? "AND c.deleted_at IS NOT NULL"
         : "AND c.deleted_at IS NULL";
     var rows = db
-        .prepare("\n      SELECT\n        c.id_contrat, c.ministre_id, c.draft_id,\n        c.workspace_id,\n        c.dossier_id,\n        c.nif,\n        c.status,\n        c.duree_contrat,\n        c.salaire_en_chiffre,\n        c.titre,\n        c.lieu_affectation,\n        c.annee_fiscale,\n        c.created_at,\n        c.updated_at,\n        c.deleted_at,\n        c.historique_saisie,\n        c.document_alerts,\n        c.commentaire,\n        c.created_by,\n        i.nom,\n        i.prenom,\n        i.sexe,\n        i.ninu,\n        i.adresse\n      FROM contrat c\n      INNER JOIN identification i ON i.nif = c.nif\n      WHERE c.workspace_id = :workspace_id\n        ".concat(deletionClause, "\n    "))
+        .prepare("\n      SELECT\n        c.id_contrat, c.ministre_id, c.draft_id,\n        c.workspace_id,\n        c.dossier_id,\n        c.nif,\n        c.status,\n        c.duree_contrat,\n        c.salaire_en_chiffre,\n        c.titre,\n        c.lieu_affectation,\n        c.annee_fiscale,\n        c.created_at,\n        c.updated_at,\n        c.deleted_at,\n        c.historique_saisie,\n        c.identifier_alerts,\n        c.document_alerts,\n        c.commentaire,\n        c.created_by,\n        i.nom,\n        i.prenom,\n        i.sexe,\n        i.ninu,\n        i.adresse\n      FROM contrat c\n      INNER JOIN identification i ON i.nif = c.nif\n      WHERE c.workspace_id = :workspace_id\n        ".concat(deletionClause, "\n    "))
         .all({ workspace_id: workspaceId });
     return rows;
 }
@@ -982,10 +993,10 @@ function handleRestrictions(req, res, db, url, method) {
 }
 function handleApiRequest(req, res) {
     return __awaiter(this, void 0, void 0, function () {
-        var db, method, url, pathname, input, input, dump, timestamp, filename, rows, body, id, workspaceId, rows, body, workspaceId, name_2, color, existing, timestamp, id, row, body, workspaceId, contractId, tagId, contract, tag, body, workspaceId, contractId, tagId, workspaceId, rows, body, workspaceId, nifs, ninus, params_1, filters, placeholders, placeholders, rows, body, workspaceId, existingId, nif, ninu, hasPhone, phone, gender, firstName, lastName, address, timestamp, byNif, byNinu, byExistingId, target, previousNif, nifOwner, saved, body, id, workspaceId, workspaceId, nif, ninu, row, applicantByIdMatch, nif, row, workspaceId, rows, body, workspaceId, name_3, existing, timestamp, id, created, body, id, workspaceId, timestamp, dossierDeletion, unassigned, dossierByIdMatch, id, row, id, body, workspaceId, current, nextNameRaw, nextName, duplicate, timestamp, updated, body, payload_1, workspaceId, page, pageSize, items, included_1, excluded_1, creators_1, q_1, targetDossier_1, total, start, paged, body, workspaceId, ids, idSet_1, items, body, workspaceId, nif, identification, durationMonths, salaryNumber, position, assignment, status_1, timestamp, requestedFiscalYear, _a, id, fiscalYearLabel, fiscalYear, operator, history_1, createdRow, body, workspaceId, contractIds, timestamp, dossierId, operator, statement, updatedCount, _i, contractIds_1, contractId, current, previousDossierId, history_2, result, body, workspaceId, contractIds, status_2, timestamp, operator, statement, updatedCount, _b, contractIds_2, contractId, current, previousStatus, history_3, result, body, workspaceId, contractIds, durationMonths, timestamp, operator, statement, updatedCount, _c, contractIds_3, contractId, current, previousDuration, history_4, result, body, id, workspaceId, timestamp, current, history_5, operator, body, id, workspaceId, contract, duplicate, timestamp, history_6, body, id, workspaceId, result, contractByIdMatch, id, row, id, body, current, nextNif, linkedIdentification, nextStatus, nextDuration, nextSalaryNumber, nextTitle, nextAssignment, nextDossierId, previousAlerts, nextAlerts, nextComment, nextCreatedAt, timestamp, operator, history_7, changes_1, addChange, action, updatedRow, body, workspaceId, contractIds, timestamp, id, actor, body, workspaceId, id, result, actor, body, workspaceId, entry, rows, previous, label, prefix, timestamp, version, order, contracts, update, _d, contracts_1, contract, history_8, keywords, searchParams, workspaceId, rows, result_1, body, workspaceId_1, data, now_1, insertAuto_2, searchParams, nifParam, rawNif, nifFormatted, msppUrl, formData, msppRes, html, injectedStyle, err_1;
-        var _e, _f, _g, _h, _j, _k, _l, _m, _o, _p, _q, _r, _s, _t, _u, _v, _w, _x, _y, _z, _0, _1, _2, _3, _4, _5, _6, _7, _8, _9, _10, _11, _12, _13;
-        return __generator(this, function (_14) {
-            switch (_14.label) {
+        var db, method, url, pathname, input, input, dump, timestamp, filename, rows, body, id, workspaceId, rows, body, workspaceId, name_2, color, existing, timestamp, id, row, body, workspaceId, contractId, tagId, contract, tag, body, workspaceId, contractId, tagId, workspaceId, rows, body, workspaceId, nifs, ninus, params_1, filters, placeholders, placeholders, rows, body, workspaceId, existingId, nif, ninu, hasPhone, phone, gender, firstName, lastName, address, timestamp, byNif, byNinu, byExistingId, target, previousNif, nifOwner, saved, body, id, workspaceId, workspaceId, nif, ninu, row, applicantByIdMatch, nif, row, workspaceId, rows, body, workspaceId, name_3, existing, timestamp, id, created, body, id, workspaceId, timestamp, dossierDeletion, unassigned, dossierByIdMatch, id, row, id, body, workspaceId, current, nextNameRaw, nextName, duplicate, timestamp, updated, body, payload_1, workspaceId, page, pageSize, items, included_1, excluded_1, creators_1, q_1, targetDossier_1, total, start, paged, body, workspaceId, ids, idSet_1, items, body, workspaceId, nif, identification, durationMonths, salaryNumber, position, assignment, status_1, timestamp, requestedFiscalYear, _a, id, fiscalYearLabel, fiscalYear, operator, history_1, createdRow, body, workspaceId, contractIds, timestamp, dossierId, operator, statement, updatedCount, _i, contractIds_1, contractId, current, previousDossierId, history_2, result, body, workspaceId, contractIds, status_2, timestamp, operator, statement, updatedCount, _b, contractIds_2, contractId, current, previousStatus, history_3, result, body, workspaceId, contractIds, durationMonths, timestamp, operator, statement, updatedCount, _c, contractIds_3, contractId, current, previousDuration, history_4, result, body, id, workspaceId, timestamp, current, history_5, operator, body, id, workspaceId, contract, duplicate, timestamp, history_6, body, id, workspaceId, result, contractByIdMatch, id, row, id, body, current, nextNif, linkedIdentification, nextStatus, nextDuration, nextSalaryNumber, nextTitle, nextAssignment, nextDossierId, previousIdentifiers, nextIdentifiers, previousAlerts, nextAlerts, nextComment, nextCreatedAt, timestamp, operator, history_7, changes_1, addChange, action, updatedRow, body, workspaceId, contractIds, timestamp, id, actor, body, workspaceId, id, result, actor, body, workspaceId, entry, rows, previous, label, prefix, timestamp, version, order, contracts, update, _d, contracts_1, contract, history_8, keywords, searchParams, workspaceId, rows, result_1, body, workspaceId_1, data, now_1, insertAuto_2, searchParams, nifParam, rawNif, nifFormatted, msppUrl, formData, msppRes, html, injectedStyle, err_1;
+        var _e, _f, _g, _h, _j, _k, _l, _m, _o, _p, _q, _r, _s, _t, _u, _v, _w, _x, _y, _z, _0, _1, _2, _3, _4, _5, _6, _7, _8, _9, _10, _11, _12, _13, _14;
+        return __generator(this, function (_15) {
+            switch (_15.label) {
                 case 0:
                     db = getDb();
                     method = ((_e = req.method) !== null && _e !== void 0 ? _e : "GET").toUpperCase();
@@ -1007,7 +1018,7 @@ function handleApiRequest(req, res) {
                     if (!(method === "POST")) return [3 /*break*/, 2];
                     return [4 /*yield*/, parseBody(req)];
                 case 1:
-                    input = _14.sent();
+                    input = _15.sent();
                     sendJson(res, 200, manageDrafts(db, input, operatorFromRequest(req).role));
                     return [2 /*return*/];
                 case 2:
@@ -1022,7 +1033,7 @@ function handleApiRequest(req, res) {
                     if (!(method === "POST")) return [3 /*break*/, 4];
                     return [4 /*yield*/, parseBody(req)];
                 case 3:
-                    input = _14.sent();
+                    input = _15.sent();
                     sendJson(res, 200, manageMinisters(db, input, operatorFromRequest(req).role));
                     return [2 /*return*/];
                 case 4:
@@ -1057,7 +1068,7 @@ function handleApiRequest(req, res) {
                     if (!(pathname === "".concat(API_PREFIX, "/lists") && method === "POST")) return [3 /*break*/, 6];
                     return [4 /*yield*/, parseBody(req)];
                 case 5:
-                    body = _14.sent();
+                    body = _15.sent();
                     id = mutateContractList(db, asString(body.workspaceId), body, operatorFromRequest(req));
                     sendJson(res, 200, id);
                     return [2 /*return*/];
@@ -1076,7 +1087,7 @@ function handleApiRequest(req, res) {
                     if (!(pathname === "".concat(API_PREFIX, "/tags") && method === "POST")) return [3 /*break*/, 8];
                     return [4 /*yield*/, parseBody(req)];
                 case 7:
-                    body = _14.sent();
+                    body = _15.sent();
                     workspaceId = asString(body.workspaceId);
                     name_2 = normalizeTagName(asString(body.name));
                     color = asString(body.color).trim() || tagColor(name_2);
@@ -1108,7 +1119,7 @@ function handleApiRequest(req, res) {
                     if (!(pathname === "".concat(API_PREFIX, "/tags/assign") && method === "POST")) return [3 /*break*/, 10];
                     return [4 /*yield*/, parseBody(req)];
                 case 9:
-                    body = _14.sent();
+                    body = _15.sent();
                     workspaceId = asString(body.workspaceId);
                     contractId = asString(body.contractId);
                     tagId = asString(body.tagId);
@@ -1135,7 +1146,7 @@ function handleApiRequest(req, res) {
                     if (!(pathname === "".concat(API_PREFIX, "/tags/remove") && method === "POST")) return [3 /*break*/, 12];
                     return [4 /*yield*/, parseBody(req)];
                 case 11:
-                    body = _14.sent();
+                    body = _15.sent();
                     workspaceId = asString(body.workspaceId);
                     contractId = asString(body.contractId);
                     tagId = asString(body.tagId);
@@ -1164,7 +1175,7 @@ function handleApiRequest(req, res) {
                     if (!(pathname === "".concat(API_PREFIX, "/applicants/find-many") && method === "POST")) return [3 /*break*/, 14];
                     return [4 /*yield*/, parseBody(req)];
                 case 13:
-                    body = _14.sent();
+                    body = _15.sent();
                     workspaceId = asString(body.workspaceId);
                     nifs = Array.isArray(body.nifs)
                         ? Array.from(new Set(body.nifs.map(asString).map(function (value) { return value.trim(); }).filter(Boolean)))
@@ -1206,7 +1217,7 @@ function handleApiRequest(req, res) {
                     if (!(pathname === "".concat(API_PREFIX, "/applicants/upsert") && method === "POST")) return [3 /*break*/, 16];
                     return [4 /*yield*/, parseBody(req)];
                 case 15:
-                    body = _14.sent();
+                    body = _15.sent();
                     workspaceId = asString(body.workspaceId) || "workspace_default";
                     existingId = asNullableString(body.id);
                     nif = asNullableString(body.nif);
@@ -1292,7 +1303,7 @@ function handleApiRequest(req, res) {
                     if (!(pathname === "".concat(API_PREFIX, "/applicants/soft-delete") && method === "POST")) return [3 /*break*/, 18];
                     return [4 /*yield*/, parseBody(req)];
                 case 17:
-                    body = _14.sent();
+                    body = _15.sent();
                     id = asString(body.id);
                     workspaceId = asString(body.workspaceId);
                     if (!id || !workspaceId) {
@@ -1347,7 +1358,7 @@ function handleApiRequest(req, res) {
                     if (!(pathname === "".concat(API_PREFIX, "/dossiers") && method === "POST")) return [3 /*break*/, 20];
                     return [4 /*yield*/, parseBody(req)];
                 case 19:
-                    body = _14.sent();
+                    body = _15.sent();
                     workspaceId = asString(body.workspaceId) || "workspace_default";
                     name_3 = asString(body.name).trim();
                     if (!name_3) {
@@ -1390,7 +1401,7 @@ function handleApiRequest(req, res) {
                     if (!(pathname === "".concat(API_PREFIX, "/dossiers/delete") && method === "POST")) return [3 /*break*/, 22];
                     return [4 /*yield*/, parseBody(req)];
                 case 21:
-                    body = _14.sent();
+                    body = _15.sent();
                     id = asString(body.id);
                     workspaceId = asString(body.workspaceId);
                     if (!id || !workspaceId) {
@@ -1431,7 +1442,7 @@ function handleApiRequest(req, res) {
                     id = decodeURIComponent(dossierByIdMatch[1]);
                     return [4 /*yield*/, parseBody(req)];
                 case 23:
-                    body = _14.sent();
+                    body = _15.sent();
                     workspaceId = asString(body.workspaceId);
                     current = db
                         .prepare("\n        SELECT *\n        FROM dossiers\n        WHERE id = :id\n          AND workspace_id = :workspace_id\n          AND deleted_at IS NULL\n        LIMIT 1\n      ")
@@ -1508,7 +1519,7 @@ function handleApiRequest(req, res) {
                     if (!(pathname === "".concat(API_PREFIX, "/contracts/list") && method === "POST")) return [3 /*break*/, 26];
                     return [4 /*yield*/, parseBody(req)];
                 case 25:
-                    body = _14.sent();
+                    body = _15.sent();
                     payload_1 = body;
                     workspaceId = asString(payload_1.workspaceId);
                     if (!workspaceId) {
@@ -1595,7 +1606,7 @@ function handleApiRequest(req, res) {
                     if (!(pathname === "".concat(API_PREFIX, "/contracts/by-ids") && method === "POST")) return [3 /*break*/, 28];
                     return [4 /*yield*/, parseBody(req)];
                 case 27:
-                    body = _14.sent();
+                    body = _15.sent();
                     workspaceId = asString(body.workspaceId);
                     ids = Array.isArray(body.ids) ? body.ids.map(function (item) { return asString(item); }).filter(Boolean) : [];
                     if (!workspaceId) {
@@ -1615,7 +1626,7 @@ function handleApiRequest(req, res) {
                     if (!(pathname === "".concat(API_PREFIX, "/contracts") && method === "POST")) return [3 /*break*/, 30];
                     return [4 /*yield*/, parseBody(req)];
                 case 29:
-                    body = _14.sent();
+                    body = _15.sent();
                     workspaceId = asString(body.workspaceId) || "workspace_default";
                     nif = asNullableString(body.nif);
                     if (!nif) {
@@ -1649,7 +1660,7 @@ function handleApiRequest(req, res) {
                         createdBy: operator,
                         entries: []
                     };
-                    db.prepare("\n      INSERT INTO contrat (\n        id_contrat,\n        ministre_id,\n        draft_id,\n        nif,\n        duree_contrat,\n        annee_fiscale,\n        salaire_en_chiffre,\n        titre,\n        lieu_affectation,\n        historique_saisie,\n        document_alerts,\n        commentaire,\n        created_by,\n        workspace_id,\n        dossier_id,\n        status,\n        created_at,\n        updated_at,\n        deleted_at\n      ) VALUES (\n        :id_contrat,\n        :ministre_id,\n        :draft_id,\n        :nif,\n        :duree_contrat,\n        :annee_fiscale,\n        :salaire_en_chiffre,\n        :titre,\n        :lieu_affectation,\n        :historique_saisie,\n        :document_alerts,\n        :commentaire,\n        :created_by,\n        :workspace_id,\n        :dossier_id,\n        :status,\n        :created_at,\n        :updated_at,\n        NULL\n      )\n    ").run({
+                    db.prepare("\n      INSERT INTO contrat (\n        id_contrat,\n        ministre_id,\n        draft_id,\n        nif,\n        duree_contrat,\n        annee_fiscale,\n        salaire_en_chiffre,\n        titre,\n        lieu_affectation,\n        historique_saisie,\n        identifier_alerts,\n        document_alerts,\n        commentaire,\n        created_by,\n        workspace_id,\n        dossier_id,\n        status,\n        created_at,\n        updated_at,\n        deleted_at\n      ) VALUES (\n        :id_contrat,\n        :ministre_id,\n        :draft_id,\n        :nif,\n        :duree_contrat,\n        :annee_fiscale,\n        :salaire_en_chiffre,\n        :titre,\n        :lieu_affectation,\n        :historique_saisie,\n        :identifier_alerts,\n        :document_alerts,\n        :commentaire,\n        :created_by,\n        :workspace_id,\n        :dossier_id,\n        :status,\n        :created_at,\n        :updated_at,\n        NULL\n      )\n    ").run({
                         id_contrat: id,
                         ministre_id: selectContractMinister(db, asNullableString(body.ministerId)),
                         draft_id: selectContractDraft(db, asNullableString(body.draftId)),
@@ -1660,9 +1671,10 @@ function handleApiRequest(req, res) {
                         titre: position,
                         lieu_affectation: assignment,
                         historique_saisie: JSON.stringify(history_1),
-                        document_alerts: JSON.stringify(readDocumentAlerts((_u = body.documentAlerts) !== null && _u !== void 0 ? _u : [])),
+                        identifier_alerts: JSON.stringify(readIdentifierAlerts((_u = body.identifierAlerts) !== null && _u !== void 0 ? _u : [])),
+                        document_alerts: JSON.stringify(readDocumentAlerts((_v = body.documentAlerts) !== null && _v !== void 0 ? _v : [])),
                         commentaire: asNullableString(body.commentaire),
-                        created_by: (_w = (_v = asNullableString(body.createdBy)) !== null && _v !== void 0 ? _v : operator.id) !== null && _w !== void 0 ? _w : null,
+                        created_by: (_x = (_w = asNullableString(body.createdBy)) !== null && _w !== void 0 ? _w : operator.id) !== null && _x !== void 0 ? _x : null,
                         workspace_id: workspaceId,
                         dossier_id: asNullableString(body.dossierId),
                         status: status_1,
@@ -1670,7 +1682,7 @@ function handleApiRequest(req, res) {
                         updated_at: timestamp
                     });
                     createdRow = db
-                        .prepare("\n        SELECT\n          c.id_contrat, c.ministre_id, c.draft_id,\n          c.workspace_id,\n          c.dossier_id,\n          c.nif,\n          c.status,\n          c.duree_contrat,\n          c.salaire_en_chiffre,\n          c.titre,\n          c.lieu_affectation,\n          c.annee_fiscale,\n          c.created_at,\n          c.updated_at,\n          c.deleted_at,\n          c.historique_saisie,\n          c.document_alerts,\n          c.commentaire,\n          c.created_by,\n          i.nom,\n          i.prenom,\n          i.sexe,\n          i.ninu,\n          i.adresse\n        FROM contrat c\n        INNER JOIN identification i ON i.nif = c.nif\n        WHERE c.id_contrat = :id\n        LIMIT 1\n      ")
+                        .prepare("\n        SELECT\n          c.id_contrat, c.ministre_id, c.draft_id,\n          c.workspace_id,\n          c.dossier_id,\n          c.nif,\n          c.status,\n          c.duree_contrat,\n          c.salaire_en_chiffre,\n          c.titre,\n          c.lieu_affectation,\n          c.annee_fiscale,\n          c.created_at,\n          c.updated_at,\n          c.deleted_at,\n          c.historique_saisie,\n          c.identifier_alerts,\n          c.document_alerts,\n          c.commentaire,\n          c.created_by,\n          i.nom,\n          i.prenom,\n          i.sexe,\n          i.ninu,\n          i.adresse\n        FROM contrat c\n        INNER JOIN identification i ON i.nif = c.nif\n        WHERE c.id_contrat = :id\n        LIMIT 1\n      ")
                         .get({ id: id });
                     sendJson(res, 200, mapContract(createdRow));
                     return [2 /*return*/];
@@ -1678,7 +1690,7 @@ function handleApiRequest(req, res) {
                     if (!(pathname === "".concat(API_PREFIX, "/contracts/assign-dossier") && method === "POST")) return [3 /*break*/, 32];
                     return [4 /*yield*/, parseBody(req)];
                 case 31:
-                    body = _14.sent();
+                    body = _15.sent();
                     workspaceId = asString(body.workspaceId);
                     contractIds = Array.isArray(body.contractIds)
                         ? body.contractIds.map(function (item) { return asString(item); }).filter(Boolean)
@@ -1719,7 +1731,7 @@ function handleApiRequest(req, res) {
                             id_contrat: contractId,
                             workspace_id: workspaceId
                         });
-                        updatedCount += Number((_x = result.changes) !== null && _x !== void 0 ? _x : 0);
+                        updatedCount += Number((_y = result.changes) !== null && _y !== void 0 ? _y : 0);
                     }
                     sendJson(res, 200, updatedCount);
                     return [2 /*return*/];
@@ -1727,7 +1739,7 @@ function handleApiRequest(req, res) {
                     if (!(pathname === "".concat(API_PREFIX, "/contracts/update-status") && method === "POST")) return [3 /*break*/, 34];
                     return [4 /*yield*/, parseBody(req)];
                 case 33:
-                    body = _14.sent();
+                    body = _15.sent();
                     workspaceId = asString(body.workspaceId);
                     contractIds = Array.isArray(body.contractIds)
                         ? body.contractIds.map(function (item) { return asString(item); }).filter(Boolean)
@@ -1771,7 +1783,7 @@ function handleApiRequest(req, res) {
                             id_contrat: contractId,
                             workspace_id: workspaceId
                         });
-                        updatedCount += Number((_y = result.changes) !== null && _y !== void 0 ? _y : 0);
+                        updatedCount += Number((_z = result.changes) !== null && _z !== void 0 ? _z : 0);
                     }
                     sendJson(res, 200, updatedCount);
                     return [2 /*return*/];
@@ -1779,7 +1791,7 @@ function handleApiRequest(req, res) {
                     if (!(pathname === "".concat(API_PREFIX, "/contracts/update-duration") && method === "POST")) return [3 /*break*/, 36];
                     return [4 /*yield*/, parseBody(req)];
                 case 35:
-                    body = _14.sent();
+                    body = _15.sent();
                     workspaceId = asString(body.workspaceId);
                     contractIds = Array.isArray(body.contractIds)
                         ? body.contractIds.map(function (item) { return asString(item); }).filter(Boolean)
@@ -1820,7 +1832,7 @@ function handleApiRequest(req, res) {
                             id_contrat: contractId,
                             workspace_id: workspaceId
                         });
-                        updatedCount += Number((_z = result.changes) !== null && _z !== void 0 ? _z : 0);
+                        updatedCount += Number((_0 = result.changes) !== null && _0 !== void 0 ? _0 : 0);
                     }
                     sendJson(res, 200, updatedCount);
                     return [2 /*return*/];
@@ -1828,7 +1840,7 @@ function handleApiRequest(req, res) {
                     if (!(pathname === "".concat(API_PREFIX, "/contracts/soft-delete") && method === "POST")) return [3 /*break*/, 38];
                     return [4 /*yield*/, parseBody(req)];
                 case 37:
-                    body = _14.sent();
+                    body = _15.sent();
                     id = asString(body.id);
                     workspaceId = asString(body.workspaceId);
                     if (!id || !workspaceId) {
@@ -1859,7 +1871,7 @@ function handleApiRequest(req, res) {
                         throw new HttpError(403, "Restauration réservée aux administrateurs.");
                     return [4 /*yield*/, parseBody(req)];
                 case 39:
-                    body = _14.sent();
+                    body = _15.sent();
                     id = asString(body.id);
                     workspaceId = asString(body.workspaceId);
                     if (!id || !workspaceId)
@@ -1893,7 +1905,7 @@ function handleApiRequest(req, res) {
                     }
                     return [4 /*yield*/, parseBody(req)];
                 case 41:
-                    body = _14.sent();
+                    body = _15.sent();
                     id = asString(body.id);
                     workspaceId = asString(body.workspaceId);
                     if (!id || !workspaceId)
@@ -1909,7 +1921,7 @@ function handleApiRequest(req, res) {
                     if (contractByIdMatch && method === "GET") {
                         id = decodeURIComponent(contractByIdMatch[1]);
                         row = db
-                            .prepare("\n        SELECT\n          c.id_contrat, c.ministre_id, c.draft_id,\n          c.workspace_id,\n          c.dossier_id,\n          c.nif,\n          c.status,\n          c.duree_contrat,\n          c.salaire_en_chiffre,\n          c.titre,\n          c.lieu_affectation,\n          c.annee_fiscale,\n          c.created_at,\n          c.updated_at,\n          c.deleted_at,\n          c.historique_saisie,\n          c.document_alerts,\n          c.commentaire,\n          c.created_by,\n          i.nom,\n          i.prenom,\n          i.sexe,\n          i.ninu,\n          i.adresse\n        FROM contrat c\n        INNER JOIN identification i ON i.nif = c.nif\n        WHERE c.id_contrat = :id\n          AND c.deleted_at IS NULL\n        LIMIT 1\n      ")
+                            .prepare("\n        SELECT\n          c.id_contrat, c.ministre_id, c.draft_id,\n          c.workspace_id,\n          c.dossier_id,\n          c.nif,\n          c.status,\n          c.duree_contrat,\n          c.salaire_en_chiffre,\n          c.titre,\n          c.lieu_affectation,\n          c.annee_fiscale,\n          c.created_at,\n          c.updated_at,\n          c.deleted_at,\n          c.historique_saisie,\n          c.identifier_alerts,\n          c.document_alerts,\n          c.commentaire,\n          c.created_by,\n          i.nom,\n          i.prenom,\n          i.sexe,\n          i.ninu,\n          i.adresse\n        FROM contrat c\n        INNER JOIN identification i ON i.nif = c.nif\n        WHERE c.id_contrat = :id\n          AND c.deleted_at IS NULL\n        LIMIT 1\n      ")
                             .get({ id: id });
                         sendJson(res, 200, row ? mapContract(row) : null);
                         return [2 /*return*/];
@@ -1918,7 +1930,7 @@ function handleApiRequest(req, res) {
                     id = decodeURIComponent(contractByIdMatch[1]);
                     return [4 /*yield*/, parseBody(req)];
                 case 43:
-                    body = _14.sent();
+                    body = _15.sent();
                     current = db
                         .prepare("\n        SELECT *\n        FROM contrat\n        WHERE id_contrat = :id\n          AND deleted_at IS NULL\n        LIMIT 1\n      ")
                         .get({ id: id });
@@ -1929,7 +1941,7 @@ function handleApiRequest(req, res) {
                         throw new HttpError(409, "Le contrat a changé.");
                     if (body.draftId !== undefined && body.draftId !== current.draft_id)
                         throw new HttpError(400, "Le draft d’un contrat existant ne peut pas être remplacé.");
-                    nextNif = (_0 = asNullableString(body.nif)) !== null && _0 !== void 0 ? _0 : asString(current.nif);
+                    nextNif = (_1 = asNullableString(body.nif)) !== null && _1 !== void 0 ? _1 : asString(current.nif);
                     if (!nextNif) {
                         throw new HttpError(400, "Le NIF est obligatoire.");
                     }
@@ -1961,12 +1973,14 @@ function handleApiRequest(req, res) {
                     nextDossierId = body.dossierId !== undefined
                         ? asNullableString(body.dossierId)
                         : asNullableString(current.dossier_id);
+                    previousIdentifiers = JSON.parse(asString(current.identifier_alerts));
+                    nextIdentifiers = body.identifierAlerts === undefined ? previousIdentifiers : readIdentifierAlerts(body.identifierAlerts);
                     previousAlerts = JSON.parse(asString(current.document_alerts));
                     nextAlerts = body.documentAlerts === undefined ? previousAlerts : readDocumentAlerts(body.documentAlerts);
                     nextComment = body.commentaire !== undefined
                         ? asNullableString(body.commentaire)
                         : asNullableString(current.commentaire);
-                    nextCreatedAt = body.createdAt === undefined ? asString(current.created_at) : (_1 = toValidDate(asString(body.createdAt))) === null || _1 === void 0 ? void 0 : _1.toISOString();
+                    nextCreatedAt = body.createdAt === undefined ? asString(current.created_at) : (_2 = toValidDate(asString(body.createdAt))) === null || _2 === void 0 ? void 0 : _2.toISOString();
                     if (!nextCreatedAt)
                         throw new HttpError(400, "Date de création invalide.");
                     timestamp = nowIso();
@@ -1978,6 +1992,7 @@ function handleApiRequest(req, res) {
                             changes_1.push({ field: field, previousValue: previousValue, newValue: newValue });
                         }
                     };
+                    addChange("identifierAlerts", describeIdentifierAlerts(previousIdentifiers), describeIdentifierAlerts(nextIdentifiers));
                     addChange("documentAlerts", describeDocumentAlerts(previousAlerts), describeDocumentAlerts(nextAlerts));
                     addChange("createdAt", asString(current.created_at), nextCreatedAt);
                     addChange("nif", asString(current.nif), nextNif);
@@ -1998,7 +2013,7 @@ function handleApiRequest(req, res) {
                                     ? "comment"
                                     : "modification";
                     appendHistoryEntry(history_7, operator, action, changes_1, timestamp);
-                    db.prepare("\n      UPDATE contrat\n      SET nif = :nif,\n          duree_contrat = :duree_contrat,\n          salaire_en_chiffre = :salaire_en_chiffre,\n          titre = :titre,\n          lieu_affectation = :lieu_affectation,\n          historique_saisie = :historique_saisie,\n          document_alerts = :document_alerts,\n          commentaire = :commentaire,\n          dossier_id = :dossier_id,\n          status = :status,\n          annee_fiscale = :annee_fiscale,\n          created_at = :created_at,\n          updated_at = :updated_at\n      WHERE id_contrat = :id_contrat\n    ").run({
+                    db.prepare("\n      UPDATE contrat\n      SET nif = :nif,\n          duree_contrat = :duree_contrat,\n          salaire_en_chiffre = :salaire_en_chiffre,\n          titre = :titre,\n          lieu_affectation = :lieu_affectation,\n          historique_saisie = :historique_saisie,\n          identifier_alerts = :identifier_alerts,\n          document_alerts = :document_alerts,\n          commentaire = :commentaire,\n          dossier_id = :dossier_id,\n          status = :status,\n          annee_fiscale = :annee_fiscale,\n          created_at = :created_at,\n          updated_at = :updated_at\n      WHERE id_contrat = :id_contrat\n    ").run({
                         id_contrat: id,
                         nif: nextNif,
                         duree_contrat: nextDuration,
@@ -2006,6 +2021,7 @@ function handleApiRequest(req, res) {
                         titre: nextTitle,
                         lieu_affectation: nextAssignment,
                         historique_saisie: JSON.stringify(history_7),
+                        identifier_alerts: JSON.stringify(nextIdentifiers),
                         document_alerts: JSON.stringify(nextAlerts),
                         commentaire: nextComment,
                         dossier_id: nextDossierId,
@@ -2015,7 +2031,7 @@ function handleApiRequest(req, res) {
                         updated_at: timestamp
                     });
                     updatedRow = db
-                        .prepare("\n        SELECT\n          c.id_contrat, c.ministre_id, c.draft_id,\n          c.workspace_id,\n          c.dossier_id,\n          c.nif,\n          c.status,\n          c.duree_contrat,\n          c.salaire_en_chiffre,\n          c.titre,\n          c.lieu_affectation,\n          c.annee_fiscale,\n          c.created_at,\n          c.updated_at,\n          c.deleted_at,\n          c.historique_saisie,\n          c.document_alerts,\n          c.commentaire,\n          c.created_by,\n          i.nom,\n          i.prenom,\n          i.sexe,\n          i.ninu,\n          i.adresse\n        FROM contrat c\n        INNER JOIN identification i ON i.nif = c.nif\n        WHERE c.id_contrat = :id\n        LIMIT 1\n      ")
+                        .prepare("\n        SELECT\n          c.id_contrat, c.ministre_id, c.draft_id,\n          c.workspace_id,\n          c.dossier_id,\n          c.nif,\n          c.status,\n          c.duree_contrat,\n          c.salaire_en_chiffre,\n          c.titre,\n          c.lieu_affectation,\n          c.annee_fiscale,\n          c.created_at,\n          c.updated_at,\n          c.deleted_at,\n          c.historique_saisie,\n          c.identifier_alerts,\n          c.document_alerts,\n          c.commentaire,\n          c.created_by,\n          i.nom,\n          i.prenom,\n          i.sexe,\n          i.ninu,\n          i.adresse\n        FROM contrat c\n        INNER JOIN identification i ON i.nif = c.nif\n        WHERE c.id_contrat = :id\n        LIMIT 1\n      ")
                         .get({ id: id });
                     sendJson(res, 200, mapContract(updatedRow));
                     return [2 /*return*/];
@@ -2023,7 +2039,7 @@ function handleApiRequest(req, res) {
                     if (!(pathname === "".concat(API_PREFIX, "/print-jobs") && method === "POST")) return [3 /*break*/, 46];
                     return [4 /*yield*/, parseBody(req)];
                 case 45:
-                    body = _14.sent();
+                    body = _15.sent();
                     workspaceId = asString(body.workspaceId);
                     contractIds = Array.isArray(body.contractIds)
                         ? body.contractIds.map(function (item) { return asString(item); }).filter(Boolean)
@@ -2055,7 +2071,7 @@ function handleApiRequest(req, res) {
                         throw new HttpError(403, 'Suppression réservée aux administrateurs.');
                     return [4 /*yield*/, parseBody(req)];
                 case 47:
-                    body = _14.sent();
+                    body = _15.sent();
                     workspaceId = asString(body.workspaceId);
                     id = asString(body.id);
                     if (!workspaceId || !id || !Number.isInteger(body.version))
@@ -2073,7 +2089,7 @@ function handleApiRequest(req, res) {
                         throw new HttpError(403, 'Modification réservée aux administrateurs.');
                     return [4 /*yield*/, parseBody(req)];
                 case 49:
-                    body = _14.sent();
+                    body = _15.sent();
                     workspaceId = asString(body.workspaceId);
                     entry = body.entry;
                     if (!workspaceId || !entry || typeof entry.id !== 'string' || typeof entry.label !== 'string')
@@ -2088,17 +2104,17 @@ function handleApiRequest(req, res) {
                     previous = db.prepare('SELECT * FROM autocompletion WHERE id=?').get(entry.id);
                     if (previous && (previous.workspace_id !== workspaceId || previous.type !== 'institution'))
                         throw new HttpError(403, 'Institution inaccessible.');
-                    if (Number((_2 = previous === null || previous === void 0 ? void 0 : previous.version) !== null && _2 !== void 0 ? _2 : 0) !== entry.version)
+                    if (Number((_3 = previous === null || previous === void 0 ? void 0 : previous.version) !== null && _3 !== void 0 ? _3 : 0) !== entry.version)
                         throw new HttpError(409, 'Cette institution a changé. Rechargez la liste.');
                     label = entry.label.trim();
-                    prefix = entry.prefix === undefined ? asNullableString(previous === null || previous === void 0 ? void 0 : previous.prefix) : ((_3 = entry.prefix) === null || _3 === void 0 ? void 0 : _3.trim()) || null;
+                    prefix = entry.prefix === undefined ? asNullableString(previous === null || previous === void 0 ? void 0 : previous.prefix) : ((_4 = entry.prefix) === null || _4 === void 0 ? void 0 : _4.trim()) || null;
                     timestamp = nowIso();
-                    version = ((_4 = entry.version) !== null && _4 !== void 0 ? _4 : 0) + 1;
+                    version = ((_5 = entry.version) !== null && _5 !== void 0 ? _5 : 0) + 1;
                     order = previous ? Number(previous.order_index) : rows.reduce(function (m, r) { return Math.max(m, Number(r.order_index)); }, -1) + 1;
                     db.exec('BEGIN TRANSACTION');
                     try {
                         if (previous) {
-                            db.prepare('UPDATE autocompletion SET label=?,prefix=?,department=?,commune=?,institution_type=?,source_url=?,version=?,updated_at=? WHERE id=?').run(label, prefix, (_5 = entry.department) !== null && _5 !== void 0 ? _5 : null, (_6 = entry.commune) !== null && _6 !== void 0 ? _6 : null, (_7 = entry.institutionType) !== null && _7 !== void 0 ? _7 : null, (_8 = entry.source) !== null && _8 !== void 0 ? _8 : null, version, timestamp, entry.id);
+                            db.prepare('UPDATE autocompletion SET label=?,prefix=?,department=?,commune=?,institution_type=?,source_url=?,version=?,updated_at=? WHERE id=?').run(label, prefix, (_6 = entry.department) !== null && _6 !== void 0 ? _6 : null, (_7 = entry.commune) !== null && _7 !== void 0 ? _7 : null, (_8 = entry.institutionType) !== null && _8 !== void 0 ? _8 : null, (_9 = entry.source) !== null && _9 !== void 0 ? _9 : null, version, timestamp, entry.id);
                             if (previous.label !== label) {
                                 contracts = db.prepare('SELECT id_contrat,historique_saisie FROM contrat WHERE workspace_id=? AND lieu_affectation=?').all(workspaceId, asString(previous.label));
                                 update = db.prepare('UPDATE contrat SET lieu_affectation=?,historique_saisie=?,updated_at=? WHERE id_contrat=?');
@@ -2111,7 +2127,7 @@ function handleApiRequest(req, res) {
                             }
                         }
                         else {
-                            db.prepare("INSERT INTO autocompletion(id,type,label,prefix,department,commune,institution_type,source_url,version,address_keywords,order_index,workspace_id,created_at,updated_at) VALUES (?,'institution',?,?,?,?,?,?,?,?,?,?,?,?)").run(entry.id, label, prefix, (_9 = entry.department) !== null && _9 !== void 0 ? _9 : null, (_10 = entry.commune) !== null && _10 !== void 0 ? _10 : null, (_11 = entry.institutionType) !== null && _11 !== void 0 ? _11 : null, (_12 = entry.source) !== null && _12 !== void 0 ? _12 : null, version, JSON.stringify((_13 = entry.addressKeywords) !== null && _13 !== void 0 ? _13 : []), order, workspaceId, timestamp, timestamp);
+                            db.prepare("INSERT INTO autocompletion(id,type,label,prefix,department,commune,institution_type,source_url,version,address_keywords,order_index,workspace_id,created_at,updated_at) VALUES (?,'institution',?,?,?,?,?,?,?,?,?,?,?,?)").run(entry.id, label, prefix, (_10 = entry.department) !== null && _10 !== void 0 ? _10 : null, (_11 = entry.commune) !== null && _11 !== void 0 ? _11 : null, (_12 = entry.institutionType) !== null && _12 !== void 0 ? _12 : null, (_13 = entry.source) !== null && _13 !== void 0 ? _13 : null, version, JSON.stringify((_14 = entry.addressKeywords) !== null && _14 !== void 0 ? _14 : []), order, workspaceId, timestamp, timestamp);
                         }
                         db.exec('COMMIT');
                     }
@@ -2123,7 +2139,7 @@ function handleApiRequest(req, res) {
                     try {
                         keywords = previous ? JSON.parse(asString(previous.address_keywords) || '[]') : entry.addressKeywords;
                     }
-                    catch (_15) { }
+                    catch (_16) { }
                     sendJson(res, 200, __assign(__assign({}, entry), { label: label, prefix: prefix, addressKeywords: keywords, order: order, version: version }));
                     return [2 /*return*/];
                 case 50:
@@ -2189,7 +2205,7 @@ function handleApiRequest(req, res) {
                     if (!(pathname === "".concat(API_PREFIX, "/autocompletion/sync") && method === "POST")) return [3 /*break*/, 52];
                     return [4 /*yield*/, parseBody(req)];
                 case 51:
-                    body = _14.sent();
+                    body = _15.sent();
                     workspaceId_1 = asString(body.workspaceId) || "workspace_default";
                     data = body.data;
                     if (!data || !workspaceId_1)
@@ -2247,9 +2263,9 @@ function handleApiRequest(req, res) {
                         res.end("<p style='font-family:sans-serif;padding:20px;color:red'>Le NIF est obligatoire.</p>");
                         return [2 /*return*/];
                     }
-                    _14.label = 53;
+                    _15.label = 53;
                 case 53:
-                    _14.trys.push([53, 56, , 57]);
+                    _15.trys.push([53, 56, , 57]);
                     rawNif = nifParam.replace(/\D/g, "");
                     nifFormatted = rawNif;
                     if (rawNif.length === 10) {
@@ -2267,10 +2283,10 @@ function handleApiRequest(req, res) {
                             }
                         })];
                 case 54:
-                    msppRes = _14.sent();
+                    msppRes = _15.sent();
                     return [4 /*yield*/, msppRes.text()];
                 case 55:
-                    html = _14.sent();
+                    html = _15.sent();
                     // Convert relative URLs to absolute URLs so CSS and images load correctly
                     html = html.replace(/href="\/(?!\/)/g, 'href="https://mspp.gouv.ht/');
                     html = html.replace(/src="\/(?!\/)/g, 'src="https://mspp.gouv.ht/');
@@ -2289,7 +2305,7 @@ function handleApiRequest(req, res) {
                     res.end(html);
                     return [3 /*break*/, 57];
                 case 56:
-                    err_1 = _14.sent();
+                    err_1 = _15.sent();
                     res.statusCode = 500;
                     res.setHeader("Content-Type", "text/html; charset=utf-8");
                     res.end("<p style='font-family:sans-serif;padding:20px;color:red'>Erreur de connexion au site du MSPP : ".concat(err_1.message, "</p>"));

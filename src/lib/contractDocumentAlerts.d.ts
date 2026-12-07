@@ -15,3 +15,12 @@ export declare const documentAlertLabels: {
     illegible: string;
 };
 export declare function describeDocumentAlerts(alerts?: DocumentAlert[]): string;
+export declare const identifierAlertSchema: z.ZodEnum<["nif_invalid", "nif_name_mismatch", "ninu_invalid", "ninu_name_mismatch"]>;
+export type IdentifierAlert = z.infer<typeof identifierAlertSchema>;
+export declare const identifierAlertsSchema: z.ZodArray<z.ZodEnum<["nif_invalid", "nif_name_mismatch", "ninu_invalid", "ninu_name_mismatch"]>, "many">;
+export declare const identifierAlertLabels: Record<IdentifierAlert, string>;
+export declare function describeIdentifierAlerts(alerts?: IdentifierAlert[]): string;
+export declare function contractAlertCount(contract?: {
+    documentAlerts?: DocumentAlert[];
+    identifierAlerts?: IdentifierAlert[];
+} | null): number;

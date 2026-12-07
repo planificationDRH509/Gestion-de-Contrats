@@ -1,3 +1,4 @@
+import { contractAlertCount } from "../../lib/contractDocumentAlerts";
 import { ContractAlertsDialog, alertsMenuLabel } from "./ContractAlertsDialog";
 import { SpreadsheetRowMenu } from "./SpreadsheetRowMenu";
 import { useContractFormDraft } from "./useContractFormDraft";
@@ -125,6 +126,7 @@ export function ContractNewPage() {
   const defaultValues = useMemo<ContractFormSchema>(
     () => ({
       documentAlerts: [],
+      identifierAlerts: [],
       gender: "",
       firstName: "",
       lastName: "",
@@ -165,6 +167,7 @@ export function ContractNewPage() {
 
   const salaryNumber = watch("salaryNumber");
   const documentAlerts = watch("documentAlerts");
+  const identifierAlerts = watch("identifierAlerts");
   const genderValue = watch("gender");
   const durationValue = watch("durationMonths");
   const addressValue = watch("address");
@@ -479,6 +482,7 @@ export function ContractNewPage() {
       salaryText: values.salaryText,
       durationMonths: values.durationMonths,
       documentAlerts: values.documentAlerts,
+      identifierAlerts: values.identifierAlerts,
       annee_fiscale: fiscalYear
     } as const;
 
@@ -708,7 +712,7 @@ export function ContractNewPage() {
           <div className="contract-title-line">
             <h1 className="section-title">Nouveau contrat</h1>
             {!isSheetMode && <SpreadsheetRowMenu rowKey="new-contract-form" label="Actions du nouveau contrat"
-              actions={[{ icon: "warning", label: alertsMenuLabel(documentAlerts?.length), onClick: () => setAlertsOpen(true) }]} />}
+              actions={[{ icon: "warning", label: alertsMenuLabel(contractAlertCount({ documentAlerts, identifierAlerts })), onClick: () => setAlertsOpen(true) }]} />}
             {!isSheetMode ? (
               <button
                 type="button"
@@ -742,8 +746,11 @@ export function ContractNewPage() {
         </div>
       </div>
 
-      {alertsOpen && <ContractAlertsDialog initial={documentAlerts} onClose={() => setAlertsOpen(false)}
-        onSave={alerts => setValue("documentAlerts", alerts, { shouldDirty: true })} />}
+      {alertsOpen && <ContractAlertsDialog initial={documentAlerts} initialIdentifiers={identifierAlerts} onClose={() => setAlertsOpen(false)}
+        onSave={(alerts, identifiers) => {
+          setValue("documentAlerts", alerts, { shouldDirty: true });
+          setValue("identifierAlerts", identifiers, { shouldDirty: true });
+        }} />}
       {!isSheetMode ? (
       <form className={`card form-compact contract-quick-form ${fiscalYearIsPast ? "fiscal-year-past-outline" : ""}`} onSubmit={onSubmit("save")} onKeyDown={handleFormKeyDown}>
         <RestrictionWarning nif={nifValue} />

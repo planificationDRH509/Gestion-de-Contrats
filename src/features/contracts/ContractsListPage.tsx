@@ -50,7 +50,7 @@ import { createExcelClipboardText, createExcelWorkbookBlob, type ExcelCellValue 
 import { PersonAttachmentsDialog } from "../attachments/PersonAttachmentsDialog";
 import { PersonAttachmentsButton } from "../attachments/PersonAttachmentsButton";
 import { alertsMenuLabel, SavedContractAlertsDialog } from "./ContractAlertsDialog";
-import { describeDocumentAlerts } from "../../lib/contractDocumentAlerts";
+import { contractAlertCount, describeDocumentAlerts, describeIdentifierAlerts } from "../../lib/contractDocumentAlerts";
 import { ContractCommentModal } from "./ContractCommentModal";
 import { ContractsImportModal } from "./ContractsImportModal";
 import { TagBadge } from "./TagBadge";
@@ -1695,7 +1695,7 @@ export function ContractsListPage() {
                   {items.map((contract) => {
                     const displayedStatus = contract.status;
                     const hasComment = Boolean(contract.commentaire?.trim());
-                    const alertCount = contract.documentAlerts?.length ?? 0;
+                    const alertCount = contractAlertCount(contract);
                     const contractFiscalYear = getContractFiscalYear(contract);
                     const mandateWarning = contractMandateWarning(contract, findContractMinister(contract, ministerRegistry));
                     const contractNif =
@@ -1761,7 +1761,7 @@ export function ContractsListPage() {
                         ) : null}
 
                         <div className="contracts-badges" style={{ marginTop: "6px" }}>
-                          {alertCount > 0 && <span className="badge contract-mandate-badge no-print" title={describeDocumentAlerts(contract.documentAlerts)}>
+                          {alertCount > 0 && <span className="badge contract-mandate-badge no-print" title={[describeDocumentAlerts(contract.documentAlerts), describeIdentifierAlerts(contract.identifierAlerts)].filter(Boolean).join("\n")}>
                             {alertCount} alerte{alertCount > 1 ? "s" : ""}
                           </span>}
                           {restriction && <span className="badge contract-mandate-badge" role="status">{restriction}</span>}
@@ -2405,8 +2405,8 @@ export function ContractsListPage() {
                       onStatus={() => setMenuView("status")}
                       onDuration={contextMenu.scope === "selection" ? () => { setBulkDuration(""); setMenuView("duration"); } : undefined}
                       onExport={contextMenu.scope === "selection" ? () => setMenuView("export") : undefined}
-                      alertsLabel={alertsMenuLabel(contextContract?.documentAlerts?.length)}
-                      onAlerts={contextContract && (can("contracts.edit") || contextContract.documentAlerts?.length)
+                      alertsLabel={alertsMenuLabel(contractAlertCount(contextContract))}
+                      onAlerts={contextContract && (can("contracts.edit") || contractAlertCount(contextContract))
                         ? () => { setAlertsContract(contextContract); setContextMenu(null); } : undefined}
                       onTags={() => { setTagSearch(""); setMenuView("tags"); }}
                       onLetter={() => { if (contextContract) handleAssignmentLetter(contextContract); setContextMenu(null); }}

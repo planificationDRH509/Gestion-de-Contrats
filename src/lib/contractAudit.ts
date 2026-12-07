@@ -1,4 +1,4 @@
-import { describeDocumentAlerts } from "./contractDocumentAlerts";
+import { describeDocumentAlerts, describeIdentifierAlerts } from "./contractDocumentAlerts";
 import type {
   AuditActor,
   AuditValue,
@@ -32,6 +32,7 @@ export const CONTRACT_AUDIT_FIELD_LABELS: Record<string, string> = {
   dossier_id: "Dossier",
   status: "Étape",
   documentAlerts: "Alertes",
+  identifierAlerts: "Alertes NIF et NINU",
   commentaire: "Commentaire",
   createdAt: "Date de création",
   deletedAt: "Suppression"
@@ -221,10 +222,15 @@ export function buildContractAuditChanges(
   previous: Partial<Contract>,
   next: Partial<Contract>
 ): ContractAuditChange[] {
+  function auditValue(contract: Partial<Contract>, field: keyof Contract) {
+    if (field === "documentAlerts") return describeDocumentAlerts(contract.documentAlerts);
+    if (field === "identifierAlerts") return describeIdentifierAlerts(contract.identifierAlerts);
+    return normalizeValue(contract[field]);
+  }
   return TRACKED_FIELDS.flatMap((field) => {
     if (field === "salaryText" || !(field in next)) return [];
-    const previousValue = field === "documentAlerts" ? describeDocumentAlerts(previous.documentAlerts) : normalizeValue(previous[field]);
-    const newValue = field === "documentAlerts" ? describeDocumentAlerts(next.documentAlerts) : normalizeValue(next[field]);
+    const previousValue = auditValue(previous, field);
+    const newValue = auditValue(next, field);
     if (previousValue === newValue) return [];
     return [{ field, previousValue, newValue }];
   });

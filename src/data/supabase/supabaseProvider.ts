@@ -1,7 +1,7 @@
 import { LEGACY_DRAFT } from "../../lib/drafts";
 import { bindContractDraft, usesLegacySupabaseDrafts } from "../../features/settings/draftsCache";
 import { outboxEditTime } from "../local/outboxEditTime";
-import { documentAlertsSchema } from "../../lib/contractDocumentAlerts";
+import { documentAlertsSchema, identifierAlertsSchema } from "../../lib/contractDocumentAlerts";
 import { editTime, latestEditAt, localEditWins } from "../latestEdit";
 import { isTransientSyncFailure, syncFailureKind, syncErrorMessage } from "../local/syncFailures";
 import { queueReferenceChange } from '../local/referenceQueue';
@@ -181,6 +181,7 @@ function mapContract(row: any): Contract {
     remoteUpdatedAt: row.updated_at ?? null,
     deletedAt: row.deleted_at || null,
     createdBy: row.created_by,
+    identifierAlerts: identifierAlertsSchema.parse(row.identifier_alerts ?? []),
     documentAlerts: documentAlertsSchema.parse(row.document_alerts ?? []),
     commentaire: row.commentaire || null,
     auditHistory: parseContractAudit(row.historique_saisie, {
@@ -238,6 +239,7 @@ function sameQueuedContract(remote: Contract, local: Contract): boolean {
     "assignment", "salaryNumber", "durationMonths", "annee_fiscale",
     "commentaire", "createdBy"] as const;
   return !remote.deletedAt && (remote.draftId || LEGACY_DRAFT.id) === (local.draftId || LEGACY_DRAFT.id) && (remote.ministerId || LEGACY_MINISTER.id) === (local.ministerId || LEGACY_MINISTER.id)
+    && JSON.stringify(remote.identifierAlerts ?? []) === JSON.stringify(local.identifierAlerts ?? [])
     && JSON.stringify(remote.documentAlerts ?? []) === JSON.stringify(local.documentAlerts ?? [])
     && fields.every((field) => (remote[field] || null) === (local[field] || null));
 }
@@ -731,6 +733,7 @@ class SupabaseContractRepository implements ContractRepository {
       lieu_affectation: input.assignment,
       salaire_en_chiffre: input.salaryNumber,
       duree_contrat: input.durationMonths || 12,
+      ...(input.identifierAlerts?.length ? { identifier_alerts: input.identifierAlerts } : {}),
       ...(input.documentAlerts?.length ? { document_alerts: input.documentAlerts } : {}),
       commentaire: input.commentaire || null,
       annee_fiscale: input.annee_fiscale || getStoredFiscalYear(),
@@ -983,6 +986,7 @@ class SupabaseContractRepository implements ContractRepository {
     if (input.applicantId !== undefined || input.nif !== undefined) {
       payload.nif = input.applicantId || input.nif || "";
     }
+    if (input.identifierAlerts !== undefined) payload.identifier_alerts = input.identifierAlerts;
     if (input.documentAlerts !== undefined) payload.document_alerts = input.documentAlerts;
     if (input.commentaire !== undefined) payload.commentaire = input.commentaire;
 

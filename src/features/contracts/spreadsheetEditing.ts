@@ -1,9 +1,10 @@
-import type { DocumentAlert } from "../../lib/contractDocumentAlerts";
+import type { DocumentAlert, IdentifierAlert } from "../../lib/contractDocumentAlerts";
 import type { ComparableSpreadsheetDraft } from "./contractSpreadsheetDrafts";
 import { parseImportMoney } from "./contractImport";
 
 export type SpreadsheetDraft = ComparableSpreadsheetDraft & {
   documentAlerts?: DocumentAlert[];
+  identifierAlerts?: IdentifierAlert[];
 };
 export type SpreadsheetFieldKey = keyof ComparableSpreadsheetDraft;
 export type SpreadsheetErrors = Partial<Record<SpreadsheetFieldKey, string>>;
