@@ -17,6 +17,7 @@ var previousPrintLayouts = new Set([
     'faa10000558300e4e129f5e9d92139d5260a22ed764d134fafbe7b5c9e820ee4',
     'fe2ac27147936a93aab1ff5f29a4927988c28963131d9be497abb37d4356aa9e',
     'ce67d23d0fcbfb39b5a9f639c8274d2c07543499720acf58c878ce7d20a6ba8e',
+    '374429f500908f7fdb2c16ebbd46af484a2e7f6ab453b3b7fca36e7a60aad15f',
     'c1ade1dd890657caf1e99453e1a3c304a7cbc9093869428c6d2f9bc63928fe2e',
 ]);
 export function initializeDrafts(db) {
