@@ -98,8 +98,6 @@ it("migrates legacy salaries and queued base versions without losing amounts or 
     rows.forEach(row => tx.objectStore("records").put(row));
     tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error);
   });
-  // An unlocked startup read hands migration to the initialization lock.
-  expect(await readRecords({ allowMigration: false })).toBeUndefined();
   const migrated = await readRecords();
   expect(migrated?.contracts[0]).toMatchObject({ salaryNumber: 45000.25, auditHistory: legacy.auditHistory });
   expect(migrated?.contracts[0]).not.toHaveProperty("salaryText");
@@ -110,8 +108,52 @@ it("migrates legacy salaries and queued base versions without losing amounts or 
     request.onsuccess = () => resolve(request.result);
   });
   expect(await openLocalValue(raw.value)).not.toHaveProperty("salaryText");
-  expect(await readRecords({ allowMigration: false })).toEqual(migrated);
+  expect(await readRecords()).toEqual(migrated);
   connection.close();
+});
+
+it("keeps concurrent edits and deletions while compacting legacy rows on startup", async () => {
+  const connection = await rawDatabase();
+  const edit = { id: "edited", salaryNumber: 45000, salaryText: "ancienne valeur" };
+  const removed = { ...edit, id: "removed" };
+  const original = await sealLocalValue(edit);
+  const other = await sealLocalValue(removed);
+  const updated = await sealLocalValue({ ...edit, salaryNumber: 60000 });
+  const seed = connection.transaction("records", "readwrite");
+  const store = seed.objectStore("records");
+  store.put({ key: "ready", value: true });
+  store.put({ key: "contracts:edited", value: original });
+  store.put({ key: "contracts:removed", value: other });
+  await new Promise<void>((resolve, reject) => {
+    seed.oncomplete = () => resolve();
+    seed.onabort = () => reject(seed.error);
+  });
+
+  const getAll = IDBObjectStore.prototype.getAll;
+  vi.spyOn(IDBObjectStore.prototype, "getAll").mockImplementationOnce(function (this: IDBObjectStore) {
+    const request = getAll.call(this);
+    request.onsuccess = () => {
+      const concurrent = connection.transaction("records", "readwrite").objectStore("records");
+      concurrent.put({ key: "contracts:edited", value: updated, revision: "newer" });
+      concurrent.delete("contracts:removed");
+    };
+    return request;
+  });
+  const contracts = [{ id: "edited", salaryNumber: 60000 }];
+  expect((await readRecords())?.contracts).toEqual(contracts);
+  expect((await readRecords())?.contracts).toEqual(contracts);
+  connection.close();
+});
+
+it("reads the encryption key once when restoring a populated database", async () => {
+  const snapshot = empty();
+  snapshot.workspaces = Array.from({ length: 100 }, (_, i) => ({
+    id: String(i), name: "Test", createdAt: "1", updatedAt: "1"
+  }));
+  await writeRecords(null, snapshot);
+  const reads = vi.spyOn(IDBObjectStore.prototype, "get");
+  expect((await readRecords())?.workspaces).toHaveLength(100);
+  expect(reads.mock.calls.filter(([key]) => key === "contribution-device-key-v1")).toHaveLength(1);
 });
 
 it("rejects an aborted readonly transaction so opening the vault can be retried", async () => {

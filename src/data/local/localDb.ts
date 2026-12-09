@@ -348,9 +348,9 @@ export function initializeLocalDb(): Promise<void> {
   return initialization = initializeDatabase().finally(() => { initialization = null; });
 }
 
-async function loadReadyDatabase(allowMigration: boolean): Promise<boolean> {
+async function loadReadyDatabase(): Promise<boolean> {
   if (typeof indexedDB === "undefined") return false;
-  const stored = await readRecords({ allowMigration });
+  const stored = await readRecords();
   if (!stored) return false;
   memoryDb = normalizeDb(stored);
   persistedDb = stored;
@@ -358,16 +358,26 @@ async function loadReadyDatabase(allowMigration: boolean): Promise<boolean> {
 }
 
 async function initializeDatabase(): Promise<void> {
-  if (!await loadReadyDatabase(false)) {
-    await withBrowserLock("local-db-init", async () => {
-      // Another tab may have finished migration while this tab waited for the lock.
-      if (await loadReadyDatabase(true)) return;
-      const legacy = typeof indexedDB !== "undefined" ? await get<LocalDb>(IDB_KEY) : undefined;
-      const initial = normalizeDb(legacy ?? loadLegacyDb() ?? seedDatabase());
-      await queueIndexedDbWrite(initial);
-      memoryDb = persistedDb ? normalizeDb(persistedDb) : initial;
-      if (typeof indexedDB !== "undefined") await del(IDB_KEY);
-    });
+  if (!await loadReadyDatabase()) {
+    // Only first-time creation or import needs the lock. Limit the wait for
+    // another tab, while allowing an acquired migration to run to completion.
+    const waiting = new AbortController();
+    const timer = setTimeout(() => waiting.abort(new Error(
+      "Un autre onglet utilise le stockage local. Fermez les autres onglets du site, puis réessayez."
+    )), 30_000);
+    try {
+      await withBrowserLock("local-db-init", async () => {
+        clearTimeout(timer);
+        if (await loadReadyDatabase()) return;
+        const legacy = typeof indexedDB !== "undefined" ? await get<LocalDb>(IDB_KEY) : undefined;
+        const initial = normalizeDb(legacy ?? loadLegacyDb() ?? seedDatabase());
+        await queueIndexedDbWrite(initial);
+        memoryDb = persistedDb ? normalizeDb(persistedDb) : initial;
+        if (typeof indexedDB !== "undefined") await del(IDB_KEY);
+      }, waiting.signal);
+    } finally {
+      clearTimeout(timer);
+    }
   }
   if (typeof indexedDB !== "undefined") localStorage.removeItem(DB_KEY);
   localStorage.setItem(INIT_MARKER_KEY, "1");

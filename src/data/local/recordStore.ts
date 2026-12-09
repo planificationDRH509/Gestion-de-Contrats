@@ -1,5 +1,5 @@
 import { editTime, localEditWins } from "../latestEdit";
-import { sealLocalValue, openLocalValue } from "./deviceVault";
+import { sealLocalValue, openLocalValues } from "./deviceVault";
 import type { LocalDb } from "./localDb";
 import { compactContractRecord } from "./derivedContractStorage";
 
@@ -183,17 +183,18 @@ async function getRows(keys?: string[]): Promise<Row[]> {
   });
 }
 
-export async function readRecords({ allowMigration = true } = {}): Promise<LocalDb | undefined> {
+async function decodeRows(rows: Row[]): Promise<Map<string, unknown>> {
+  const values = await openLocalValues(rows.map(row => row.value));
+  return new Map(rows.map((row, index) => [row.key, values[index]]));
+}
+
+export async function readRecords(): Promise<LocalDb | undefined> {
   const rows = await getRows();
   if (!rows.some(row => row.key === "ready")) return undefined;
-  const decrypted = await Promise.all(rows.filter(row => row.key !== "ready").map(async row =>
-    [row.key, await openLocalValue(row.value)] as const));
-  const previous = new Map(decrypted);
-  const compact = new Map(decrypted.map(([key, value]) => [key, compactContractRecord(key, value)]));
+  const previous = await decodeRows(rows.filter(row => row.key !== "ready"));
+  const compact = new Map(Array.from(previous, ([key, value]) => [key, compactContractRecord(key, value)]));
   if ([...previous].some(([key, value]) => !equal(value, compact.get(key)))) {
-    // Migrate legacy rows atomically, preserving concurrent edits and the outbox.
-    if (!allowMigration) return undefined;
-    const merged = await writeRows(previous, compact);
+    const merged = await writeRows(previous, compact, { compactOnly: true });
     merged.forEach((value, key) => value === undefined ? compact.delete(key) : compact.set(key, value));
   }
   return inflateDatabase(compact);
@@ -203,23 +204,27 @@ export async function readRecords({ allowMigration = true } = {}): Promise<Local
 export async function writeRecords(before: LocalDb | null, after: LocalDb, cacheKeys?: ReadonlySet<string>): Promise<Map<string, unknown>> {
   const previous = before ? flattenDatabase(before) : new Map<string, unknown>();
   const next = flattenDatabase(after);
-  return writeRows(previous, next, cacheKeys);
+  return writeRows(previous, next, { cacheKeys });
 }
 
-async function writeRows(previous: Map<string, unknown>, next: Map<string, unknown>, cacheKeys?: ReadonlySet<string>): Promise<Map<string, unknown>> {
+async function writeRows(previous: Map<string, unknown>, next: Map<string, unknown>,
+  { cacheKeys, compactOnly = false }: { cacheKeys?: ReadonlySet<string>; compactOnly?: boolean } = {}
+): Promise<Map<string, unknown>> {
   const changes: Change[] = [...new Set([...previous.keys(), ...next.keys()])]
     .filter(key => !equal(previous.get(key), next.get(key)))
     .map(key => ({ key, before: previous.get(key), after: next.get(key) }));
   const db = await database();
   for (let attempt = 0; attempt < 5; attempt++) {
-    const current = new Map((await getRows(changes.map(change => change.key))).map(row => [row.key, row]));
+    const rows = await getRows(changes.map(change => change.key));
+    const current = new Map(rows.map(row => [row.key, row]));
     const merged = new Map<string, unknown>();
-    const decrypted = new Map(await Promise.all(changes.map(async change =>
-      [change.key, await openLocalValue(current.get(change.key)?.value)] as const)));
+    const decrypted = await decodeRows(rows);
     let discardCache = false;
     for (const change of changes) {
       try {
-        merged.set(change.key, mergeDatabaseRecord(change.key, change.before, change.after, decrypted.get(change.key)));
+        // Format migration compacts the latest stored value, including a concurrent deletion.
+        const stored = decrypted.get(change.key);
+        merged.set(change.key, compactOnly ? stored : mergeDatabaseRecord(change.key, change.before, change.after, stored));
       } catch (error) {
         if (!(error instanceof LocalRecordConflictError) || !cacheKeys?.has(change.key)) throw error;
         discardCache = true;

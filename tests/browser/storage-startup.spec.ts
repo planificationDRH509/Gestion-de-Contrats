@@ -81,3 +81,20 @@ test("a failed storage initialization keeps the retry outside the printed docume
   await page.getByRole("button", { name: "Réessayer" }).click();
   await expect(page.getByLabel("Utilisateur")).toBeVisible();
 });
+
+test("a stalled first initialization can be retried after closing the tab that holds the lock", async ({ context, page, baseURL }) => {
+  const origin = baseURL ?? previewOrigin;
+  const holder = await holdStorageLock(context, origin);
+  await page.clock.install();
+  await page.goto(origin);
+  await page.waitForFunction(async () => (await navigator.locks.query()).pending?.some(
+    lock => lock.name === "contribution:local-db-init"
+  ));
+  await page.clock.fastForward(31_000);
+  await expect(page.getByRole("alert")).toContainText("Un autre onglet");
+  expect(await page.evaluate(() => localStorage.getItem("contribution_offline_database_ready"))).toBeNull();
+  await holder.close();
+  await page.getByRole("button", { name: "Réessayer" }).click();
+  await expect(page.getByLabel("Utilisateur")).toBeVisible();
+  await page.waitForFunction(() => localStorage.getItem("contribution_offline_database_ready") === "1");
+});
