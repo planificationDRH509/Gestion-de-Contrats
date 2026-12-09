@@ -175,7 +175,7 @@ export const CONTRACT_DRAFTS_2026: readonly (ContractDraft & { id: ContractDraft
     <p class="contract-article"><strong>Article 8.- Incompatibilité et conflits d'intérêt</strong></p>
     <p>Toutes les dispositions relatives aux incompatibilités et aux conflits d'intérêt prescrites par la loi et la réglementation s’appliquent à la Contractante.</p>
     <p class="contract-article"><strong>Article 9.- Horaire de travail</strong></p>
-    <p>La Contractante s’engage à travailler QUARANTE HEURES (40 HEURES) par semaine selon l’horaire de travail fixé dans les TDR. Toutefois, elle peut être appelée, au besoin, à travailler au-delà des jours et heures établis dans l’horaire.</p>
+    <p>La Contractante s’engage à travailler <strong>QUARANTE HEURES (40 HEURES)</strong> par semaine selon l’horaire de travail fixé dans les TDR. Toutefois, elle peut être appelée, au besoin, à travailler au-delà des jours et heures établis dans l’horaire.</p>
     <p class="contract-article"><strong>Article 10.- Responsabilité relative aux matériels et aux documents de service</strong></p>
     <p>La Contractante reconnaît que les matériels et les documents mis à sa disposition pour les besoins du service restent et demeurent la propriété de l’Etat Haïtien et qu’elle doit les gérer en bonne mère de famille.</p>
     <p>Elle engage sa responsabilité en cas de vol, perte, détérioration ou dégradation, ou toute autre cause pouvant affecter le bon fonctionnement ou la valeur des matériels et documents pour lesquels elle ne peut pas se dégager de sa responsabilité directe.</p>
@@ -299,7 +299,7 @@ export const CONTRACT_DRAFTS_2026: readonly (ContractDraft & { id: ContractDraft
     <p class="contract-article"><strong>Article 8.- Incompatibilité et conflits d'intérêt</strong></p>
     <p>Toutes les dispositions relatives aux incompatibilités et aux conflits d'intérêt prescrites par la loi et la réglementation s’appliquent au Contractant.</p>
     <p class="contract-article"><strong>Article 9.- Horaire de travail</strong></p>
-    <p>Le Contractant s’engage à travailler QUARANTE HEURES (40 HEURES) par semaine selon l’horaire de travail fixé dans les TDR. Toutefois, il peut être appelé, au besoin, à travailler au-delà des jours et heures établis dans l’horaire.</p>
+    <p>Le Contractant s’engage à travailler <strong>QUARANTE HEURES (40 HEURES)</strong> par semaine selon l’horaire de travail fixé dans les TDR. Toutefois, il peut être appelé, au besoin, à travailler au-delà des jours et heures établis dans l’horaire.</p>
     <p class="contract-article"><strong>Article 10.- Responsabilité relative aux matériels et aux documents de service</strong></p>
     <p>Le Contractant reconnaît que les matériels et les documents mis à sa disposition pour les besoins du service restent et demeurent la propriété de l’Etat Haïtien et qu’il doit les gérer en bon père de famille.</p>
     <p>Il engage sa responsabilité en cas de vol, perte, détérioration ou dégradation, ou toute autre cause pouvant affecter le bon fonctionnement ou la valeur des matériels et documents pour lesquels il ne peut pas se dégager de sa responsabilité directe.</p>
@@ -435,7 +435,7 @@ export const CONTRACT_DRAFTS_2026: readonly (ContractDraft & { id: ContractDraft
     <p class="contract-article"><strong>Article 8.- Incompatibilité et conflits d'intérêt</strong></p>
     <p>Toutes les dispositions relatives aux incompatibilités et aux conflits d'intérêt prescrites par la loi et la réglementation s’appliquent à la Contractante.</p>
     <p class="contract-article"><strong>Article 9.- Horaire de travail</strong></p>
-    <p>La Contractante s’engage à travailler QUARANTE HEURES (40 Heures) par semaine selon l’horaire de travail fixé dans les TDR. Toutefois, elle peut être appelée, au besoin, à travailler au-delà des jours et heures établis dans l’horaire.</p>
+    <p>La Contractante s’engage à travailler <strong>QUARANTE HEURES (40 HEURES)</strong> par semaine selon l’horaire de travail fixé dans les TDR. Toutefois, elle peut être appelée, au besoin, à travailler au-delà des jours et heures établis dans l’horaire.</p>
     <p class="contract-article"><strong>Article 10.- Droits de propriété</strong></p>
     <p>La Contractante reconnaît que toute étude ou toute œuvre qu’elle produit dans le cadre de l'exécution du présent contrat est la propriété exclusive de l'Employeur.</p>
     <span class="contract-page-number" aria-hidden="true">2</span>
@@ -572,7 +572,7 @@ export const CONTRACT_DRAFTS_2026: readonly (ContractDraft & { id: ContractDraft
     <p class="contract-article"><strong>Article 8.- Incompatibilité et conflits d'intérêt</strong></p>
     <p>Toutes les dispositions relatives aux incompatibilités et aux conflits d'intérêt prescrites par la loi et la réglementation s’appliquent au Contractant.</p>
     <p class="contract-article"><strong>Article 9.- Horaire de travail</strong></p>
-    <p>Le Contractant s’engage à travailler QUARANTE HEURES (40 Heures) par semaine selon l’horaire de travail fixé dans les TDR. Toutefois, il peut être appelé, au besoin, à travailler au-delà des jours et heures établis dans l’horaire.</p>
+    <p>Le Contractant s’engage à travailler <strong>QUARANTE HEURES (40 HEURES)</strong> par semaine selon l’horaire de travail fixé dans les TDR. Toutefois, il peut être appelé, au besoin, à travailler au-delà des jours et heures établis dans l’horaire.</p>
     <p class="contract-article"><strong>Article 10.- Droits de propriété</strong></p>
     <p>Le Contractant reconnaît que toute étude ou toute œuvre qu’il produit dans le cadre de l'exécution du présent contrat est la propriété exclusive de l'Employeur.</p>
     <p>Il est interdit au contractant de détruire et de détourner des dossiers, pièces ou documents de service produits.</p>
@@ -706,7 +706,7 @@ export const CONTRACT_DRAFTS_2026: readonly (ContractDraft & { id: ContractDraft
     <p class="contract-article"><strong>Article 8.- Incompatibilité et conflits d'intérêt</strong></p>
     <p>Toutes les dispositions relatives aux incompatibilités et aux conflits d'intérêt prescrites par la loi et la réglementation s’appliquent à la Contractante.</p>
     <p class="contract-article"><strong>Article 9.- Horaire de travail</strong></p>
-    <p>La Contractante s’engage à travailler QUARANTE HEURES (40 HEURES) par semaine selon l’horaire de travail fixé dans les TDR. Toutefois, elle peut être appelée, au besoin, à travailler au-delà des jours et heures établis dans l’horaire.</p>
+    <p>La Contractante s’engage à travailler <strong>QUARANTE HEURES (40 HEURES)</strong> par semaine selon l’horaire de travail fixé dans les TDR. Toutefois, elle peut être appelée, au besoin, à travailler au-delà des jours et heures établis dans l’horaire.</p>
     <p class="contract-article"><strong>Article 10.- Droits de propriété</strong></p>
     <p>La Contractante reconnaît que toute étude ou toute œuvre qu’elle produit dans le cadre de l'exécution du présent contrat est la propriété exclusive de l'Employeur.</p>
     <p>Il est interdit à la Contractante de détruire et de détourner des dossiers, pièces ou documents de service produits.</p>
@@ -834,7 +834,7 @@ export const CONTRACT_DRAFTS_2026: readonly (ContractDraft & { id: ContractDraft
     <p class="contract-article"><strong>Article 8.- Incompatibilité et conflits d'intérêt</strong></p>
     <p>Toutes les dispositions relatives aux incompatibilités et aux conflits d'intérêt prescrites par la loi et la réglementation s’appliquent au Contractant.</p>
     <p class="contract-article"><strong>Article 9.- Horaire de travail</strong></p>
-    <p>Le Contractant s’engage à travailler QUARANTE HEURES (40 HEURES) par semaine selon l’horaire de travail fixé dans les TDR. Toutefois, il peut être appelé, au besoin, à travailler au-delà des jours et heures établis dans l’horaire.</p>
+    <p>Le Contractant s’engage à travailler <strong>QUARANTE HEURES (40 HEURES)</strong> par semaine selon l’horaire de travail fixé dans les TDR. Toutefois, il peut être appelé, au besoin, à travailler au-delà des jours et heures établis dans l’horaire.</p>
     <p class="contract-article"><strong>Article 10.- Droits de propriété</strong></p>
     <p>Le Contractant reconnaît que toute étude ou toute œuvre qu’il produit dans le cadre de l'exécution du présent contrat est la propriété exclusive de l'Employeur.</p>
     <p>Il est interdit au Contractant de détruire et de détourner des dossiers, pièces ou documents de service produits.</p>

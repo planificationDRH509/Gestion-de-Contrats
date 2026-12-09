@@ -20,6 +20,9 @@ var previousPrintLayouts = new Set([
     'ce67d23d0fcbfb39b5a9f639c8274d2c07543499720acf58c878ce7d20a6ba8e',
     '374429f500908f7fdb2c16ebbd46af484a2e7f6ab453b3b7fca36e7a60aad15f',
     'c1ade1dd890657caf1e99453e1a3c304a7cbc9093869428c6d2f9bc63928fe2e',
+    'f9d1ef11d94520e3e1e6321ebd3b3a71dc7ccb679f493b6be4816de04de3938d',
+    'd7614dc30e8cdad7856d040c0f02a7406b2e0fe8f77f60d65f02c3d2fbaf0a6d',
+    '1c9bd2c4f214ffc4e31ff15edaf0842b5787d8d9fad14ee68ef9d406058d8105',
 ]);
 export function initializeDrafts(db) {
     db.exec("\n    CREATE TABLE IF NOT EXISTS contract_drafts (\n      id TEXT PRIMARY KEY CHECK(length(id) BETWEEN 1 AND 150 AND id NOT GLOB '*[^a-zA-Z0-9_-]*'),\n      name TEXT NOT NULL CHECK(length(trim(name)) BETWEEN 1 AND 200),\n      html TEXT NOT NULL CHECK(length(trim(html)) BETWEEN 1 AND 500000),\n      css TEXT NOT NULL CHECK(length(css)<=200000), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP\n    );\n    CREATE TABLE IF NOT EXISTS current_contract_draft (\n      singleton INTEGER PRIMARY KEY CHECK(singleton=1),\n      draft_id TEXT NOT NULL REFERENCES contract_drafts(id) ON DELETE RESTRICT\n    );\n    ".concat(protectDraftContent, "\n  "));

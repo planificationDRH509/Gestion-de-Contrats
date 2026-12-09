@@ -338,6 +338,7 @@ test('prints each 2026 draft and its gender variants on four pages with no orpha
         /à titre d['’]Assistant(?:e)? administrati(?:f|ve) II, au sein /
       );
     }
+    await expect(sheets.getByText('QUARANTE HEURES (40 HEURES)', { exact: true })).toHaveCSS('font-weight', '700');
     await expect(sheets.last()).toContainText('45,500.75');
     await expect(sheets.last().locator('.contract-signatures')).toContainText(feminine ? /Contractante\b/ : /Contractant\b/);
     const signatureLines = await sheets.last().locator('.contract-signatures > div').evaluateAll(blocks =>

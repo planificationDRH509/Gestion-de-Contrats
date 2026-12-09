@@ -38,7 +38,9 @@ it('renames the stored reference draft and restores its protection', () => {
 });
 it.each([false, true])('updates the stored cabinet draft (male pronouns already corrected: %s)', maleCorrected => {
   const cabinet = CONTRACT_DRAFTS_2026.find(draft => draft.id === 'contract-membre-cabinet-2026-v1')!;
-  const previousFemale = cabinet.html.replace(', au sein du Ministère', ', au sein de Ministère');
+  const previousFemale = cabinet.html
+    .replace(/<strong>QUARANTE HEURES \(40 HEURES\)<\/strong>/g, 'QUARANTE HEURES (40 Heures)')
+    .replace(', au sein du Ministère', ', au sein de Ministère');
   const previousHtml = maleCorrected ? previousFemale : previousFemale
     .replace('qu’il produit', 'qu’il/elle produit')
     .replace('dont il a connaissance', 'dont il/elle a connaissance');
