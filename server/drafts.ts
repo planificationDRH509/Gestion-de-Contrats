@@ -10,6 +10,7 @@ const protectDraftContent = `
 
 // Identify only previously seeded versions, including their full text.
 const previousPrintLayouts = new Set([
+  'f566884b8ee113290106b221c01d42b461c237af0aee41a48ad8757a2198875c',
   'eaa7fcec66f5fbdb1c708e832e2c2f83288c076e19f12e826a32214f94a2f2da',
   'faa10000558300e4e129f5e9d92139d5260a22ed764d134fafbe7b5c9e820ee4',
   'fe2ac27147936a93aab1ff5f29a4927988c28963131d9be497abb37d4356aa9e',

@@ -284,7 +284,8 @@ test('prints each 2026 draft and its gender variants on four pages with no orpha
     await expect(document).toHaveAttribute('data-contract-draft', CONTRACT_DRAFTS_2026[Number(contract.id_contrat.split('-')[1])].id);
     const sheets = document.locator('.contract-sheet');
     await expect(sheets).toHaveCount(4);
-    if (await document.getAttribute('data-contract-draft') === CONTRACT_DRAFT_IDS_2026.support) {
+    const draftId = await document.getAttribute('data-contract-draft');
+    if (draftId === CONTRACT_DRAFT_IDS_2026.support || draftId === CONTRACT_DRAFT_IDS_2026.other) {
       const pages = await sheets.evaluateAll(sheets => sheets.map(sheet => {
         const content = Array.from(sheet.children).filter(child => !child.matches('.contract-page-number'));
         const first = content[0];
@@ -295,12 +296,23 @@ test('prints each 2026 draft and its gender variants on four pages with no orpha
           openingPoints: first.querySelectorAll('li').length, closingPoints: last.querySelectorAll('li').length
         };
       }));
-      expect(pages.map(page => page.headings)).toEqual([[1, 2], [3, 4, 5, 6, 7, 8, 9, 10], [11, 12, 13, 14, 15, 16, 17, 18], [19, 20, 21, 22]]);
-      expect(pages[0].closingPoints).toBe(5);
       expect(pages[1].first).toMatch(/^Article 3\./);
-      expect(pages[2].first).toMatch(/^Article 11\./);
-      expect(pages[2].last).toMatch(/sans aucune responsabilité pour aucune des parties :$/);
-      expect(pages[3].openingPoints).toBe(4);
+      if (draftId === CONTRACT_DRAFT_IDS_2026.other) {
+        expect(pages[0].closingPoints).toBe(6);
+        expect(pages[0].headings).toEqual([1, 2]);
+        expect(pages[1].headings.at(-1)).toBe(11);
+        expect(pages[1].last).toMatch(contract.identification.sexe === 'Femme' ? /en bonne mère de famille\.$/ : /en bon père de famille\.$/);
+        expect(pages[2].first).toMatch(/^(Elle|Il) engage sa responsabilité/);
+        expect(pages[2].headings.at(-1)).toBe(17);
+        expect(pages[2].closingPoints).toBe(9);
+        expect(pages[3].first).toMatch(/^Article 18-/);
+      } else {
+        expect(pages.map(page => page.headings)).toEqual([[1, 2], [3, 4, 5, 6, 7, 8, 9, 10], [11, 12, 13, 14, 15, 16, 17, 18], [19, 20, 21, 22]]);
+        expect(pages[0].closingPoints).toBe(5);
+        expect(pages[2].first).toMatch(/^Article 11\./);
+        expect(pages[2].last).toMatch(/sans aucune responsabilité pour aucune des parties :$/);
+        expect(pages[3].openingPoints).toBe(4);
+      }
     }
     const feminine = contract.identification.sexe === 'Femme';
     await expect(sheets.first()).toContainText(`${feminine ? 'Madame' : 'Monsieur'} ${contract.identification.prenom} ${contract.identification.nom}`);

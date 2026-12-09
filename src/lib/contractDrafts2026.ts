@@ -651,7 +651,7 @@ export const CONTRACT_DRAFTS_2026: readonly (ContractDraft & { id: ContractDraft
     name: 'Autres catégories',
     html: `<!-- contract-variant:female -->
 <div class="draft-doc" data-contract-layout="service-2026">
-  <section class="contract-sheet" data-page="1" style="--contract-leading: 14pt">
+  <section class="contract-sheet" data-page="1" style="--contract-leading: 15.25pt">
     <div class="contract-header"><span>No………………………………..</span><span>Port-au-Prince, le…………………………</span></div>
     <p class="contract-title"><strong><u>CONTRAT DE SERVICE</u></strong></p>
     <p><strong>Entre les soussignés :</strong></p>
@@ -678,15 +678,13 @@ export const CONTRACT_DRAFTS_2026: readonly (ContractDraft & { id: ContractDraft
       <li>Copies des documents professionnels et académiques requis ;</li>
       <li>Copie du certificat de la déclaration définitive d'impôt sur le revenu de la Contractante.</li>
     </ul>
+    <span class="contract-page-number" aria-hidden="true">1</span>
+  </section>
+  <section class="contract-sheet" data-page="2" style="--contract-leading: 14.75pt">
     <p class="contract-article"><strong>Article 3.- Obligations de l’Employeur</strong></p>
     <p>L’Employeur s'engage à :</p>
     <ul>
       <li>Respecter les droits de la Contractante ;</li>
-    </ul>
-    <span class="contract-page-number" aria-hidden="true">1</span>
-  </section>
-  <section class="contract-sheet" data-page="2" style="--contract-leading: 16.5pt">
-    <ul>
       <li>Verser à la Contractante la rémunération prévue à l'article 23 du présent contrat ;</li>
       <li>Fournir à la Contractante les moyens nécessaires pour accomplir ses tâches ;</li>
       <li>Garantir à la Contractante les conditions de travail appropriées.</li>
@@ -781,7 +779,7 @@ export const CONTRACT_DRAFTS_2026: readonly (ContractDraft & { id: ContractDraft
 </div>
 <!-- contract-variant:male -->
 <div class="draft-doc" data-contract-layout="service-2026">
-  <section class="contract-sheet" data-page="1" style="--contract-leading: 14pt">
+  <section class="contract-sheet" data-page="1" style="--contract-leading: 15.25pt">
     <div class="contract-header"><span>No………………………………..</span><span>Port-au-Prince, le…………………………</span></div>
     <p class="contract-title"><strong><u>CONTRAT DE SERVICE</u></strong></p>
     <p><strong>Entre les soussignés :</strong></p>
@@ -808,15 +806,13 @@ export const CONTRACT_DRAFTS_2026: readonly (ContractDraft & { id: ContractDraft
       <li>Copies des documents professionnels et académiques requis ;</li>
       <li>Copie du certificat de la déclaration définitive d'impôt sur le revenu du Contractant.</li>
     </ul>
+    <span class="contract-page-number" aria-hidden="true">1</span>
+  </section>
+  <section class="contract-sheet" data-page="2" style="--contract-leading: 14.75pt">
     <p class="contract-article"><strong>Article 3.- Obligations de l’Employeur</strong></p>
     <p>L’Employeur s'engage à :</p>
     <ul>
       <li>Respecter les droits du Contractant ;</li>
-    </ul>
-    <span class="contract-page-number" aria-hidden="true">1</span>
-  </section>
-  <section class="contract-sheet" data-page="2" style="--contract-leading: 15.75pt">
-    <ul>
       <li>Verser au Contractant la rémunération prévue à l'article 23 du présent contrat ;</li>
       <li>Fournir au Contractant les moyens nécessaires pour accomplir ses tâches ;</li>
       <li>Garantir au Contractant les conditions de travail appropriées.</li>
@@ -844,10 +840,10 @@ export const CONTRACT_DRAFTS_2026: readonly (ContractDraft & { id: ContractDraft
     <p>Il est interdit au Contractant de détruire et de détourner des dossiers, pièces ou documents de service produits.</p>
     <p class="contract-article"><strong>Article 11.- Responsabilité relative aux matériels et aux documents de service</strong></p>
     <p>Le Contractant reconnaît que les matériels et les documents mis à sa disposition pour les besoins du service restent et demeurent la propriété de l’Etat Haïtien et qu’il doit les gérer en bon père de famille.</p>
-    <p>Il engage sa responsabilité en cas de vol, perte, détérioration ou dégradation, ou toute autre cause pouvant affecter le bon fonctionnement ou la valeur des matériels et documents pour lesquels il ne peut pas se dégager de sa responsabilité directe.</p>
     <span class="contract-page-number" aria-hidden="true">2</span>
   </section>
   <section class="contract-sheet" data-page="3" style="--contract-leading: 16.25pt">
+    <p>Il engage sa responsabilité en cas de vol, perte, détérioration ou dégradation, ou toute autre cause pouvant affecter le bon fonctionnement ou la valeur des matériels et documents pour lesquels il ne peut pas se dégager de sa responsabilité directe.</p>
     <p>Les matériels et documents de service doivent être restitués à la demande de l’Employeur, à la fin ou à la résiliation du contrat.</p>
     <p class="contract-article"><strong>Article 12.-Obligation de confidentialité</strong></p>
     <p>Le Contractant s’abstient de communiquer à toute personne, toute entité ou à tout organisme généralement quelconque, les documents et informations dont il aurait eu connaissance dans le cadre de l’exécution de ses tâches, conformément au présent contrat.</p>
@@ -874,11 +870,11 @@ export const CONTRACT_DRAFTS_2026: readonly (ContractDraft & { id: ContractDraft
       <li>Après trois (3) avertissements ;</li>
       <li>En cas de cumul d’emploi non autorisé dans l’Administration Publique.</li>
     </ul>
-    <p class="contract-article"><strong>Article 18- Règlement des différends</strong></p>
-    <p>Tout différend relatif à l’interprétation et à l’exécution du présent contrat, qui ne peut être résolu à l’amiable, est tranché par la Cour Supérieure des Comptes et du Contentieux Administratif.</p>
     <span class="contract-page-number" aria-hidden="true">3</span>
   </section>
-  <section class="contract-sheet" data-page="4" style="--contract-leading: 17pt">
+  <section class="contract-sheet" data-page="4" style="--contract-leading: 15.5pt">
+    <p class="contract-article"><strong>Article 18- Règlement des différends</strong></p>
+    <p>Tout différend relatif à l’interprétation et à l’exécution du présent contrat, qui ne peut être résolu à l’amiable, est tranché par la Cour Supérieure des Comptes et du Contentieux Administratif.</p>
     <p class="contract-article"><strong>Article 19.- Fin du contrat</strong></p>
     <p>Le présent contrat prend fin de plein droit le <strong>{{date_fin}}</strong>.</p>
     <p>De même ce contrat prend automatiquement fin et sans aucune responsabilité pour aucune des parties :</p>
