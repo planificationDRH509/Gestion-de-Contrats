@@ -20,7 +20,7 @@ import {
   useAssignContractsToDossier,
   useContractsByIds,
   useContractsList,
-  useDeleteContract,
+  useDeleteContracts,
   usePrintJob,
   useChangeContractsStatus,
   useChangeContractsDuration,
@@ -443,6 +443,11 @@ export function ContractsListPage() {
     await queryClient.invalidateQueries({ queryKey: ["contracts"] });
   };
   useEffect(() => {
+    if (!filteredData || isFetching || wider.expanded) return;
+    const lastPage = Math.max(1, Math.ceil(filteredData.total / pageSize));
+    if (page > lastPage) setPage(lastPage);
+  }, [filteredData, isFetching, page, pageSize, wider.expanded]);
+  useEffect(() => {
     // Prioritize refreshing the visible cached page before using the network
     // for speculative work.
     if (!wider.expanded && !pending && !isFetching && filteredData && filteredData.page * filteredData.pageSize < filteredData.total) {
@@ -458,7 +463,7 @@ export function ContractsListPage() {
   const assignToDossier = useAssignContractsToDossier();
   const changeContractsStatus = useChangeContractsStatus();
   const changeContractsDuration = useChangeContractsDuration();
-  const deleteContract = useDeleteContract();
+  const deleteContracts = useDeleteContracts();
   const [attachmentContract, setAttachmentContract] = useState<Contract | null>(null);
   const updateContractComment = useUpdateContractComment();
   const createTag = useCreateTag();
@@ -561,7 +566,7 @@ export function ContractsListPage() {
   const pageSelected = items.length > 0 && items.every(contract => selectedIds.has(contract.id));
   const resultsSelected = resultSelection?.scope === selectionScope &&
     resultSelection.ids.length === data?.total && resultSelection.ids.every(id => selectedIds.has(id));
-  const canSelectResults = Boolean(data && data.total > items.length && pageSelected && !resultsSelected && !wider.loading);
+  const canSelectResults = Boolean(data && data.total > items.length && pageSelected && !resultsSelected && !wider.loading && !deleteContracts.isPending);
   const dossiersById = useMemo(
     () => new Map(dossiers.map((dossier) => [dossier.id, dossier])),
     [dossiers]
@@ -1277,21 +1282,26 @@ export function ContractsListPage() {
     letterWindow.document.close();
   }
 
-  async function handleDeleteContract(contractId: string) {
-    if (!can("contracts.delete")) return;
-    if (!contractId) return;
-    const confirmed = window.confirm("Supprimer ce contrat ? Cette action est irréversible.");
-    if (!confirmed) return;
+  async function handleDeleteContracts(ids: string[]) {
+    if (!ids.length || !can("contracts.delete") || deleteContracts.isPending || selectingResults) return;
+    setContextMenu(null);
+    const target = ids.length === 1 ? "ce contrat" : `les ${ids.length} contrats sélectionnés`;
+    if (!window.confirm(`Mettre ${target} dans la corbeille ?`)) return;
     setActionError(null);
     setActionMessage(null);
-    try {
-      await deleteContract.mutateAsync({ id: contractId, workspaceId });
-      pinnedContracts.forget(contractId);
-      setSelected((prev) => prev.filter((id) => id !== contractId));
-      setActionMessage("Contrat supprimé.");
-    } catch (error) {
-      console.error(error);
-      setActionError("Impossible de supprimer le contrat.");
+    const deleted = await deleteContracts.mutateAsync({ ids, workspaceId });
+    if (deleted.size) {
+      for (const id of pinnedContracts.ids) {
+        if (deleted.has(id)) pinnedContracts.forget(id);
+      }
+      setSelected(previous => previous.filter(id => !deleted.has(id)));
+    }
+    const failed = ids.length - deleted.size;
+    if (failed) {
+      setActionError(ids.length === 1 ? "Impossible de supprimer ce contrat." :
+        `La mise à la corbeille a échoué pour ${failed} contrat${failed > 1 ? "s" : ""} sur ${ids.length}.`);
+    } else {
+      setActionMessage(ids.length === 1 ? "Contrat mis dans la corbeille." : `${deleted.size} contrats mis dans la corbeille.`);
     }
   }
 
@@ -2445,7 +2455,8 @@ export function ContractsListPage() {
                         ? () => { setAlertsContract(contextContract); setContextMenu(null); } : undefined}
                       onTags={() => { setTagSearch(""); setMenuView("tags"); }}
                       onLetter={() => { if (contextContract) handleAssignmentLetter(contextContract); setContextMenu(null); }}
-                      onDelete={() => { if (contextContract) void handleDeleteContract(contextContract.id); setContextMenu(null); }}
+                      deleteDisabled={deleteContracts.isPending || selectingResults}
+                      onDelete={() => void handleDeleteContracts(contextTargetIds)}
                       onPrint={() => { void handlePrint(contextTargetIds); setContextMenu(null); }}
                     />
                   ) : menuView === "status" ? (
@@ -2710,6 +2721,18 @@ export function ContractsListPage() {
                     aria-label="Imprimer la liste des contrats sélectionnés"
                   >
                     <span className="material-symbols-rounded" aria-hidden="true">format_list_bulleted</span>
+                  </button>
+                )}
+                {hasSelection && can("contracts.delete") && (
+                  <button
+                    className="icon-btn selection-delete-button"
+                    type="button"
+                    title="Supprimer la sélection"
+                    aria-label="Supprimer la sélection"
+                    disabled={deleteContracts.isPending || selectingResults}
+                    onClick={() => void handleDeleteContracts(selected)}
+                  >
+                    <span className="material-symbols-rounded" aria-hidden="true">delete</span>
                   </button>
                 )}
               </div>

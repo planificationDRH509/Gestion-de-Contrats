@@ -12,7 +12,7 @@ vi.mock("./contractsApi", () => ({
   useContractsList: mocks.list,
   useContractsByIds: () => ({ data: [] }),
   useAppendContractComments: () => ({}),
-  useAssignContractsToDossier: () => ({}), useDeleteContract: () => ({}), usePrintJob: () => ({}),
+  useAssignContractsToDossier: () => ({}), useDeleteContracts: () => ({}), usePrintJob: () => ({}),
   useChangeContractsStatus: () => ({}), useChangeContractsDuration: () => ({}), useUpdateContractComment: () => ({})
 }));
 vi.mock("../salary-grid/salaryGridApi", () => ({ useSalaryGrid: () => ({ entries: [

@@ -20,6 +20,7 @@ type Props = {
   onAlerts?: () => void;
   onTags: () => void;
   onLetter: () => void;
+  deleteDisabled?: boolean;
   onDelete: () => void;
   onPrint: () => void;
   onDuration?: () => void;
@@ -73,7 +74,9 @@ export function ContractActionsMenu(props: Props) {
       {can("contracts.export") && props.onExport && <Action icon="download" label="Exporter vers Excel" submenu onClick={props.onExport} />}
       {singleAvailable && <Action icon="description" label="Lettre d’affectation" onClick={props.onLetter} disabled={Boolean(card)} />}
     </div>}
-    {singleAvailable && can("contracts.delete") && <div className="contract-menu-group"><Action icon="delete" label="Supprimer le contrat…" danger onClick={props.onDelete} /></div>}
+    {(singleAvailable || count > 1) && can("contracts.delete") && <div className="contract-menu-group">
+      <Action icon="delete" label={single ? "Supprimer le contrat…" : "Supprimer la sélection…"} danger disabled={props.deleteDisabled} onClick={props.onDelete} />
+    </div>}
   </>;
 }
 

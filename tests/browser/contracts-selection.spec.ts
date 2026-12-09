@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { getFiscalYearForDate } from '../../src/lib/contractDateFilters';
 
-test('selects the current page first and optionally all results in its scope', async ({ page }, testInfo) => {
+test.beforeEach(async ({ page }) => {
   const now = new Date();
   const fiscalYear = getFiscalYearForDate(now);
   const user = { id: 'selection-user', workspaceId: 'workspace_default', name: 'Test', username: 'test', role: 'admin', taskSessionToken: 'fixture' };
@@ -23,13 +23,18 @@ test('selects the current page first and optionally all results in its scope', a
     Object.defineProperty(navigator, 'onLine', { get: () => false });
     localStorage.setItem('contribution_auth', JSON.stringify(user));
     localStorage.setItem('contribution_last_activity', String(Date.now()));
-    localStorage.setItem('contribution_local_db', JSON.stringify({ contracts }));
+    if (!sessionStorage.getItem('selection-seeded')) {
+      localStorage.setItem('contribution_local_db', JSON.stringify({ contracts }));
+      sessionStorage.setItem('selection-seeded', '1');
+    }
   }, { user, contracts });
   await page.route('**/*.supabase.co/**', route => route.abort('internetdisconnected'));
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('http://127.0.0.1:5179/app/contrats');
+});
 
+test('selects the current page first and optionally all results in its scope', async ({ page }, testInfo) => {
   const selectPage = page.getByRole('checkbox', { name: 'Sélectionner cette page' });
   const selectResults = page.getByRole('button', { name: 'Sélectionner 246', exact: true });
   const counter = page.locator('.selection-actions-head').getByRole('status');
@@ -75,4 +80,44 @@ test('selects the current page first and optionally all results in its scope', a
   await selectPage.check();
   await expect(counter).toHaveText('1 sélectionné');
   await expect(page.getByRole('button', { name: 'Sélectionner 1', exact: true })).toBeHidden();
+});
+
+test('moves only the confirmed selection across pages to the trash', async ({ page }) => {
+  const remove = page.getByRole('button', { name: 'Supprimer la sélection', exact: true });
+  await expect(remove).toBeHidden();
+  await page.getByRole('checkbox', { name: 'Sélectionner Marie Jean', exact: true }).check();
+  await page.getByRole('button', { name: 'Dernière page' }).click();
+  const last = page.getByRole('checkbox', { name: 'Sélectionner Camille Exemple-245', exact: true });
+  await expect(last).toBeVisible();
+  await page.getByRole('checkbox', { name: 'Sélectionner cette page' }).check();
+
+  await page.locator('.contracts-row').filter({ has: last }).getByRole('button', { name: 'Actions autorisées' }).click();
+  const confirmMessage = 'Mettre les 22 contrats sélectionnés dans la corbeille ?';
+  page.once('dialog', async dialog => {
+    expect(dialog.message()).toBe(confirmMessage);
+    await dialog.dismiss();
+  });
+  await page.getByRole('menuitem', { name: 'Supprimer la sélection…' }).click();
+  await expect(last).toBeChecked();
+  await expect(page.getByRole('status', { name: 'Nombre de contrats' })).toHaveText('246');
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(remove).toBeInViewport();
+  page.once('dialog', async dialog => {
+    expect(dialog.message()).toBe(confirmMessage);
+    await dialog.accept();
+  });
+  await remove.click();
+  await expect(page.getByText('22 contrats mis dans la corbeille.')).toBeVisible();
+  await expect(remove).toBeHidden();
+  await expect(page.getByRole('status', { name: 'Nombre de contrats' })).toHaveText('224');
+  await expect(page.getByRole('navigation', { name: 'Pagination des contrats' })).toContainText('Page 9 / 9');
+  await page.getByRole('button', { name: 'Première page' }).click();
+  await expect(page.getByRole('checkbox', { name: 'Sélectionner Paul Louis', exact: true })).not.toBeChecked();
+  await expect(page.getByRole('checkbox', { name: 'Sélectionner Marie Jean', exact: true })).toHaveCount(0);
+
+  await page.goto('http://127.0.0.1:5179/app/parametres/corbeille');
+  await expect(page.getByLabel('22 contrats supprimés')).toBeVisible();
+  await page.getByPlaceholder('Rechercher par nom, NIF, poste ou affectation…').fill('Marie Jean');
+  await expect(page.getByRole('button', { name: /Restaurer le contrat de Marie Jean/ })).toBeVisible();
 });

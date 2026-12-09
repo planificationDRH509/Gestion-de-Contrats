@@ -6,23 +6,47 @@ import type { Contract } from "../../data/types";
 import { replaceWorkspaceCache, setWorkspaceSyncMetadata } from "../../data/local/offlineStore";
 
 const providerMocks = vi.hoisted(() => ({
-  listContracts: vi.fn()
+  listContracts: vi.fn(),
+  softDelete: vi.fn()
 }));
 
 vi.mock("../../data/dataProvider", () => ({
   getDataProvider: () => ({
     contracts: {
-      list: providerMocks.listContracts
+      list: providerMocks.listContracts,
+      softDelete: providerMocks.softDelete
     }
   })
 }));
 
 vi.stubEnv("VITE_DATA_PROVIDER", "supabase");
-const { useContractsList } = await import("./contractsApi");
+const { useContractsList, useDeleteContracts } = await import("./contractsApi");
 
 beforeEach(() => {
   localStorage.clear();
   providerMocks.listContracts.mockReset();
+});
+
+it("returns only successful deletions and invalidates their cached details after a partial failure", async () => {
+  const client = new QueryClient();
+  const ids = ["a", "b", "c"];
+  for (const id of ids) client.setQueryData(["contract", id], { id });
+  providerMocks.softDelete.mockResolvedValueOnce(undefined)
+    .mockRejectedValueOnce(new Error("Échec de la suppression")).mockResolvedValueOnce(undefined);
+  const logError = vi.spyOn(console, "error").mockImplementation(() => {});
+  const { result, unmount } = renderHook(useDeleteContracts, {
+    wrapper: ({ children }: PropsWithChildren) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  });
+  try {
+    const deleted = await result.current.mutateAsync({ ids, workspaceId: "w" });
+    expect(deleted).toEqual(new Set(["a", "c"]));
+    expect(providerMocks.softDelete.mock.calls).toEqual(ids.map(id => [id, "w"]));
+    for (const id of ids) expect(client.getQueryState(["contract", id])?.isInvalidated).toBe(deleted.has(id));
+  } finally {
+    unmount();
+    client.clear();
+    logError.mockRestore();
+  }
 });
 
 describe("useContractsList offline-first loading", () => {

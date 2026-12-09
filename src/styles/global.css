@@ -9707,6 +9707,13 @@ body,
 .selection-actions-head .selection-print-list-button:hover {
   border-color: #bb727f;
 }
+.selection-actions-head .selection-delete-button {
+  background: #fff;
+  color: #a91e30;
+}
+.selection-actions-head .selection-delete-button:hover {
+  background: #fbe3e7;
+}
 .selection-actions-head .selection-clear-button {
   order: 2;
   background: #c6283b;

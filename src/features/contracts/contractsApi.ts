@@ -539,6 +539,37 @@ export function useDeleteContract() {
   });
 }
 
+export function useDeleteContracts() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    networkMode: "always",
+    retry: false,
+    mutationFn: async ({ ids, workspaceId }: { ids: string[]; workspaceId: string }) => {
+      const deleted = new Set<string>();
+      for (const id of new Set(ids)) {
+        try {
+          await provider.contracts.softDelete(id, workspaceId);
+          deleted.add(id);
+        } catch (error) {
+          console.error(error);
+        }
+      }
+      return deleted;
+    },
+    onSuccess: async (deleted, { workspaceId }) => {
+      if (!deleted.size) return;
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["contracts"] }),
+        queryClient.invalidateQueries({ queryKey: ["contract"], predicate: query => deleted.has(String(query.queryKey[1])) }),
+        queryClient.invalidateQueries({ queryKey: ["contract-lists"] }),
+        queryClient.invalidateQueries({ queryKey: ["nif-lookup"] }),
+        queryClient.invalidateQueries({ queryKey: ["contract-import"] }),
+        queryClient.invalidateQueries({ queryKey: ["dossiers", "metrics", workspaceId] })
+      ]);
+    }
+  });
+}
+
 export function useRestoreContract() {
   const queryClient = useQueryClient();
   return useMutation({
