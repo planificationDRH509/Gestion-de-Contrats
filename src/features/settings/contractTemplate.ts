@@ -2,7 +2,7 @@ import { numberToFrenchWords } from "../../lib/numberToFrenchWords";
 import { ministerTemplateVariables, type Minister } from "../../lib/ministers";
 import { cachedContractMinister } from "./ministersCache";
 import { readSalaryGridCache } from "../salary-grid/salaryGridCache";
-import { contractTitleWithoutGrade, genderedTitle, matchingEntries, type SalaryGridEntry } from "../salary-grid/salaryGrid";
+import { contractGridTitle, contractTitleWithoutGrade, type SalaryGridEntry } from "../salary-grid/salaryGrid";
 import { Contract } from "../../data/types";
 import { formatCurrency, formatFirstName, formatLastName } from "../../lib/format";
 import {
@@ -658,12 +658,9 @@ export function buildTemplateVariables(
   const assignmentMatch = findSuggestion(contract.assignment, "institution", institutions ?? suggestions.institutions);
   const addressMatch = findSuggestion(contract.address, "address", suggestions.addresses);
 
-  const positionLabel = contractTitleWithoutGrade(stripSuggestionPrefix(
-    matchingEntries(salaryGrid, contract.position).length
-      ? genderedTitle(salaryGrid, contract.position, contract.gender)
-      : isFeminine && positionMatch?.labelFeminine ? positionMatch.labelFeminine : contract.position,
-    "position"
-  ));
+  const gridTitle = contractGridTitle(salaryGrid, contract.position, contract.gender, contract.salaryNumber);
+  const fallbackTitle = isFeminine && positionMatch?.labelFeminine ? positionMatch.labelFeminine : contract.position;
+  const positionLabel = gridTitle?.label ?? contractTitleWithoutGrade(stripSuggestionPrefix(fallbackTitle, "position"));
   const assignmentValue = isFeminine && assignmentMatch?.labelFeminine ? assignmentMatch.labelFeminine : contract.assignment;
   const assignmentLabel = stripSuggestionPrefix(assignmentValue, "institution");
   const addressLabel = stripSuggestionPrefix(
@@ -711,6 +708,7 @@ export function buildTemplateVariables(
     ninu: contract.ninu ?? "",
     position: positionLabel,
     position_prefixed: positionPrefixed,
+    position_level: gridTitle?.level ?? "",
     assignment: assignmentLabel,
     assignment_prefixed: assignmentPrefixed,
     assignment_subject: institution.subject,
@@ -735,7 +733,14 @@ export function buildTemplateVariables(
 export function renderTemplate(html: string, variables: Record<string, string>) {
   const variants = /^\s*<!-- contract-variant:female -->\s*([\s\S]*?)<!-- contract-variant:male -->\s*([\s\S]*)$/.exec(html);
   // The stored 2026 drafts have a literal singular verb after the institution placeholder.
-  const selectedHtml = variants ? variants[variables.gender === "Femme" ? 1 : 2] : html;
+  let selectedHtml = variants ? variants[variables.gender === "Femme" ? 1 : 2] : html;
+  // The stored male cabinet draft spells out its appointment title.
+  if (variants && variables.gender === "Homme" && variables.position_level) {
+    selectedHtml = selectedHtml.replace(
+      "à titre de Membre de Cabinet au sein du Ministère de la Santé Publique et de la Population.",
+      "à titre {{position_prefixed}} au sein du Ministère de la Santé Publique et de la Population."
+    );
+  }
   const agreedHtml = variants && variables.assignment_needs ? selectedHtml.replace(
     /(\{\{\s*assignment_subject\s*\}\}(?:<\/(?:strong|b|em|span)>)*\s+)a besoin\b/g, "$1{{assignment_needs}}"
   ) : selectedHtml;

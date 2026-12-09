@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import seed from './salaryGridSeed.json';
 import { CONTRACT_DRAFT_IDS_2026 } from '../../lib/contractDrafts2026';
-import { approvedSalaries, contractTitleWithoutGrade, draftIdForPosition, genderedTitle, gridPositions, matchingEntries, salaryOutsideGrid, validateGridEntry } from './salaryGrid';
+import { approvedSalaries, contractGridTitle, contractTitleWithoutGrade, draftIdForPosition, genderedTitle, gridPositions, matchingEntries, salaryEntryGrade, salaryOutsideGrid, salaryTitleGrade, validateGridEntry } from './salaryGrid';
 
 describe('salary reference', () => {
   it('assigns support titles outside the grid and follows the saved model for a matching title', () => {
@@ -84,6 +84,36 @@ describe('salary reference', () => {
     expect(contractTitleWithoutGrade('Économiste S.3')).toBe('Économiste Senior');
     expect(contractTitleWithoutGrade('Comptable J.2')).toBe('Comptable Junior');
     expect(contractTitleWithoutGrade('Médecin Généraliste')).toBe('Médecin Généraliste');
+  });
+  it('reads the levels in both title forms and keeps ungraded salary amounts together', () => {
+    expect(salaryTitleGrade('Inspectrice S.2')).toEqual({ base: 'Inspectrice Senior', level: 'II' });
+    expect(salaryTitleGrade('Inspectrice Junior (III)')).toEqual({ base: 'Inspectrice Junior', level: 'III' });
+    expect(salaryTitleGrade('Opérateur informatique 4')).toEqual({ base: 'Opérateur informatique', level: 'IV' });
+    expect(salaryTitleGrade('Responsable SI')).toBeUndefined();
+    expect(salaryEntryGrade({ masculine: 'Inspecteur 1', feminine: 'Inspectrice 2' })).toBeUndefined();
+    expect(salaryEntryGrade(seed.find(entry => entry.masculine === 'Ingénieur')!)).toBeUndefined();
+  });
+  it('keeps the individual suggestion IDs, spellings and salaries with document levels enabled', () => {
+    const updated = seed.map(entry => ({ ...entry, showLevelInContract: true }));
+    for (const gender of ['Femme', 'Homme']) {
+      expect(gridPositions(updated, gender)).toEqual(gridPositions(seed, gender));
+    }
+    expect(gridPositions(updated, 'Femme').filter(position => position.label.startsWith('Opératrice informatique ')).map(position => [position.label, ...position.salaries])).toEqual([
+      ['Opératrice informatique 1', 36500], ['Opératrice informatique 2', 35100],
+      ['Opératrice informatique 3', 28700], ['Opératrice informatique 4', 27400]
+    ]);
+  });
+  it('prints a specific level from aliases and unambiguous historical salaries only when enabled', () => {
+    const updated = seed.map(entry => ({ ...entry, showLevelInContract: entry.masculine === 'Opérateur informatique 3' }));
+    expect(contractGridTitle(updated, 'Opér. Inf. 3', 'Femme', 0)).toEqual({ label: 'Opératrice informatique III', level: 'III' });
+    expect(contractGridTitle(updated, 'Opérateur informatique II', 'Homme', 28700)).toEqual({ label: 'Opérateur informatique' });
+    expect(contractGridTitle(updated, 'Opérateur informatique', 'Femme', 28700)).toEqual({ label: 'Opératrice informatique III', level: 'III' });
+    expect(contractGridTitle(updated, 'Opérateur informatique', 'Femme', 1)).toBeUndefined();
+    const ambiguous = updated.map(entry => entry.masculine === 'Opérateur informatique 2' ? { ...entry, salaries: [28700] } : entry);
+    expect(contractGridTitle(ambiguous, 'Opérateur informatique', 'Femme', 28700)).toBeUndefined();
+    const inactive = ambiguous.map(entry => entry.masculine === 'Opérateur informatique 2' ? { ...entry, active: false } : entry);
+    expect(contractGridTitle(inactive, 'Opérateur informatique', 'Femme', 28700)).toBeUndefined();
+    expect(contractGridTitle(inactive, 'Opératrice informatique II', 'Femme', 28700)).toEqual({ label: 'Opératrice informatique' });
   });
   it('reflects edits, deactivation and additional approved salaries immediately', () => {
     const entry=seed.find(e => e.masculine==='Pharmacien')!;

@@ -1,3 +1,4 @@
+import "../../test/importStorage";
 import { cacheDrafts } from "../../features/settings/draftsCache";
 import { LEGACY_DRAFT } from "../../lib/drafts";
 import { CONTRACT_DRAFTS_2026, CONTRACT_DRAFT_IDS_2026 } from "../../lib/contractDrafts2026";
@@ -434,8 +435,9 @@ describe("offline status changes", () => {
     ]);
     expect(await provider.contracts.updateStatus(input.workspaceId, [first], "signe")).toBe(0);
     expect(getPendingOutbox()).toHaveLength(2);
-    const persisted = JSON.parse(localStorage.getItem("contribution_local_db")!);
-    expect(persisted.contracts.find((c: any) => c.id === first).status).toBe("signe");
+    await (await import("../local/localDb")).flushLocalDbWrites();
+    const persisted = (await (await import("../local/recordStore")).readRecords())!;
+    expect(persisted.contracts.find(c => c.id === first)?.status).toBe("signe");
   });
 
   it("replays the transition with atomic state and version conditions", async () => {

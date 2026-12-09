@@ -1,6 +1,6 @@
 import { useDrafts } from "../settings/draftsApi";
 import { useSalaryGrid } from "../salary-grid/salaryGridApi";
-import { resolveContractDraft, usesSalaryGridDraft } from "./contractDraftSelection";
+import { resolveContractDraft, salaryGridForDocuments, usesSalaryGridDraft } from "./contractDraftSelection";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMinisters } from "../settings/ministersApi";
 import { findContractMinister } from "../../lib/ministers";
@@ -22,7 +22,7 @@ import { PrintContractIndexItem } from "./PrintContractIndexItem";
 export function ContractsPrintPage() {
   const { registry: drafts } = useDrafts();
   const { registry: ministers } = useMinisters();
-  const { data: salaryGrid } = useSalaryGrid();
+  const { data: grid, error: salaryError, fetchStatus } = useSalaryGrid();
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const { user, can } = useAuth();
@@ -48,7 +48,8 @@ export function ContractsPrintPage() {
   const orderedContracts = useMemo(() => sortContracts(data ?? [], "name_asc"), [data]);
 
   const printableContracts = useMemo(() => orderedContracts.filter(contract => !excludedIds.has(contract.id)), [orderedContracts, excludedIds]);
-  const documentsReady = printableContracts.every(contract => findContractMinister(contract, ministers) &&
+  const salaryGrid = salaryGridForDocuments(printableContracts, grid, Boolean(salaryError) || fetchStatus === "paused", forceLegacyDraft);
+  const documentsReady = Boolean(salaryGrid) && printableContracts.every(contract => findContractMinister(contract, ministers) &&
     resolveContractDraft(contract, drafts, salaryGrid, forceLegacyDraft));
 
   useEffect(() => {

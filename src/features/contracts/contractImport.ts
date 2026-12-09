@@ -92,6 +92,18 @@ export function findImportDuplicate(row: { nif: string; contractId?: string }, c
     getContractFiscalYear(contract) === fiscalYear);
 }
 
+/** Same first-match/excluded-ID semantics as findImportDuplicate, indexed once per table. */
+export function indexImportDuplicates(contracts: Contract[], fiscalYear: string) {
+  const byNif = new Map<string, Contract[]>();
+  for (const contract of contracts) {
+    if (contract.deletedAt || getContractFiscalYear(contract) !== fiscalYear) continue;
+    const key = normalizeNifKey(contract.nif || contract.applicantId || "");
+    const group = byNif.get(key);
+    if (group) group.push(contract); else byNif.set(key, [contract]);
+  }
+  return (row: { nif: string; contractId?: string }) => byNif.get(normalizeNifKey(row.nif))?.find(contract => contract.id !== row.contractId);
+}
+
 export function importDraftFromContract(contract: Contract): ContractImportDraft {
   return {
     gender: contract.gender, firstName: contract.firstName, lastName: contract.lastName,
@@ -641,11 +653,13 @@ export function validateImportEditableRows(
 ): ContractImportValidatedEditableRow[] {
   const existingNifs = new Set((options.existingNifs ?? []).map(normalizeNifKey).filter(Boolean));
   const firstNifRow = new Map<string, string>();
+  const selectedIds = options.selectedRowIds ? new Set(options.selectedRowIds) : undefined;
+  const duplicateFor = indexImportDuplicates(options.existingContracts ?? [], options.fiscalYear ?? "");
   const active = (row: ContractImportEditableRow) => !row.excluded && !row.importedContractId &&
-    (!options.selectedRowIds || options.selectedRowIds.includes(row.id));
+    (!selectedIds || selectedIds.has(row.id));
   const identityIssues = getContractImportIdentityIssues(
     rows.map((row) => (!active(row) || (row.duplicateResolution?.action === "keep" &&
-      findImportDuplicate(row, options.existingContracts ?? [], options.fiscalYear ?? "")?.id === row.duplicateResolution.contractId)
+      duplicateFor(row)?.id === row.duplicateResolution.contractId)
       ? { nif: "", ninu: null } : row)),
     options.existingApplicants
   );
@@ -659,7 +673,7 @@ export function validateImportEditableRows(
   });
 
   return rows.map((row, index) => {
-    const duplicate = findImportDuplicate(row, options.existingContracts ?? [], options.fiscalYear ?? "");
+    const duplicate = duplicateFor(row);
     const resolution = duplicate?.id === row.duplicateResolution?.contractId ? row.duplicateResolution : undefined;
     const skipped = active(row) && ((Boolean(duplicate) && !row.duplicateResolution) ||
       Boolean(normalizeNif(row.nif) && firstNifRow.get(normalizeNifKey(row.nif)) !== row.id));

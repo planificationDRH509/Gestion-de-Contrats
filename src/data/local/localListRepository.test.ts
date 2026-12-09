@@ -6,6 +6,7 @@ import { cacheContractLists, mutateContractListOffline, readCachedContractLists 
 import { LocalContractRepository } from "./localContractRepository";
 import { getPendingOutbox, upsertApplicantOffline } from "./offlineStore";
 import { syncSupabaseOutbox } from "../supabase/supabaseProvider";
+import { getFiscalYearForDate } from "../../lib/contractFiscalYear";
 
 const sync = vi.hoisted(() => ({ replay: vi.fn() }));
 vi.mock("../supabase/listSync", () => ({ syncQueuedList: sync.replay, downloadContractLists: vi.fn() }));
@@ -21,7 +22,8 @@ beforeEach(() => {
   sync.replay.mockReset().mockResolvedValue(undefined);
   vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
   const db = loadDb();
-  db.contracts = [contract, { ...contract, id: "c2", nif: "n2", applicantId: "n2" }, { ...contract, id: "other", durationMonths: 12 }];
+  const current = { ...contract, annee_fiscale: getFiscalYearForDate(new Date()) };
+  db.contracts = [current, { ...current, id: "c2", nif: "n2", applicantId: "n2" }, { ...current, id: "other", nif: "n3", applicantId: "n3", durationMonths: 12 }];
   db.applicants = [{ id: "n1", workspaceId: "w", nif: "n1", firstName: "Ana", lastName: "LOUIS", gender: "Femme", address: "Test", createdAt: "2026-01-01", updatedAt: "2026-01-01" }];
   saveDb(db);
 });
@@ -62,6 +64,40 @@ describe("durable offline lists", () => {
   it("rolls back a whole selection when one contract is incompatible", async () => {
     await expect(mutateContractListOffline(user, { action: "create", durationMonths: 6, contractIds: ["c1", "other"] })).rejects.toThrow(/même durée/);
     expect(readCachedContractLists("w")).toEqual([]); expect(getPendingOutbox()).toEqual([]);
+  });
+
+  it("preserves lots, statuses and the outbox when a pasted contract has since joined another lot", async () => {
+    const source = await create();
+    const target = await create();
+    const selection = { contractIds: ["c2", "c1"], onlyUnassigned: true };
+    await mutateContractListOffline(user, { action: "assign", listId: source, contractIds: ["c1"] });
+    const before = loadDb();
+
+    await expect(mutateContractListOffline(user, { action: "create", durationMonths: 6, ...selection })).rejects.toThrow(/déjà à un autre lot/);
+    await expect(mutateContractListOffline(user, { action: "assign", listId: target, ...selection })).rejects.toThrow(/déjà à un autre lot/);
+    expect(loadDb()).toEqual(before);
+
+    await mutateContractListOffline(user, { action: "assign", listId: source, ...selection });
+    expect(getPendingOutbox().at(-1)?.payload.expectedMemberships).toEqual({ c1: source, c2: null });
+  });
+
+  it("rechecks the fiscal year of pasted contracts and reads legacy years from creation dates", async () => {
+    const target = await create();
+    const data = loadDb();
+    const legacy = data.contracts.find(item => item.id === "c2")!;
+    legacy.annee_fiscale = null;
+    legacy.createdAt = "2018-12-08";
+    saveDb(data);
+    const before = loadDb();
+    const selection = { contractIds: ["c1", "c2"], onlyUnassigned: true };
+    await expect(mutateContractListOffline(user, { action: "assign", listId: target, ...selection })).rejects.toThrow(/autre exercice fiscal/);
+    await expect(mutateContractListOffline(user, { action: "create", durationMonths: 6, ...selection })).rejects.toThrow(/autre exercice fiscal/);
+    expect(loadDb()).toEqual(before);
+
+    before.contractLists.find(item => item.id === target)!.createdAt = "2019-03-15";
+    saveDb(before);
+    await mutateContractListOffline(user, { action: "assign", listId: target, contractIds: ["c2"], onlyUnassigned: true });
+    expect(get(target!).members.map(member => member.id)).toEqual(["c2"]);
   });
 
   it("enforces sealed lists, admin reopening, workspace and stale confirmations", async () => {
@@ -120,4 +156,23 @@ describe("durable offline lists", () => {
     expect(getPendingOutbox()[0].lastError).toBe("Conflit de lot");
     expect(getPendingOutbox()[1]).toMatchObject({ payload: { operation: { action: "visa", listId: id } }, failureKind: "dependency" });
   });
+});
+
+it("retains offline waits across reads and resolves the chosen lot atomically", async () => {
+  const nif = "0012345678";
+  const createWaiting = () => mutateContractListOffline(user, { action:"create", durationMonths:6, pendingNifs:[nif] });
+  const a = (await createWaiting())!, b = (await createWaiting())!;
+  const db = loadDb();
+  db.contracts[0].nif = "001-234-567-8";
+  saveDb(db);
+  const accept = { action:"assign" as const, listId:a, resolveNif:nif, contractIds:["c1"] };
+  await expect(mutateContractListOffline(user, {...accept, contractIds:["c2"]})).rejects.toThrow(/NIF/);
+  expect(get(a)).toMatchObject({pendingNifs:[nif], members:[]});
+  await mutateContractListOffline(user, accept);
+  await expect(mutateContractListOffline(user, {...accept, listId:b})).rejects.toThrow(/autre lot/);
+  expect(get(a)).toMatchObject({pendingNifs:[], members:[{id:"c1"}]});
+  expect(get(b).pendingNifs).toEqual([nif]);
+  await mutateContractListOffline(user, {action:"assign",listId:b,resolveNif:nif});
+  expect(get(b)).toMatchObject({pendingNifs:[],members:[]});
+  expect(loadDb().contracts.find(c => c.id==="c1")?.status).toBe("liste");
 });

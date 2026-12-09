@@ -1,3 +1,5 @@
+import { createId } from "../../lib/uuid";
+import { ImportStorageConflictError, importDraftIdentityKey, importRowKey, withImportStorage, type ImportRecord } from "../../data/local/contractImportStorage";
 import { CONTRACT_IMPORT_FIELDS } from "./contractImport";
 import type {
   ContractImportEditableField,
@@ -19,47 +21,88 @@ export type ContractImportDraftState = {
   fiscalYear?: string;
   batchId?: string;
   updatedAt: string;
+  revision?: string;
 };
 
 function getKey(workspaceId: string, userId: string) {
   return `${PREFIX}:${workspaceId}:${userId}`;
 }
 
-export function loadContractImportDraft(workspaceId: string, userId: string): ContractImportDraftState | null {
-  const raw = localStorage.getItem(getKey(workspaceId, userId));
-  if (!raw) return null;
-  try {
-    return JSON.parse(raw) as ContractImportDraftState;
-  } catch {
-    localStorage.removeItem(getKey(workspaceId, userId));
-    return null;
-  }
-}
+type DraftMetadata = Omit<ContractImportDraftState, "editableRows"> & { rowIds: string[]; recordType: "draft" };
 
-export function saveContractImportDraft(workspaceId: string, userId: string, state: Omit<ContractImportDraftState, "updatedAt">) {
+export async function loadContractImportDraft(workspaceId: string, userId: string): Promise<ContractImportDraftState | null> {
   const key = getKey(workspaceId, userId);
-  const updatedAt = new Date().toISOString();
-  try {
-    localStorage.setItem(key, JSON.stringify({ ...state, updatedAt }));
-    return true;
-  } catch {
-    return false;
-  }
+  return withImportStorage(async store => {
+    const metadata = await store.read<DraftMetadata>(key);
+    if (!metadata) return null;
+    const rows = new Map((await store.list<ContractImportEditableRow>(`${key}:row:`)).map(item => [item.value.id, item.value]));
+    const { rowIds, recordType: _type, ...state } = metadata;
+    const editableRows = rowIds.map(id => {
+      const row = rows.get(id);
+      if (!row) throw new Error("Une ligne du brouillon est introuvable.");
+      return row;
+    });
+    return { ...state, editableRows };
+  });
 }
 
-export function clearContractImportDraft(workspaceId: string, userId: string) {
-  localStorage.removeItem(getKey(workspaceId, userId));
+export async function saveContractImportDraft(workspaceId: string, userId: string, state: Omit<ContractImportDraftState, "updatedAt">, expectedRevision?: string | null) {
+  const key = getKey(workspaceId, userId);
+  const { editableRows, ...metadata } = state;
+  return withImportStorage(async store => {
+    const metadataBefore = await store.read<DraftMetadata>(key);
+    if (expectedRevision !== undefined && (metadataBefore?.revision ?? null) !== expectedRevision) throw new ImportStorageConflictError();
+    const revision = createId();
+    const previous = new Map((await store.list<ContractImportEditableRow>(`${key}:row:`)).map(item => [item.key, item.value]));
+    const records: ImportRecord[] = [{ key, value: { ...metadata, rowIds: editableRows.map(row => row.id), recordType: "draft", updatedAt: new Date().toISOString(), revision } },
+      { key: importDraftIdentityKey(key), value: { batchId: metadata.batchId, revision } }];
+    for (const row of editableRows) {
+      const rowKey = importRowKey(key, row.id);
+      const saved = previous.get(rowKey);
+      const value = saved?.contractId === row.contractId && saved?.importedContractId && !row.importedContractId && !row.excluded ? saved : row;
+      if (JSON.stringify(saved) !== JSON.stringify(value)) records.push({ key: rowKey, value });
+      previous.delete(rowKey);
+    }
+    await store.write(records, [...previous.keys()]);
+    return revision;
+  });
+}
+
+// Import progress changes one row; it never rewrites the pasted source or the other rows.
+export async function saveContractImportRow(workspaceId: string, userId: string, batchId: string, row: ContractImportEditableRow, options: { revision?: string | null; confirmContractId?: string } = {}) {
+  const key = getKey(workspaceId, userId);
+  await withImportStorage(async store => {
+    const [identity, previous] = await Promise.all([
+      store.read<{ batchId: string; revision?: string }>(importDraftIdentityKey(key)), store.read<ContractImportEditableRow>(importRowKey(key, row.id))
+    ]);
+    if (identity?.batchId !== batchId || !previous || previous.contractId !== row.contractId || (options.revision !== undefined && (identity.revision ?? null) !== options.revision)) throw new ImportStorageConflictError();
+    await store.write([{ key: importRowKey(key, row.id), value: row }], options.confirmContractId ? [`contract_import_request:${workspaceId}:${options.confirmContractId}`] : []);
+  });
+}
+
+export async function saveContractImportDossier(workspaceId: string, userId: string, batchId: string, selectedDossierId: string) {
+  const key = getKey(workspaceId, userId);
+  await withImportStorage(async store => {
+    const metadata = await store.read<DraftMetadata>(key);
+    if (!metadata || metadata.batchId !== batchId) throw new ImportStorageConflictError();
+    await store.write([{ key, value: { ...metadata, selectedDossierId } }]);
+  });
+}
+
+export async function clearContractImportDraft(workspaceId: string, userId: string) {
+  const key = getKey(workspaceId, userId);
+  await withImportStorage(async store => store.write([], [key, importDraftIdentityKey(key), ...(await store.list(`${key}:row:`)).map(item => item.key)]));
 }
 
 function mappingKey(workspaceId: string, userId: string, headers: string[]) {
   return `contract_import_mapping:${workspaceId}:${userId}:${JSON.stringify(headers.map(header => header.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase().replace(/\s+/g, " ")))}`;
 }
-export function loadImportMapping(workspaceId: string, userId: string, headers: string[]): ContractImportMapping | null {
-  try {
-    const value = JSON.parse(localStorage.getItem(mappingKey(workspaceId, userId, headers)) ?? "null");
+export async function loadImportMapping(workspaceId: string, userId: string, headers: string[]) {
+  return withImportStorage(async store => {
+    const value = await store.read<ContractImportMapping>(mappingKey(workspaceId, userId, headers));
     return Array.isArray(value) && value.length === headers.length && value.every(field => CONTRACT_IMPORT_FIELDS.some(item => item.id === field)) ? value : null;
-  } catch { return null; }
+  });
 }
-export function saveImportMapping(workspaceId: string, userId: string, headers: string[], mapping: ContractImportMapping) {
-  localStorage.setItem(mappingKey(workspaceId, userId, headers), JSON.stringify(mapping));
+export async function saveImportMapping(workspaceId: string, userId: string, headers: string[], mapping: ContractImportMapping) {
+  await withImportStorage(async store => store.write([{ key: mappingKey(workspaceId, userId, headers), value: mapping }]));
 }

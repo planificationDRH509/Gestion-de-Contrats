@@ -13,6 +13,7 @@ import { setStoredContractStartDates } from "./settingsApi";
 import { getContractStartDate } from "../../lib/contractDateFilters";
 import { listContractDates } from "../lists/listExcelExport";
 import { defaultInstitutionPrepositions } from '../institutions/institutionPrepositions';
+import { CONTRACT_DRAFTS_2026, CONTRACT_DRAFT_IDS_2026 } from "../../lib/contractDrafts2026";
 
 const printCss = readFileSync(
   resolve(process.cwd(), "src/styles/print.css"),
@@ -69,6 +70,25 @@ describe("reference contract template", () => {
     expect(html).toContain("Secrétaire de Direction");
     expect(html).not.toContain("Secrétaire de Direction 1");
     expect(buildTemplateVariables({...contract, position: "Économiste S.3"}, salaryGrid).position).toBe("Économiste Senior");
+  });
+  it.each(["Homme", "Femme"] as const)("includes the selected level in the appointment clause of every draft for %s", gender => {
+    const grid = salaryGrid.map(entry => ({ ...entry, showLevelInContract: entry.masculine === "Opérateur informatique 3" }));
+    const employee = { ...contract, gender, position: "Opér. Inf. 3", salaryNumber: 28700 };
+    const variables = buildTemplateVariables(employee, grid);
+    const title = gender === "Femme" ? "Opératrice informatique III" : "Opérateur informatique III";
+    expect(variables.position).toBe(title);
+    for (const draft of [getDefaultTemplate("contract"), ...CONTRACT_DRAFTS_2026]) {
+      const html = renderTemplate(draft.html, variables);
+      const document = new DOMParser().parseFromString(html, "text/html");
+      expect(document.body.textContent).toContain(`à titre d'${title}`);
+      expect(document.querySelectorAll(".contract-sheet")).toHaveLength(4);
+    }
+    const hidden = buildTemplateVariables({ ...employee, position: "Opérateur informatique 2", salaryNumber: 35100 }, grid);
+    expect(hidden.position).toBe(gender === "Femme" ? "Opératrice informatique" : "Opérateur informatique");
+    if (gender === "Homme") {
+      const cabinet = CONTRACT_DRAFTS_2026.find(draft => draft.id === CONTRACT_DRAFT_IDS_2026.cabinet)!;
+      expect(renderTemplate(cabinet.html, hidden)).toContain("à titre de Membre de Cabinet au sein du Ministère");
+    }
   });
   beforeEach(() => {
     localStorage.clear();

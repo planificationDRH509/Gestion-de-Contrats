@@ -1,10 +1,41 @@
 import { AnimatedCount, ResultRows } from "../../app/ui/resultMotion";
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../auth/auth';
 import { useSalaryGrid } from './salaryGridApi';
 import { CONTRACT_DRAFTS_2026, type ContractDraftId2026 } from '../../lib/contractDrafts2026';
-import { normalizeTitle, salaryDraftId, type SalaryGridEntry } from './salaryGrid';
+import { normalizeTitle, salaryDraftId, salaryEntryGrade, type SalaryGridEntry, type SalaryLevel } from './salaryGrid';
 import './salaryGrid.css';
+
+type SalaryGroup = {
+  masculine: string;
+  feminine: string;
+  category: string;
+  jobType: string;
+  rows: { entry: SalaryGridEntry; level?: SalaryLevel }[];
+};
+
+function salaryGroups(entries: SalaryGridEntry[], category: string, search: string) {
+  const groups = new Map<string, SalaryGroup>();
+  const query = normalizeTitle(search);
+  for (const entry of entries) {
+    if (category && entry.category !== category) continue;
+    const grade = salaryEntryGrade(entry);
+    const titles = [entry.masculine, entry.feminine, ...entry.aliases];
+    if (query && !titles.some(title => normalizeTitle(title).includes(query))) continue;
+    const masculine = grade?.masculine ?? entry.masculine;
+    const feminine = grade?.feminine ?? entry.feminine;
+    const key = grade
+      ? JSON.stringify([entry.category, entry.jobType, normalizeTitle(masculine), normalizeTitle(feminine)])
+      : entry.id;
+    const group: SalaryGroup = groups.get(key) ?? { masculine, feminine, category: entry.category, jobType: entry.jobType, rows: [] };
+    group.rows.push({ entry, level: grade?.level });
+    groups.set(key, group);
+  }
+  for (const group of groups.values()) {
+    group.rows.sort((a, b) => (a.level ?? '').localeCompare(b.level ?? '', 'fr'));
+  }
+  return [...groups.values()].sort((a, b) => a.category.localeCompare(b.category, 'fr') || a.masculine.localeCompare(b.masculine, 'fr'));
+}
 
 export function SalaryGridPage() {
   const { can } = useAuth();
@@ -16,8 +47,8 @@ export function SalaryGridPage() {
   const [amounts, setAmounts] = useState('');
   const [failure, setFailure] = useState('');
   const categories = [...new Set(entries.map(e => e.category))].sort((a,b) => a.localeCompare(b,'fr'));
-  const rows = entries.filter(e => (!category || e.category === category) && normalizeTitle([e.masculine,e.feminine,...e.aliases].join(' ')).includes(normalizeTitle(search)))
-    .sort((a,b) => a.category.localeCompare(b.category,'fr') || a.masculine.localeCompare(b.masculine,'fr'));
+  const groups = useMemo(() => salaryGroups(entries, category, search), [entries, category, search]);
+  const canManage = can('settings.manage');
   function edit(entry: SalaryGridEntry) { setEditing({...entry}); setAmounts(entry.salaries.join('; ')); setFailure(''); }
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -26,6 +57,7 @@ export function SalaryGridPage() {
       const previous = entries.find(entry => entry.id === editing.id);
       const aliases = [...new Set([...editing.aliases, ...(previous && (previous.masculine !== editing.masculine || previous.feminine !== editing.feminine) ? [previous.masculine, previous.feminine] : [])])].filter(Boolean);
       const entry = {...editing, aliases, salaries: amounts.split(';').map(v => Number(v.trim().replace(/\s/g,'').replace(',','.')))};
+      if (!salaryEntryGrade(entry) && entry.showLevelInContract) entry.showLevelInContract = false;
       await save({...entry, draftId: salaryDraftId(entry)});
       setEditing(null);
     } catch (e) { setFailure(e instanceof Error ? e.message : (e as {message?:string}).message ?? 'Enregistrement impossible.'); }
@@ -43,18 +75,41 @@ export function SalaryGridPage() {
     <div className="salary-grid-toolbar">
       <input className="input" aria-label="Rechercher un titre" placeholder="Rechercher un titre" value={search} onChange={e => setSearch(e.target.value)} />
       <select className="input" aria-label="Type de personnel" value={category} onChange={e => setCategory(e.target.value)}><option value="">Tous les types</option>{categories.map(c => <option key={c}>{c}</option>)}</select>
-      <span><AnimatedCount value={rows.length} /> {rows.length === 1 ? "titre" : "titres"}</span>
+      <span><AnimatedCount value={groups.length} /> {groups.length === 1 ? "titre" : "titres"}</span>
     </div>
     {isLoading && <p role="status">Chargement…</p>}
     {error && <div role="alert">Grille indisponible. <button className="btn" onClick={() => void refetch()}>Réessayer</button></div>}
-    <div className="salary-grid-table"><table><thead><tr><th>Titre masculin</th><th>Titre féminin</th><th>Type de personnel</th><th>Type de poste</th><th>Salaires (HTG)</th><th>Modèle de contrat</th><th>Statut</th>{can('settings.manage') && <th aria-label="Actions" />}</tr></thead><ResultRows as="tbody" empty={!isLoading && <tr><td colSpan={can('settings.manage') ? 8 : 7}>Aucun titre</td></tr>}>
-      {rows.map(entry => <tr key={entry.id} className={entry.active ? '' : 'salary-grid-inactive'}><td>{entry.masculine}</td><td>{entry.feminine}</td><td>{entry.category}</td><td>{entry.jobType}</td><td className="salary-grid-money">{entry.salaries.map(s => s.toLocaleString('fr-HT')).join(' / ')}</td><td>{CONTRACT_DRAFTS_2026.find(draft => draft.id === salaryDraftId(entry))?.name}</td><td>{entry.active ? 'Actif' : 'À valider / inactif'}</td>{can('settings.manage') && <td><button className="btn" aria-label={`Modifier ${entry.masculine}`} onClick={() => edit(entry)}>Modifier</button><button type="button" className="btn salary-grid-delete" aria-label={`Supprimer ${entry.masculine}`} title="Supprimer le titre" onClick={() => { setRemoving(entry); setFailure(''); }}><span className="material-symbols-rounded" aria-hidden="true">delete</span></button></td>}</tr>)}
+    <div className="salary-grid-table"><table><thead><tr><th>Titre</th><th className="salary-grid-level-cell">Niveau</th><th>Salaires (HTG)</th><th>Type de personnel</th><th>Type de poste</th><th>Modèle de contrat</th><th>Statut</th>{canManage && <th aria-label="Actions" />}</tr></thead><ResultRows as="tbody" empty={!isLoading && <tr><td colSpan={canManage ? 8 : 7}>Aucun titre</td></tr>}>
+      {groups.flatMap(group => {
+        const span = group.rows.length;
+        const firstEntry = group.rows[0].entry;
+        const sameDraft = group.rows.every(({entry}) => salaryDraftId(entry) === salaryDraftId(firstEntry));
+        const sameStatus = group.rows.every(({entry}) => entry.active === firstEntry.active);
+        return group.rows.map(({entry, level}, index) =>
+          <tr key={entry.id} className={index === 0 ? 'salary-grid-group-start' : undefined} data-inactive={!entry.active || undefined}>
+            {index === 0 && <td rowSpan={span} className="salary-grid-title">
+              <strong>{group.masculine}</strong>
+              {group.feminine !== group.masculine && <span>{group.feminine}</span>}
+            </td>}
+            <td className="salary-grid-level-cell">{level ? <span className="salary-grid-level">{level}</span> : '—'}</td>
+            <td className="salary-grid-money">{entry.salaries.map(s => s.toLocaleString('fr-HT')).join(' / ')}</td>
+            {index === 0 && <><td rowSpan={span}>{group.category}</td><td rowSpan={span}>{group.jobType}</td></>}
+            {(!sameDraft || index === 0) && <td rowSpan={sameDraft ? span : 1}>{CONTRACT_DRAFTS_2026.find(draft => draft.id === salaryDraftId(entry))?.name}</td>}
+            {(!sameStatus || index === 0) && <td rowSpan={sameStatus ? span : 1}>{entry.active ? 'Actif' : 'À valider / inactif'}</td>}
+            {canManage && <td><div className="salary-grid-row-actions">
+              <button className="btn" aria-label={`Modifier ${entry.masculine}`} onClick={() => edit(entry)}>Modifier</button>
+              <button type="button" className="btn salary-grid-delete" aria-label={`Supprimer ${entry.masculine}`} title="Supprimer le titre" onClick={() => { setRemoving(entry); setFailure(''); }}><span className="material-symbols-rounded" aria-hidden="true">delete</span></button>
+            </div></td>}
+          </tr>
+        );
+      })}
     </ResultRows></table></div>
     {removing && <DeleteTitleDialog entry={removing} pending={deleting} failure={failure} onCancel={() => setRemoving(null)} onConfirm={() => void deleteTitle()} />}
     {editing && <div className="salary-grid-overlay"><form className="salary-grid-editor" role="dialog" aria-modal="true" aria-labelledby="salary-grid-edit-title" onSubmit={submit} onKeyDown={event => { if(event.key==='Escape' && !saving) setEditing(null); }}>
       <h2 id="salary-grid-edit-title">{editing.version ? 'Modifier le titre' : 'Ajouter un titre'}</h2>
       <label>Titre masculin<input autoFocus required className="input" value={editing.masculine} onChange={e => setEditing({...editing,masculine:e.target.value})} /></label>
       <label>Titre féminin<input required className="input" value={editing.feminine} onChange={e => setEditing({...editing,feminine:e.target.value})} /></label>
+      {salaryEntryGrade(editing) && <label className="salary-grid-active"><input type="checkbox" checked={Boolean(editing.showLevelInContract)} onChange={e => setEditing({...editing,showLevelInContract:e.target.checked})} />Afficher le niveau dans le contrat</label>}
       <label>Type de personnel<input required className="input" list="salary-categories" value={editing.category} onChange={e => setEditing({...editing,category:e.target.value})} /></label>
       <datalist id="salary-categories">{categories.map(c => <option key={c} value={c} />)}</datalist>
       <label>Type de poste<select className="input" value={editing.jobType} onChange={e => setEditing({...editing,jobType:e.target.value})}><option value="Universitaire">Universitaire</option><option value="Technique">Technique</option></select></label>

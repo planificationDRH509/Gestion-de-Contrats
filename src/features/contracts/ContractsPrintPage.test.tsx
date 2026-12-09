@@ -3,10 +3,11 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../settings/draftsApi", () => ({ useDrafts: () => ({ registry: undefined }) }));
 vi.mock("../settings/ministersApi", () => ({ useMinisters: () => ({ registry: undefined }) }));
-vi.mock("../salary-grid/salaryGridApi", () => ({ useSalaryGrid: () => ({ data: [] }) }));
+vi.mock("../salary-grid/salaryGridApi", () => ({ useSalaryGrid: () => mocks.salaryGrid }));
 
 const mocks = vi.hoisted(() => ({
   appendPrintHistory: vi.fn(),
+  salaryGrid: { data: [] } as { data: unknown[] | undefined; error?: Error },
   printList: vi.fn(() => vi.fn()),
   contracts: [
     {
@@ -54,6 +55,20 @@ vi.mock("../../lib/printHistory", () => ({
 import { ContractsPrintPage } from "./ContractsPrintPage";
 
 describe("ContractsPrintPage", () => {
+  it("waits for grade preferences and allows a legacy-only print after a grid failure", () => {
+    Object.assign(mocks.contracts[0], { annee_fiscale: "2026-2027" });
+    mocks.salaryGrid = { data: undefined };
+    const view = render(<ContractsPrintPage />);
+    const legacy = screen.getByRole("button", { name: "Ancien modèle" });
+    const print = screen.getByRole("button", { name: "Imprimer" });
+    fireEvent.click(legacy);
+    expect(print).toBeDisabled();
+    mocks.salaryGrid = { data: undefined, error: new Error("offline") };
+    view.rerender(<ContractsPrintPage />);
+    expect(print).toBeEnabled();
+    fireEvent.click(legacy);
+    expect(print).toBeDisabled();
+  });
   it("prevents printing and marking printed when a referenced draft is unavailable", () => {
     mocks.contracts = [{ id: "contract-1", workspaceId: "workspace-1", status: "saisie", draftId: "unknown" }];
     render(<ContractsPrintPage />);
@@ -73,6 +88,7 @@ describe("ContractsPrintPage", () => {
 
   beforeEach(() => {
     vi.useFakeTimers();
+    mocks.salaryGrid = { data: [] };
     mocks.contracts = [
       {
         id: "contract-1",

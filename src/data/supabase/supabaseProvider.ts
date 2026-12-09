@@ -1,3 +1,4 @@
+import { hasImportRequest } from "../local/contractImportStorage";
 import { LEGACY_DRAFT } from "../../lib/drafts";
 import { bindContractDraft, usesLegacySupabaseDrafts } from "../../features/settings/draftsCache";
 import { outboxEditTime } from "../local/outboxEditTime";
@@ -1691,14 +1692,15 @@ function syncPendingOutbox() {
           await syncQueuedList(item);
         } else if (item.type === "applicant.upsert") {
           const payload = item.payload as unknown as UpsertApplicantInput;
-          const creation = payload.importContractId && getPendingOutbox().find(pending =>
+          const candidate = payload.importContractId && getPendingOutbox().find(pending =>
             pending.workspaceId === item.workspaceId && pending.actorId === item.actorId &&
-            pending.type === "contract.create" && pending.payload.id === payload.importContractId && isImportedContractCreation(pending));
+            pending.type === "contract.create" && pending.payload.id === payload.importContractId);
+          const creation = candidate && await isImportedContractCreation(candidate) ? candidate : undefined;
           if (payload.importContractId && !creation) {
             // The importer persists identity and contract in separate steps.
             // Wait for the contract; drop only an already skipped/abandoned row.
             if (readSkippedContractIds(item.workspaceId).has(payload.importContractId) ||
-              (!localStorage.getItem(`contract_import_request:${item.workspaceId}:${payload.importContractId}`) &&
+              (!await hasImportRequest(item.workspaceId, payload.importContractId) &&
                 !loadDb().contracts.some(contract => contract.workspaceId === item.workspaceId && contract.id === payload.importContractId))) {
               removeOutboxItem(item.id);
               setWorkspaceSyncMetadata(item.workspaceId, {
@@ -1850,7 +1852,7 @@ function syncPendingOutbox() {
         await flushLocalDbWrites();
         notifySyncState();
       } catch (error) {
-        if (error instanceof FiscalYearDuplicateError && isImportedContractCreation(item)) {
+        if (error instanceof FiscalYearDuplicateError && await isImportedContractCreation(item)) {
           skipDuplicateContract(item, error.duplicate);
           cacheContract(error.duplicate);
           setWorkspaceSyncMetadata(item.workspaceId, {

@@ -28,7 +28,7 @@ beforeEach(() => {
     {id:'c2',firstName:'Ana',lastName:'Étienne',nif:'222',salaryNumber:200,durationMonths:6,position:'Médecin'}
   ]}];
 });
-afterEach(() => { cleanup(); sessionStorage.clear(); vi.unstubAllEnvs(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); sessionStorage.clear(); vi.useRealTimers(); vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 describe('ListsPage', () => {
   it('selects the latest list on desktop and shows alphabetical members and duration totals', () => {
     mount('/app/listes');
@@ -105,7 +105,8 @@ describe('ListsPage', () => {
     mocks.candidates=[...mocks.lists[0].members,
       {id:'c3',lastName:'Jean',firstName:'Marie',nif:'333',durationMonths:6,position:'Infirmière',salaryNumber:100},
       {id:'c4',lastName:'Pierre',firstName:'Paul',nif:'444',durationMonths:6,position:'Médecin',salaryNumber:200},
-      {id:'c5',lastName:'Excluded',firstName:'Test',nif:'555',durationMonths:9,position:'Agent',salaryNumber:100}];
+      {id:'c5',lastName:'Excluded',firstName:'Test',nif:'555',durationMonths:9,position:'Agent',salaryNumber:100}
+    ].map(contract => ({ ...contract, annee_fiscale: '2025-2026' }));
     mount(); await userEvent.click(screen.getByRole('button',{name:'Ajouter des contrats'}));
     const dialog = within(screen.getByRole('dialog'));
     expect(dialog.queryByText(/Excluded/)).not.toBeInTheDocument();
@@ -117,6 +118,54 @@ describe('ListsPage', () => {
     await userEvent.click(dialog.getByLabelText(/Tout sélectionner/));
     await userEvent.click(dialog.getByRole('button',{name:'Ajouter 2 contrats'}));
     expect(mocks.mutate).toHaveBeenCalledWith({action:'assign',listId:'l1',version:4,contractIds:['c3','c4']});
+  });
+  it('matches pasted NIFs in a historical lot using explicit or inferred contract years', async () => {
+    const user = userEvent.setup();
+    const person = { ...mocks.lists[0].members[0], nif: '012-345-678-9' };
+    mocks.candidates = [
+      { ...person, id: 'newer-year', annee_fiscale: '2026-2027', createdAt: '2026-12-01T12:00:00Z' },
+      { ...person, id: 'historical', annee_fiscale: '2025-2026', createdAt: '2026-10-05T12:00:00Z' },
+      { ...person, id: 'inferred', nif: '111-222-333-4', createdAt: '2026-09-30T12:00:00Z' },
+      { ...person, id: 'next-year-only', nif: '999-888-777-6', createdAt: '2026-10-01T12:00:00Z' },
+    ];
+    mount();
+    await user.click(screen.getByRole('button', { name: 'Ajouter des contrats' }));
+    const dialog = within(screen.getByRole('dialog'));
+    await user.click(dialog.getByLabelText('Coller une colonne de NIF'));
+    await user.paste('0123456789\n1112223334\n9998887776');
+    expect(dialog.getByText('NIF à mettre en attente (1)')).toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'Enregistrer' }));
+    expect(mocks.mutate).toHaveBeenCalledWith({
+      action: 'assign', listId: 'l1', version: 4, contractIds: ['historical', 'inferred'], onlyUnassigned: true, pendingNifs: ['9998887776'],
+    });
+  });
+  it('creates a current-year lot from the historical view and opens the newly created lot', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-08T12:00:00Z'));
+    const user = userEvent.setup();
+    const current = { ...mocks.lists[0].members[0], id: 'current', nif: '012-345-678-9', durationMonths: 12, annee_fiscale: '2026-2027' };
+    mocks.candidates = [
+      { ...current, id: 'historical', annee_fiscale: '2025-2026', createdAt: '2026-12-07T12:00:00Z' },
+      { ...current, createdAt: '2026-10-01T12:00:00Z' },
+    ];
+    mocks.mutate.mockImplementationOnce(async () => {
+      mocks.lists = [...mocks.lists, {
+        ...mocks.lists[0], id: 'new-list', durationMonths: 12, createdAt: new Date().toISOString(), members: [current],
+      }];
+      return 'new-list';
+    });
+    mount();
+    expect(screen.getByRole('heading', { name: 'LOT-2-ÉTIENNE-Ana' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Nouveau lot' }));
+    const dialog = within(screen.getByRole('dialog'));
+    await user.click(dialog.getByLabelText('Coller une colonne de NIF'));
+    await user.paste('0123456789');
+    await user.click(dialog.getByRole('button', { name: 'Créer le lot' }));
+    expect(mocks.mutate).toHaveBeenCalledWith({
+      action: 'create', durationMonths: 12, visaNumber: '', contractIds: ['current'], onlyUnassigned: true,
+    });
+    expect(screen.getByRole('heading', { name: 'LOT-1-LOUIS-Louvens' })).toBeInTheDocument();
+    expect(sessionStorage.getItem('contracts_fiscal_year_filter:w:u')).toBeNull();
   });
   it('keeps readers read-only according to their existing permissions', () => {
     mocks.role='reader'; mount();

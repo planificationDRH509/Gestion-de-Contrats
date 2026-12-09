@@ -115,6 +115,11 @@
 .lists-field .textarea { min-height: 100px; resize: vertical; }
 .lists-create-fields { display: grid; grid-template-columns: 1fr 1.5fr; }
 .lists-create-fields .lists-error { grid-column: 1 / -1; }
+.lists-nif-column { grid-column: 1 / -1; display: grid; gap: 8px; min-width: 0; }
+.lists-nif-column .textarea { min-height: 62px; font-family: inherit; }
+.lists-nif-column details, .lists-nif-column > p { color: var(--ink-muted); font-size: 12px; }
+.lists-nif-column summary { width: fit-content; cursor: pointer; }
+.lists-nif-column details > p { margin-top: 4px; max-height: 6em; overflow: auto; overflow-wrap: anywhere; }
 .lists-add-select-all { display: flex; gap: 10px; align-items: center; font-size: 12px; }
 .lists-add-select-all span { margin-left: auto; color: var(--ink-muted); }
 .lists-candidates { overflow: auto; max-height: 45dvh; border-top: 1px solid var(--border); }
@@ -170,3 +175,14 @@
   .lists-history article { grid-template-columns: 30px minmax(0, 1fr); }
   .lists-history article time { grid-column: 2; }
 }
+
+.lists-wait-panel, .lists-wait-prompt { border: 1px solid var(--border); border-radius: 12px; padding: 12px 16px; background: var(--panel); color: var(--ink); }
+.lists-wait-panel summary { cursor: pointer; font-size: 13px; font-weight: 600; }
+.lists-wait-prompt { position: fixed; right: 24px; bottom: 20px; z-index: 80; width: min(440px, 90vw); box-shadow: var(--shadow-premium); }
+.lists-wait-prompt > header { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 14px; }
+.lists-wait-rows { list-style: none; margin: 0; padding: 0; max-height: 36vh; overflow: auto; }
+.lists-wait-rows li { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 10px; padding: 10px 0; border-top: 1px solid var(--border-soft); }
+.lists-wait-rows li > div:first-child { display: grid; gap: 3px; font-size: 13px; }
+.lists-wait-rows li span { font-size: 12px; color: var(--ink-muted); }
+.lists-wait-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.lists-wait-actions .btn { min-height: 32px; font-size: 12px; }

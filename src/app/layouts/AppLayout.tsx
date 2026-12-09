@@ -10,6 +10,7 @@ import {
   syncSupabaseWorkspace
 } from "../../data/supabase/supabaseProvider";
 import { useAuth } from "../../features/auth/auth";
+import { PendingNifNotifications } from "../../features/lists/PendingListNifs";
 import { GlobalContractSearch } from "../components/GlobalContractSearch";
 import { SessionLockScreen } from "../../features/auth/SessionLockScreen";
 import { flushPrivateTaskOutbox } from "../../features/tasks/privateTaskSync";
@@ -290,6 +291,7 @@ export function AppLayout() {
           <Outlet />
         </main>
       </div>
+      {!isLocked && !location.pathname.endsWith("/contrats/print") && <PendingNifNotifications />}
       {!isLocked ? <GlobalContractSearch /> : null}
       {isLocked ? <SessionLockScreen /> : null}
     </div>

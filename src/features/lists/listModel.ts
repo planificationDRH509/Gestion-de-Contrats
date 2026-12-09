@@ -19,6 +19,7 @@ export type ContractList = {
   version: number;
   createdAt: string;
   members: ListMember[];
+  pendingNifs?: string[];
   history: { at: string; actor: string; action: string; reason?: string }[];
 };
 export type ListOperation = {
@@ -27,6 +28,9 @@ export type ListOperation = {
   durationMonths?: number;
   visaNumber?: string;
   contractIds?: string[];
+  onlyUnassigned?: boolean;
+  pendingNifs?: string[];
+  resolveNif?: string;
   version?: number;
   reason?: string;
 };

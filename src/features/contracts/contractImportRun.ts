@@ -1,7 +1,9 @@
+import { ImportStorageError, importStorageFailure, withImportStorage, type ImportRecord } from "../../data/local/contractImportStorage";
+import { withBrowserLock } from "../../lib/browserLock";
 import { migrateLegacyDraft } from "../../lib/drafts";
 import { creationDraftId, readDraftsCache } from "../settings/draftsCache";
 import { readSalaryGridCache } from "../salary-grid/salaryGridCache";
-import { loadImportBatch, recordImportEntry } from "./contractImportBatch";
+import { loadImportEntry, recordImportEntry } from "./contractImportBatch";
 import type { DataProvider } from "../../data/dataProvider";
 import type { Contract, CreateContractInput, UpdateContractInput, UpsertApplicantInput } from "../../data/types";
 import { identityDigits, FiscalYearDuplicateError } from "../../data/contractIdentity";
@@ -9,7 +11,7 @@ import { readSkippedContractIds } from "../../data/local/skipDuplicateContract";
 import { getContractFiscalYear } from "../../lib/contractDateFilters";
 import { createId } from "../../lib/uuid";
 import { migrateLegacyContract, readMinistersCache } from "../settings/ministersCache";
-import { findImportDuplicate, getContractImportIdentityIssues, type ContractImportDraft } from "./contractImport";
+import { getContractImportIdentityIssues, indexImportDuplicates, type ContractImportDraft } from "./contractImport";
 
 export type ContractImportProgress = { phase: "applicants" | "contracts"; completed: number; total: number };
 export type ImportRowResult = { contractId: string; contract?: Contract; error?: string; skipped?: boolean };
@@ -22,8 +24,8 @@ export type ImportRunInput = {
   fiscalYear: string;
   rows: ContractImportDraft[];
   onProgress?: (progress: ContractImportProgress) => void;
-  onDossierCreated?: (dossierId: string) => void;
-  onRowResult?: (result: ImportRowResult) => void;
+  onDossierCreated?: (dossierId: string) => void | Promise<void>;
+  onRowResult?: (result: ImportRowResult) => void | Promise<void>;
 };
 
 type ImportProvider = Pick<DataProvider, "applicants" | "contracts" | "dossiers">;
@@ -36,17 +38,22 @@ export async function loadImportContracts(provider: Pick<DataProvider, "contract
 // reuses both the same ID and payload, even if the response was lost.
 function journalKey(workspaceId: string, id: string) { return `contract_import_request:${workspaceId}:${id}`; }
 type ImportRequest = CreateContractInput & { duplicateUpdate?: UpdateContractInput; applicantUpdate?: UpsertApplicantInput };
-export function readImportRequest(workspaceId: string, id: string): ImportRequest | null {
-  const raw = localStorage.getItem(journalKey(workspaceId, id));
-  return raw ? migrateLegacyDraft(migrateLegacyContract(JSON.parse(raw) as CreateContractInput)) : null;
+export async function readImportRequest(workspaceId: string, id: string): Promise<ImportRequest | null> {
+  return withImportStorage(async store => {
+    const request = await store.read<ImportRequest>(journalKey(workspaceId, id));
+    return request ? migrateLegacyDraft(migrateLegacyContract(request)) : null;
+  });
 }
-export function confirmImportReceipt(workspaceId: string, id: string) {
-  localStorage.removeItem(journalKey(workspaceId, id));
+export async function loadImportRequests(workspaceId: string): Promise<Map<string, ImportRequest>> {
+  return withImportStorage(async store => new Map<string, ImportRequest>((await store.list<ImportRequest>(`contract_import_request:${workspaceId}:`))
+    .map(({ value }) => [value.id!, migrateLegacyDraft(migrateLegacyContract(value))])));
+}
+export async function confirmImportReceipt(workspaceId: string, id: string) {
+  await withImportStorage(store => store.write([], [journalKey(workspaceId, id)]));
 }
 
-function saveRequest(input: ImportRequest) {
-  try { localStorage.setItem(journalKey(input.workspaceId, input.id!), JSON.stringify(input)); }
-  catch { throw new Error("Impossible de sauvegarder la reprise de l’import. Libérez de l’espace avant de réessayer."); }
+async function saveRequest(input: ImportRequest) {
+  await withImportStorage(store => store.write([{ key: journalKey(input.workspaceId, input.id!), value: input }]));
 }
 
 async function duplicateUpdateApplied(provider: ImportProvider, contract: Contract | null | undefined, request: ImportRequest) {
@@ -75,86 +82,103 @@ function previousContractNote(contract: Contract) {
 }
 
 export async function runContractImport(provider: ImportProvider, input: ImportRunInput) {
+  return withBrowserLock(`contract-import-run:${input.workspaceId}`, () => runImport(provider, input));
+}
+
+async function runImport(provider: ImportProvider, input: ImportRunInput) {
   const drafts = readDraftsCache();
   const salaryGrid = readSalaryGridCache() ?? [];
   const registry = readMinistersCache();
   const minister = registry?.ministers.find(m => m.id === registry.currentMinisterId);
   const { workspaceId, responsibleUserId, fiscalYear, onRowResult, onProgress } = input;
-  const record = (rowId: string, values: Parameters<typeof recordImportEntry>[4]) => {
-    if (input.batchId && input.userId) recordImportEntry(workspaceId, input.userId, input.batchId, rowId, values);
+  const preparedIds = new Set<string>();
+  const record = async (rowId: string, values: Parameters<typeof recordImportEntry>[4], additional: ImportRecord[] = []) => {
+    if (input.batchId && input.userId) {
+      await recordImportEntry(workspaceId, input.userId, input.batchId, rowId, values, additional);
+      preparedIds.add(rowId);
+    }
   };
-  const receipt = (rowId: string, contract: Contract) => {
-    const prepared = input.batchId && input.userId && loadImportBatch(workspaceId, input.userId, input.batchId)?.entries.some(entry => entry.rowId === rowId);
-    if (prepared) record(rowId, { after: contract });
-    onRowResult?.({ contractId: rowId, contract });
+  const receipt = async (rowId: string, contract: Contract) => {
+    const prepared = preparedIds.has(rowId) || (input.batchId && input.userId && (await loadImportEntry(workspaceId, input.userId, input.batchId, rowId)));
+    if (prepared) await record(rowId, { after: contract });
+    await onRowResult?.({ contractId: rowId, contract });
+    onProgress?.({ phase: "contracts", completed: contracts.length + skipped.length, total: rows.length });
   };
   const rows = input.rows.map(row => ({ ...row, contractId: row.contractId || createId() }));
   const contracts: Contract[] = [];
   const failures: ImportRowResult[] = [];
   const skipped: ImportRowResult[] = [];
-  const ignore = (contractId: string) => {
+  const ignore = async (contractId: string) => {
     const result = { contractId, skipped: true };
     skipped.push(result);
-    confirmImportReceipt(workspaceId, contractId);
-    onRowResult?.(result);
+    await onRowResult?.(result);
+    await confirmImportReceipt(workspaceId, contractId);
   };
-  if (!rows.length) return { contracts, failures, skipped };
+  if (!rows.length) return { contracts, failures, skipped, interrupted: undefined };
   const [applicants, previousContracts] = await Promise.all([
     provider.applicants.findManyByNifOrNinu(workspaceId, rows.map(row => row.nif), rows.flatMap(row => row.ninu ? [row.ninu] : [])),
     loadImportContracts(provider, workspaceId)
   ]);
   const recovered = new Map(previousContracts.map(contract => [contract.id, contract]));
   // getByIds also finds a saved request that was omitted by a stale list.
-  const attemptedIds = rows.filter(row => readImportRequest(workspaceId, row.contractId)).map(row => row.contractId);
+  const requests = await loadImportRequests(workspaceId);
+  const attemptedIds = rows.filter(row => requests.has(row.contractId)).map(row => row.contractId);
   if (attemptedIds.length) {
     for (const contract of await provider.contracts.getByIds(attemptedIds, workspaceId)) recovered.set(contract.id, contract);
   }
   const skippedContractIds = readSkippedContractIds(workspaceId);
-  const pending = rows.filter(row => {
-    if (skippedContractIds.has(row.contractId)) { ignore(row.contractId); return false; }
-    const request = readImportRequest(workspaceId, row.contractId);
-    if (request?.duplicateUpdate) return true; // An existing ID alone is never an update receipt.
+  const pending: typeof rows = [];
+  for (const row of rows) {
+    if (skippedContractIds.has(row.contractId)) { await ignore(row.contractId); continue; }
+    const request = requests.get(row.contractId);
+    if (request?.duplicateUpdate) { pending.push(row); continue; } // An existing ID alone is never an update receipt.
     const contract = recovered.get(row.contractId);
-    if (!contract) return true;
+    if (!contract) { pending.push(row); continue; }
     if (contract.deletedAt || contract.workspaceId !== workspaceId || identityDigits(contract.nif || contract.applicantId) !== identityDigits(row.nif) || getContractFiscalYear(contract) !== fiscalYear) {
       const failure = { contractId: row.contractId, error: `Ligne ${row.sourceRowNumber ?? ""} : la référence de reprise correspond à un autre contrat.` };
       failures.push(failure);
-      onRowResult?.(failure);
-      return false;
+      await onRowResult?.(failure);
+      continue;
     }
     contracts.push(contract);
-    receipt(row.contractId, contract);
-    return false;
-  });
+    await receipt(row.contractId, contract);
+  }
   const issues = getContractImportIdentityIssues(pending.map(row => row.duplicateResolution?.action === "keep" ? { nif: "", ninu: null } : row), applicants);
   const seenNifs = new Set<string>();
   const blockedIds = new Set<string>();
-  pending.forEach((row, index) => {
+  const applicantsByNif = new Map<string, typeof applicants[number]>();
+  for (const applicant of applicants) {
+    const key = identityDigits(applicant.nif || applicant.id);
+    if (!applicantsByNif.has(key)) applicantsByNif.set(key, applicant);
+  }
+  const duplicateFor = indexImportDuplicates(previousContracts, fiscalYear);
+  for (const [index, row] of pending.entries()) {
     const key = identityDigits(row.nif);
     const errors = [...issues[index].errors];
-    const duplicate = previousContracts.find(contract => !contract.deletedAt && identityDigits(contract.nif || contract.applicantId) === key && getContractFiscalYear(contract) === fiscalYear && contract.id !== row.contractId);
+    const duplicate = duplicateFor(row);
     if ((duplicate && !row.duplicateResolution) || (key && seenNifs.has(key))) {
       blockedIds.add(row.contractId);
-      ignore(row.contractId);
-      return;
+      await ignore(row.contractId);
+      continue;
     }
     if (key) seenNifs.add(key);
     if (row.duplicateResolution && (!duplicate || duplicate.id !== row.duplicateResolution.contractId)) errors.push("Le contrat en doublon a changé. Choisissez à nouveau le contrat à conserver.");
-    const request = readImportRequest(workspaceId, row.contractId);
+    const request = requests.get(row.contractId);
     if (request && (request.annee_fiscale !== fiscalYear || identityDigits(request.nif) !== key)) errors.push("Les références de cette ligne ne correspondent plus à la tentative précédente.");
     if (errors.length) {
       blockedIds.add(row.contractId);
       const failure = { contractId: row.contractId, error: `Ligne ${row.sourceRowNumber ?? index + 1} : ${errors.join(" ")}` };
       failures.push(failure);
-      onRowResult?.(failure);
+      await onRowResult?.(failure);
     }
-  });
+  }
   let dossierId = input.dossierId;
   let createdDossierId: string | null = null;
   const dossierJournalKey = `contract_import_dossier:${workspaceId}:${rows[0].contractId}`;
   let uncertainOutcome = false;
+  let interrupted: string | undefined;
   for (const row of pending.filter(row => !blockedIds.has(row.contractId))) {
-    let request = readImportRequest(workspaceId, row.contractId);
+    let request = requests.get(row.contractId);
     try {
       // Recover a lost acknowledgement before writing anything again.
       if (request) {
@@ -163,14 +187,14 @@ export async function runContractImport(provider: ImportProvider, input: ImportR
         catch (error) { uncertainOutcome = true; throw error; }
         if (saved && (!request.duplicateUpdate || await duplicateUpdateApplied(provider, saved, request))) {
           contracts.push(saved);
-          receipt(row.contractId, saved);
+          await receipt(row.contractId, saved);
           continue;
         }
         dossierId = request.dossierId ?? dossierId;
       }
-      const existing = applicants.find(applicant => identityDigits(applicant.nif || applicant.id) === identityDigits(row.nif));
+      const existing = applicantsByNif.get(identityDigits(row.nif));
       if (!request) {
-        const duplicate = row.duplicateResolution ? findImportDuplicate(row, previousContracts, fiscalYear) : undefined;
+        const duplicate = row.duplicateResolution ? duplicateFor(row) : undefined;
         // Keep a snapshot before the shared applicant record is updated.
         const oldNote = duplicate && row.duplicateResolution?.action === "replace" ? previousContractNote(duplicate) : "";
         onProgress?.({ phase: "applicants", completed: contracts.length, total: rows.length });
@@ -179,15 +203,18 @@ export async function runContractImport(provider: ImportProvider, input: ImportR
           const names = new Set((await provider.dossiers.list(workspaceId)).filter(dossier => !dossier.deletedAt).map(dossier => dossier.name.toLocaleLowerCase()));
           let name = baseName;
           for (let suffix = 2; names.has(name.toLocaleLowerCase()); suffix++) name = `${baseName} (${suffix})`;
-          const requestedId = localStorage.getItem(dossierJournalKey) || createId();
-          localStorage.setItem(dossierJournalKey, requestedId);
+          const requestedId = await withImportStorage(async store => {
+            const id = await store.read<string>(dossierJournalKey) || createId();
+            await store.write([{ key: dossierJournalKey, value: id }]);
+            return id;
+          });
           const previous = await provider.dossiers.getById(requestedId);
           const dossierInput = { id: requestedId, workspaceId, name, createdBy: responsibleUserId };
           const dossier = previous && !previous.deletedAt ? previous : await provider.dossiers.create(dossierInput);
           dossierId = dossier.id;
           // Some providers reuse an existing same-name folder. Never delete it.
           if (dossier.id === requestedId) createdDossierId = dossier.id;
-          input.onDossierCreated?.(dossier.id);
+          await input.onDossierCreated?.(dossier.id);
         }
         const draftId = creationDraftId({ ...row, annee_fiscale: fiscalYear }, drafts, salaryGrid);
         request = {
@@ -216,14 +243,15 @@ export async function runContractImport(provider: ImportProvider, input: ImportR
           nif: row.nif, ninu: row.ninu, address: row.address, phone: row.phone,
           createdBy: existing ? existing.createdBy : responsibleUserId
         };
-        record(row.contractId, { before: duplicate ?? null, beforeApplicant: request.applicantUpdate ? existing : undefined });
-        saveRequest(request);
+        if (input.batchId && input.userId) {
+          await record(row.contractId, { before: duplicate ?? null, beforeApplicant: request.applicantUpdate ? existing : undefined }, [{ key: journalKey(workspaceId, row.contractId), value: request }]);
+        } else await saveRequest(request);
       }
       if (request.applicantUpdate) {
         try {
           const savedApplicant = await provider.applicants.upsert({ ...request.applicantUpdate,
             ...(!request.duplicateUpdate ? { importContractId: row.contractId } : {}) });
-          record(row.contractId, { afterApplicant: savedApplicant });
+          await record(row.contractId, { afterApplicant: savedApplicant });
         }
         catch (error) {
           throw error;
@@ -244,6 +272,8 @@ export async function runContractImport(provider: ImportProvider, input: ImportR
         }
       }
       catch (error) {
+        const storageError = importStorageFailure(error);
+        if (storageError) throw storageError;
         let saved: Contract | null;
         try { saved = await provider.contracts.getById(request.duplicateUpdate?.id ?? row.contractId); }
         catch {
@@ -251,27 +281,33 @@ export async function runContractImport(provider: ImportProvider, input: ImportR
           throw error;
         }
         if (!saved || (request.duplicateUpdate && !await duplicateUpdateApplied(provider, saved, request))) {
-          if (!request.duplicateUpdate) localStorage.removeItem(journalKey(workspaceId, row.contractId));
+          if (!request.duplicateUpdate) await confirmImportReceipt(workspaceId, row.contractId);
           throw error;
         }
         contract = saved;
       }
       if (readSkippedContractIds(workspaceId).has(contract.id)) {
-        ignore(row.contractId);
+        await ignore(row.contractId);
         continue;
       }
       contracts.push(contract);
-      receipt(row.contractId, contract);
+      await receipt(row.contractId, contract);
     } catch (error) {
+      const storageError = importStorageFailure(error);
+      if (storageError) { interrupted = storageError.message; uncertainOutcome = true; break; }
       if (error instanceof FiscalYearDuplicateError && !request?.duplicateUpdate) {
-        ignore(row.contractId);
+        await ignore(row.contractId);
         onProgress?.({ phase: "contracts", completed: contracts.length + skipped.length, total: rows.length });
         continue;
       }
       const failure = { contractId: row.contractId, error: `Ligne ${row.sourceRowNumber ?? ""} — ${error instanceof Error ? error.message : "Échec de l’enregistrement."}` };
       if (request?.duplicateUpdate) uncertainOutcome = true;
       failures.push(failure);
-      onRowResult?.(failure);
+      try { await onRowResult?.(failure); }
+      catch (storageError) {
+        if (!(storageError instanceof ImportStorageError)) throw storageError;
+        interrupted = storageError.message; uncertainOutcome = true; break;
+      }
     }
     onProgress?.({ phase: "contracts", completed: contracts.length, total: rows.length });
   }
@@ -281,10 +317,13 @@ export async function runContractImport(provider: ImportProvider, input: ImportR
       const createdDossier = await provider.dossiers.getById(createdDossierId);
       if (createdDossier?.id === createdDossierId && contents.total === 0 && contents.items.length === 0) {
         await provider.dossiers.delete(createdDossierId, workspaceId);
-        localStorage.removeItem(dossierJournalKey);
-        input.onDossierCreated?.("");
+        await withImportStorage(store => store.write([], [dossierJournalKey]));
+        await input.onDossierCreated?.("");
       }
     } catch { /* Keep the dossier when emptiness cannot be established. */ }
   }
-  return { contracts, failures, skipped };
+  if (!interrupted && !uncertainOutcome && !failures.length) {
+    await withImportStorage(store => store.write([], [dossierJournalKey]));
+  }
+  return { contracts, failures, skipped, interrupted };
 }

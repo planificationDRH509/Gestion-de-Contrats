@@ -66,6 +66,29 @@ it('overlays an edit over a delayed server response, including an empty cache', 
   expect(readSalaryGridCache()?.[0].notes).toBe('pending');
 });
 
+it('keeps the contract level setting per entry across offline edits, reload and acknowledgement', async () => {
+  const first = seed.find(entry => entry.masculine === 'Messager 1')!;
+  const second = seed.find(entry => entry.masculine === 'Messager 2')!;
+  cacheSalaryGrid([first, second]);
+  Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
+  const view = renderHook(() => useSalaryGrid(), {wrapper});
+  await act(async () => { await view.result.current.save({ ...second, showLevelInContract: true }); });
+  expect(getPendingOutbox()[0].payload.patches).toEqual([
+    { id: second.id, before: second, after: { ...second, version: second.version + 1, showLevelInContract: true } }
+  ]);
+  view.unmount();
+  client.clear();
+  const restored = renderHook(() => useSalaryGrid(), {wrapper});
+  const enabled = restored.result.current.entries.find(entry => entry.id === second.id)!;
+  expect(enabled.showLevelInContract).toBe(true);
+  expect(restored.result.current.entries.find(entry => entry.id === first.id)?.showLevelInContract).toBeFalsy();
+  Object.defineProperty(navigator, 'onLine', { configurable: true, value: true });
+  mocks.rpc.mockResolvedValue({ data: [first, enabled], error: null });
+  await act(async () => { await syncSupabaseOutbox(); });
+  expect(getPendingOutbox()).toHaveLength(0);
+  expect(readSalaryGridCache()?.find(entry => entry.id === second.id)?.showLevelInContract).toBe(true);
+});
+
 it.each([true, false])('reads cached suggestions and durably learns new values without a server (online: %s)', async online => {
   Object.defineProperty(navigator, 'onLine', { configurable: true, value: online });
   const repo = createSupabaseProvider().suggestions;

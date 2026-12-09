@@ -1,6 +1,6 @@
 import { extractDraftStyles } from "../settings/draftStyles";
 import { useDrafts } from "../settings/draftsApi";
-import { resolveContractDraft, usesSalaryGridDraft } from "./contractDraftSelection";
+import { resolveContractDraft, salaryGridForDocuments } from "./contractDraftSelection";
 import { ContractMandateAlert } from "./ContractMandateAlert";
 import { ContractTemplateBody } from "./ContractTemplateBody";
 import { useSalaryGrid } from "../salary-grid/salaryGridApi";
@@ -40,7 +40,9 @@ export function ContractDocuments({
   pageSelection?: ContractPageSelection;
   forceLegacyDraft?: boolean;
 }) {
-  const { data: salaryGrid, entries: salaryEntries, error: salaryError } = useSalaryGrid();
+  const { data: grid, error: salaryError, fetchStatus } = useSalaryGrid();
+  const gridUnavailable = Boolean(salaryError) || fetchStatus === "paused";
+  const salaryGrid = salaryGridForDocuments(contracts, grid, gridUnavailable, forceLegacyDraft);
   const { registry, error: ministersError } = useMinisters();
   const { data: institutions } = useInstitutions(workspaceId);
   const { rules: prepositions } = useInstitutionPrepositions();
@@ -51,6 +53,7 @@ export function ContractDocuments({
   );
 
   const documents = useMemo(() => {
+    if (!salaryGrid) return [];
     const renderedDrafts = new Map<string, ReturnType<typeof extractDraftStyles>>();
     return contracts.map((contract, index) => {
       const minister = findContractMinister(contract, registry);
@@ -59,13 +62,13 @@ export function ContractDocuments({
       const firstOfDraft = !renderedDrafts.has(draft.id);
       const template = renderedDrafts.get(draft.id) ?? extractDraftStyles(draft);
       renderedDrafts.set(draft.id, template);
-      const variables = buildTemplateVariables(contract, salaryEntries, institutions, prepositions, minister);
+      const variables = buildTemplateVariables(contract, salaryGrid, institutions, prepositions, minister);
       return { id: contract.id, contract, minister, draft, css: firstOfDraft ? template.css : undefined, html: renderTemplate(template.html, variables as Record<string, string>) };
     });
-  }, [contracts, selectedDrafts, salaryEntries, institutions, prepositions, registry]);
+  }, [contracts, selectedDrafts, salaryGrid, institutions, prepositions, registry]);
 
-  if (!forceLegacyDraft && !salaryGrid && contracts.some(usesSalaryGridDraft)) {
-    return <p role="status">{salaryError ? "Grille salariale indisponible." : "Chargement de la grille salariale…"}</p>;
+  if (!salaryGrid) {
+    return <p role="status">{gridUnavailable ? "Grille salariale indisponible." : "Chargement de la grille salariale…"}</p>;
   }
   if (selectedDrafts.some(draft => !draft)) return <p role="alert">{draftsError ? "Impossible de charger le draft de ce contrat." : "Chargement des drafts…"}</p>;
 

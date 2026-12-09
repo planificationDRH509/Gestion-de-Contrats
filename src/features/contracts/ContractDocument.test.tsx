@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Contract } from "../../data/types";
 
 const mocks = vi.hoisted(() => ({
-  salary: vi.fn(() => ({ entries: [] })),
+  salary: vi.fn((): { data: unknown[] | undefined; error?: Error; fetchStatus?: string } => ({ data: [] })),
   institutions: vi.fn(() => ({ data: [] })),
   prepositions: vi.fn(() => ({ rules: [] })),
   drafts: vi.fn(() => ({ registry: { currentDraftId: "contract-reference-v1", drafts: [{ id: "contract-reference-v1", name: "Original", html: "<p>{{name}}</p>", css: "p { color: black; }" }, { id: "next", name: "Suivant", html: "<h2>{{name}}</h2>", css: "h2 { color: blue; }" }] } })),
@@ -23,6 +23,27 @@ import { ContractDocuments } from "./ContractDocument";
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 describe("ContractDocuments", () => {
+  it("waits for salary grade preferences before rendering the legacy model", () => {
+    const contracts = [{ id: "old", annee_fiscale: "2025-2026" }] as Contract[];
+    mocks.salary.mockReturnValueOnce({ data: undefined });
+    const view = render(<ContractDocuments contracts={contracts} workspaceId="w" forceLegacyDraft />);
+    expect(view.container.querySelector(".contract-document")).toBeNull();
+    view.rerender(<ContractDocuments contracts={contracts} workspaceId="w" forceLegacyDraft />);
+    expect(view.container.querySelector("#print-contract-old")).toBeInTheDocument();
+  });
+  it("keeps legacy printing available without a cached grid after a failure or offline pause", () => {
+    const old = [{ id: "old", annee_fiscale: "2025-2026" }] as Contract[];
+    const recent = [{ id: "recent", annee_fiscale: "2026-2027" }] as Contract[];
+    mocks.salary.mockReturnValueOnce({ data: undefined, fetchStatus: "paused" });
+    const view = render(<ContractDocuments contracts={old} workspaceId="w" />);
+    expect(view.container.querySelector("#print-contract-old")).toBeInTheDocument();
+    mocks.salary.mockReturnValueOnce({ data: undefined, error: new Error("offline") });
+    view.rerender(<ContractDocuments contracts={recent} workspaceId="w" />);
+    expect(view.container.querySelector(".contract-document")).toBeNull();
+    mocks.salary.mockReturnValueOnce({ data: undefined, error: new Error("offline") });
+    view.rerender(<ContractDocuments contracts={recent} workspaceId="w" forceLegacyDraft />);
+    expect(view.container.querySelector("#print-contract-recent")).toBeInTheDocument();
+  });
   it("renders mixed drafts with independent scoped styles and keeps unresolved drafts out of print", () => {
     const contracts = [{ id: "old", draftId: "contract-reference-v1" }, { id: "new", draftId: "next" }] as Contract[];
     const view = render(<ContractDocuments contracts={contracts} workspaceId="w" />);

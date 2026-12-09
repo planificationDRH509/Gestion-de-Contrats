@@ -221,11 +221,17 @@ test('prints each 2026 draft and its gender variants on four pages with no orpha
     { prenom: 'Claude', nom: 'PIERRE' },
     { prenom: 'Dominique Jean-François', nom: 'SAINT-FLEUR DESROSIERS JEAN-BAPTISTE' }
   ];
+  const salaryGrid = CONTRACT_DRAFTS_2026.map((draft, index) => ({
+    id: `grade-${index}`, masculine: ['Messager 2', 'Conseiller 2', 'Assistant administratif 2'][index],
+    feminine: ['Messagère 2', 'Conseillère 2', 'Assistante administrative 2'][index],
+    category: draft.name, jobType: 'Technique', draftId: draft.id, salaries: [45500.75],
+    aliases: [], notes: '', source: '', sourceRows: [], active: true, version: 1, showLevelInContract: true
+  }));
   const contracts = CONTRACT_DRAFTS_2026.flatMap((draft, index) => ['Femme', 'Homme'].map((gender, variant) => ({
     id_contrat: `draft-${index}-${variant}`,
     workspace_id: 'workspace_default', nif: `100-200-30${index}-${variant}`, draft_id: LEGACY_DRAFT.id, ministre_id: LEGACY_MINISTER.id,
     status: 'saisie', duree_contrat: 6, annee_fiscale: '2026-2027', salaire_en_chiffre: 45500.75,
-    titre: [variant ? 'Messager' : 'Messagère', 'Membre de cabinet', 'Assistant administratif'][index],
+    titre: salaryGrid[index].masculine,
     lieu_affectation: variant ? 'aux Services départementaux de santé' : 'Direction de l’Organisation des Services de Santé',
     created_at: '2026-12-01T12:00:00Z', updated_at: '2026-12-01T12:00:00Z', deleted_at: null, contract_tags: [],
     identification: { ...names[(index + variant) % names.length], sexe: gender, ninu: `10020030${index}${variant}`, adresse: '12, Rue des Palmes, Port-au-Prince' }
@@ -241,6 +247,7 @@ test('prints each 2026 draft and its gender variants on four pages with no orpha
     if (path.endsWith('/app_users')) body = { role: 'admin' };
     if (path.endsWith('/read_ministers')) body = { ministers: [LEGACY_MINISTER], currentMinisterId: LEGACY_MINISTER.id };
     if (path.endsWith('/read_contract_drafts')) body = registry;
+    if (path.endsWith('/read_salary_grid')) body = salaryGrid;
     if (path.endsWith('/contrat')) body = contracts;
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body), headers: { 'content-range': `0-${Array.isArray(body) ? Math.max(0, body.length - 1) : 0}/${Array.isArray(body) ? body.length : 1}` } });
   });
@@ -316,16 +323,19 @@ test('prints each 2026 draft and its gender variants on four pages with no orpha
     }
     const feminine = contract.identification.sexe === 'Femme';
     await expect(sheets.first()).toContainText(`${feminine ? 'Madame' : 'Monsieur'} ${contract.identification.prenom} ${contract.identification.nom}`);
-    if (contract.titre !== 'Membre de cabinet') {
+    const salaryEntry = salaryGrid.find(entry => entry.masculine === contract.titre)!;
+    const titleWithLevel = (feminine ? salaryEntry.feminine : salaryEntry.masculine).replace(' 2', ' II');
+    await expect(sheets.first().getByText(/^L’Employeur engage /)).toContainText(titleWithLevel);
+    if (draftId !== CONTRACT_DRAFT_IDS_2026.cabinet) {
       const subjectAndVerb = feminine ? 'la Direction de l’Organisation des Services de Santé a besoin' : 'les Services départementaux de santé ont besoin';
       const complement = feminine ? 'de la Direction de l’Organisation des Services de Santé' : 'des Services départementaux de santé';
       await expect(sheets.first()).toContainText(`Considérant que ${subjectAndVerb}`);
       await expect(sheets.first().getByText(/^L’Employeur engage /)).toContainText(`au sein ${complement}.`);
       await expect(document).toContainText(`avec la mission ${complement} ou`);
     }
-    if (contract.titre === 'Assistant administratif') {
+    if (draftId === CONTRACT_DRAFT_IDS_2026.other) {
       await expect(sheets.first().getByText(/^L’Employeur engage /)).toHaveText(
-        /à titre d['’]Assistant(?:e)? administrati(?:f|ve), au sein /
+        /à titre d['’]Assistant(?:e)? administrati(?:f|ve) II, au sein /
       );
     }
     await expect(sheets.last()).toContainText('45,500.75');

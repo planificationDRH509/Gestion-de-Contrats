@@ -18,6 +18,16 @@ export function usesSalaryGridDraft(contract: Pick<DraftContractFields, "annee_f
   return (contractDraftFiscalStart(contract) ?? 0) >= FIRST_FISCAL_YEAR_WITH_GRID_DRAFTS;
 }
 
+const emptyGrid: SalaryGridEntry[] = [];
+
+export function salaryGridForDocuments(
+  contracts: DraftContractFields[], grid: SalaryGridEntry[] | undefined, unavailable: boolean, forceLegacy: boolean
+) {
+  if (grid) return grid;
+  // The legacy draft can still print its historical wording when the grid cannot be loaded.
+  return unavailable && (forceLegacy || !contracts.some(usesSalaryGridDraft)) ? emptyGrid : undefined;
+}
+
 export function fiscalContractDraftId(
   fiscalStart: number,
   contract: Pick<DraftContractFields, "position" | "salaryNumber">,

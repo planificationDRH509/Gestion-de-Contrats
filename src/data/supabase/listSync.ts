@@ -18,7 +18,8 @@ export async function syncQueuedList(item: OutboxItem): Promise<void> {
   if (!user?.taskSessionToken || user.id !== payload.actorId || user.workspaceId !== item.workspaceId) {
     throw new Error("Reconnectez le compte ayant modifié ces lots pour les synchroniser.");
   }
-  const { error } = await getSupabaseClient().rpc("sync_contract_list", {
+  const hasWaits = Boolean(payload.operation.pendingNifs?.length || payload.operation.resolveNif);
+  const { error } = await getSupabaseClient().rpc(hasWaits ? "sync_pending_contract_list" : "sync_contract_list", {
     p_session_token: user.taskSessionToken, p_workspace_id: item.workspaceId,
     p_request_id: item.id, p_operation: payload.operation as Json,
     p_expected_lists: payload.expectedLists as Json,

@@ -1,3 +1,4 @@
+import "../../test/importStorage";
 import type { PropsWithChildren } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderHook } from "@testing-library/react";
@@ -33,7 +34,7 @@ beforeEach(() => {
 });
 
 describe("import value priority", () => {
-  it("compares old and new values and applies a chosen old value to the validated import", () => {
+  it("compares old and new values and applies a chosen old value to the validated import", async () => {
     const rows = importedRows();
     const differences = getImportDifferences(rows, [applicant], []).get(rows[0].id)!;
     expect(differences).toContainEqual({ field: "address", oldValue: "Ancienne adresse", newValue: "Nouvelle adresse" });

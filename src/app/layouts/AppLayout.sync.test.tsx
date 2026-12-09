@@ -12,6 +12,7 @@ vi.mock("./Sidebar", () => ({ Sidebar: ({ onSync, onResizeStart }: { onSync: () 
   <button onClick={onSync}>Synchroniser</button>
   <button onMouseDown={onResizeStart}>Redimensionner</button>
 </> }));
+vi.mock("../../features/lists/PendingListNifs", () => ({ PendingNifNotifications: () => null }));
 vi.mock("../components/GlobalContractSearch", () => ({ GlobalContractSearch: () => null }));
 vi.mock("../../features/auth/SessionLockScreen", () => ({ SessionLockScreen: () => null }));
 import { AppLayout } from "./AppLayout";

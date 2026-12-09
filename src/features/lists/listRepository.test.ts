@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { initializeContractLists, mutateContractList, readContractLists } from "../../../server/contractLists";
 import { migrateSalaryText } from "../../../server/salaryTextMigration";
 import { listName, listTotals, sortedMembers, type ContractList } from "./listModel";
+import { getFiscalYearForDate } from "../../lib/contractFiscalYear";
 
 let db: SqliteDatabase;
 const admin = { name: "Test Admin", role: "admin" };
@@ -23,7 +24,10 @@ beforeEach(() => {
     INSERT INTO identification VALUES('n1','LOUIS','Louvens','Homme','A',NULL,NULL),('n2','ÉTIENNE','Ana','Femme','B',NULL,NULL),('n3','ZÉPHIR','Luc','Homme','C',NULL,NULL);
     CREATE TABLE contrat(id_contrat TEXT PRIMARY KEY,workspace_id TEXT, nif TEXT REFERENCES identification(nif), duree_contrat INTEGER, salaire_en_chiffre REAL,salaire TEXT,titre TEXT,lieu_affectation TEXT,annee_fiscale TEXT, deleted_at TEXT, status TEXT);
     INSERT INTO contrat VALUES('c1','w','n1',6,100.10,'Cent','Poste','Lieu','2025-2026',NULL,'saisie'),('c2','w','n2',6,200.20,'Deux cents','Poste','Lieu','2025-2026',NULL,'saisie'),('c3','w','n3',12,300,'Trois cents','Poste','Lieu','2025-2026',NULL,'saisie');
+    ALTER TABLE contrat ADD COLUMN created_at TEXT;
   `);
+  const now = new Date();
+  db.prepare("UPDATE contrat SET annee_fiscale=?, created_at=?").run(getFiscalYearForDate(now), now.toISOString());
   migrateSalaryText(db);
   initializeContractLists(db);
 });
@@ -60,6 +64,34 @@ describe("contract lists", () => {
     expect(readContractLists(db,'w')).toHaveLength(1);
     expect(()=>act({action:'create',durationMonths:6,contractIds:[]})).toThrow(/Sélectionnez/);
     expect(readContractLists(db,'w')).toHaveLength(1);
+  });
+  it("rolls back pasted selections when a contract has since joined another lot", () => {
+    const source = create();
+    const target = create();
+    const selection = { contractIds: ["c2", "c1"], onlyUnassigned: true };
+    assign(source, ["c1"]);
+    const before = readContractLists(db, "w");
+
+    expect(() => act({ action: "create", durationMonths: 6, ...selection })).toThrow(/déjà à un autre lot/);
+    expect(() => act({ action: "assign", listId: target, ...selection })).toThrow(/déjà à un autre lot/);
+    expect(readContractLists(db, "w")).toEqual(before);
+    expect(db.prepare("SELECT status FROM contrat WHERE id_contrat='c2'").get()?.status).toBe("saisie");
+
+    act({ action: "assign", listId: source, ...selection });
+    expect(get(source).members.map(member => member.id).sort()).toEqual(["c1", "c2"]);
+  });
+  it("rechecks the fiscal year of pasted contracts and reads legacy years from creation dates", () => {
+    const target = create();
+    db.prepare("UPDATE contrat SET annee_fiscale=NULL, created_at='2018-12-08' WHERE id_contrat='c2'").run();
+    const selection = { contractIds: ["c1", "c2"], onlyUnassigned: true };
+    expect(() => act({ action: "assign", listId: target, ...selection })).toThrow(/autre exercice fiscal/);
+    expect(() => act({ action: "create", durationMonths: 6, ...selection })).toThrow(/autre exercice fiscal/);
+    expect(readContractLists(db, "w")).toHaveLength(1);
+    expect(get(target).members).toEqual([]);
+
+    db.prepare("UPDATE contract_lists SET created_at='2019-03-15' WHERE id=?").run(target);
+    act({ action: "assign", listId: target, contractIds: ["c2"], onlyUnassigned: true });
+    expect(get(target).members.map(member => member.id)).toEqual(["c2"]);
   });
   it("names lots alphabetically and computes monthly and full-duration amounts without decimal drift", () => {
     const id = create(); assign(id, ['c1','c2']); const list = get(id);
@@ -132,4 +164,26 @@ describe("contract lists", () => {
     assign(id,['c1']); seal(id);
     expect(() => db.prepare('DELETE FROM contract_list_members WHERE contract_id=?').run('c1')).toThrow(/scellée/);
   });
+});
+
+it("keeps waits in SQLite until an eligible contract is accepted or a wait is removed", () => {
+  const nif = "0012345678", another = "0012345679";
+  const lot = act({ action: "create", durationMonths: 6, pendingNifs: [nif, another, nif] }) as string;
+  expect(get(lot)).toMatchObject({ members: [], pendingNifs: [nif, another] });
+  expect(() => act({ action: "delete", listId: lot, version: get(lot).version })).toThrow(/attente/);
+  db.prepare("INSERT INTO identification(nif,nom,prenom) VALUES(?,?,?)").run("001-234-567-8", "Louis", "Ana");
+  db.prepare("UPDATE contrat SET nif=? WHERE id_contrat='c1'").run("001-234-567-8");
+  const decision = { action: "assign", listId: lot, resolveNif: nif, contractIds: ["c1"] };
+  expect(() => act({ ...decision, resolveNif: another })).toThrow(/NIF/);
+  expect(get(lot).pendingNifs).toEqual([nif, another]);
+  act(decision);
+  expect(get(lot).members.map(c => c.id)).toEqual(["c1"]);
+  expect(get(lot).pendingNifs).toEqual([another]);
+  expect(() => act(decision)).toThrow(/attente/);
+  seal(lot);
+  expect(() => act({ action:"assign", listId:lot, resolveNif:another })).toThrow(/scell/);
+  expect(get(lot).pendingNifs).toEqual([another]);
+  act({ action:"reopen", listId:lot, reason:"Test", version:get(lot).version });
+  act({ action:"assign", listId:lot, resolveNif:another });
+  expect(get(lot)).toMatchObject({pendingNifs:[], members:[{ id:"c1" }]});
 });

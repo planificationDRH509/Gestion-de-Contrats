@@ -7,7 +7,7 @@ import { createId } from "../../lib/uuid";
 import { newEditTimestamp } from "../latestEdit";
 import { flushLocalDbWrites, getLocalStorageError, loadDb, refreshLocalDb, saveDb, type LocalDb } from "../local/localDb";
 import { outboxKeys, outboxWriteKeys } from "../local/outboxDependencies";
-import type { QueuedListOperation } from "../local/localListRepository";
+import { withoutQueuedListContract, type QueuedListOperation } from "../local/localListRepository";
 import { contractEditFields, dossierEditFields } from "./offlineConflict";
 import { readReferenceRestoration } from "./referenceRestoration";
 import { getSupabaseClient } from "./supabaseClient";
@@ -194,18 +194,8 @@ function removeContractReferences(db: LocalDb, workspaceId: string, id: string) 
     const payload = structuredClone(item.payload);
     if (Array.isArray(payload.contractIds)) payload.contractIds = payload.contractIds.filter(value => value !== id);
     if (item.type === "print.create") return (payload.contractIds as string[]).length ? [{ ...item, payload }] : [];
-    const list = payload as QueuedListOperation;
-    if (list.operation.contractIds) {
-      list.operation.contractIds = list.operation.contractIds.filter(value => value !== id);
-      if (!list.operation.contractIds.length) {
-        if (list.operation.action === "assign") return [];
-        delete list.operation.contractIds;
-      }
-    }
-    delete list.expectedMemberships[id];
-    list.expectedLists = Object.fromEntries(Object.entries(list.expectedLists).map(([key, value]) =>
-      [key, value ? { ...value, members: value.members.filter(member => member.id !== id) } : null]));
-    return [{ ...item, payload }];
+    const list = withoutQueuedListContract(payload as QueuedListOperation, id, db.contractLists, workspaceId);
+    return list ? [{ ...item, payload: list }] : [];
   });
 }
 

@@ -122,9 +122,10 @@ export function fetchContractsList(params: ContractListParams) {
 
 export function useContractsList(
   params: ContractListParams,
-  options: { enabled?: boolean } = {}
+  options: { enabled?: boolean; refetchInterval?: number | false } = {}
 ) {
   return useQuery({
+    refetchInterval: options.refetchInterval,
     queryKey: ["contracts", params],
     queryFn: () => fetchContractsList(params),
     placeholderData: params.pinnedIds?.length ? undefined : keepPreviousData,

@@ -9,6 +9,7 @@ export type SalaryGridEntry = {
   category: string;
   jobType: string;
   draftId?: ContractDraftId2026;
+  showLevelInContract?: boolean;
   salaries: number[];
   aliases: string[];
   source: string;
@@ -17,11 +18,35 @@ export type SalaryGridEntry = {
   active: boolean;
   version: number;
 };
-export const normalizeTitle = (value: string) => normalizeSuggestionGrammarValue(stripSuggestionPrefix(value, 'position').replace(/[-‐‑–]/g, ' ').replace(/\./g, ''))
-  .replace(/\s+(iv|iii|ii|i)$/, (_, roman: string) => ` ${['i', 'ii', 'iii', 'iv'].indexOf(roman) + 1}`)
-  .replace(/\s+(?:s|senior)\s*\(?([1-4])\)?$/, ' senior $1')
-  .replace(/\s+(?:j|junior)\s*\(?([1-4])\)?$/, ' junior $1')
-  .replace(/\s+\(([1-4])\)$/, ' $1');
+const salaryLevels = ['I', 'II', 'III', 'IV'] as const;
+export type SalaryLevel = typeof salaryLevels[number];
+
+export function salaryTitleGrade(title: string): { base: string; level: SalaryLevel } | undefined {
+  const value = title.trim();
+  // The catalogue uses both “Senior 2” and “S.2”. A bare acronym such as “SI” is a title.
+  const match = /\s+(?:(senior|junior|[sj])\.?\s*)?(?:([1-4])|\(([1-4])\))$/i.exec(value)
+    ?? /\s+(?:(senior|junior|[sj])(?:\.\s*|\s+))?(?:(iv|iii|ii|i)|\((iv|iii|ii|i)\))$/i.exec(value);
+  if (!match) return undefined;
+  const token = match[2] ?? match[3];
+  const level = salaryLevels[Number(token) - 1] ?? salaryLevels.find(item => item === token.toUpperCase());
+  if (!level) return undefined;
+  const qualifier = match[1] ? (/^s/i.test(match[1]) ? ' Senior' : ' Junior') : '';
+  return { base: value.slice(0, match.index) + qualifier, level };
+}
+
+export function salaryEntryGrade(entry: Pick<SalaryGridEntry, 'masculine' | 'feminine'>) {
+  const masculine = salaryTitleGrade(entry.masculine);
+  const feminine = salaryTitleGrade(entry.feminine);
+  if (!masculine || masculine.level !== feminine?.level) return undefined;
+  return { masculine: masculine.base, feminine: feminine.base, level: masculine.level };
+}
+
+export function normalizeTitle(value: string) {
+  const title = normalizeSuggestionGrammarValue(stripSuggestionPrefix(value, 'position').replace(/[-‐‑–]/g, ' ')).replace(/\.+$/, '');
+  const grade = salaryTitleGrade(title);
+  const normalized = grade ? `${grade.base.toLowerCase()} ${salaryLevels.indexOf(grade.level) + 1}` : title;
+  return normalized.replace(/\./g, '');
+}
 export const contractTitleWithoutGrade = (title: string) => title.trim()
   .replace(/\s+S\.[1-4]$/i, ' Senior')
   .replace(/\s+J\.[1-4]$/i, ' Junior')
@@ -47,24 +72,56 @@ function defaultDraftForEntry(entry: SalaryGridEntry): ContractDraftId2026 {
   return defaultSalaryDraftId(entry.category, entry.masculine, entry.feminine, ...entry.aliases);
 }
 
-export function draftIdForPosition(entries: SalaryGridEntry[], position: string, salary: number): ContractDraftId2026 {
+function positionCandidates(entries: SalaryGridEntry[], position: string) {
   const key = normalizeTitle(position);
   const exact = matchingEntries(entries, position, true);
-  const matches = exact.length || !key || /\s+[1-4]$/.test(key)
-    ? exact
-    : entries.filter(entry => [entry.masculine, entry.feminine, ...entry.aliases].some(title =>
-      normalizeTitle(title).replace(/\s+[1-4]$/, '') === key
-    ));
-  const withSalary = matches.filter(entry => entry.salaries.some(amount =>
+  if (exact.length || !key || /\s+[1-4]$/.test(key)) return { matches: exact, exact: true };
+  const matches = entries.filter(entry => [entry.masculine, entry.feminine, ...entry.aliases].some(title =>
+    normalizeTitle(title).replace(/\s+[1-4]$/, '') === key
+  ));
+  return { matches, exact: false };
+}
+
+function salaryMatches(matches: SalaryGridEntry[], salary: number) {
+  return matches.filter(entry => entry.salaries.some(amount =>
     Math.round(amount * 100) === Math.round(salary * 100)
   ));
+}
+
+function bestSalaryMatches(matches: SalaryGridEntry[], salary: number) {
+  const withSalary = salaryMatches(matches, salary);
   const candidates = withSalary.length ? withSalary : matches;
   const active = candidates.filter(entry => entry.active);
-  const best = active.length ? active : candidates;
+  return active.length ? active : candidates;
+}
+
+export function draftIdForPosition(entries: SalaryGridEntry[], position: string, salary: number): ContractDraftId2026 {
+  const { matches } = positionCandidates(entries, position);
+  const best = bestSalaryMatches(matches, salary);
   const drafts = new Set(best.map(salaryDraftId));
   if (drafts.size === 1) return [...drafts][0];
   const defaults = new Set(best.map(defaultDraftForEntry));
   return defaults.size === 1 ? [...defaults][0] : defaultSalaryDraftId('', position);
+}
+
+export function contractGridTitle(entries: SalaryGridEntry[], position: string, gender: string, salary: number):
+  { label: string; level?: SalaryLevel } | undefined {
+  const { matches, exact } = positionCandidates(entries, position);
+  // An old contract can carry the family name alone. Only a unique salary match can supply its level.
+  const best = exact ? bestSalaryMatches(matches, salary) : salaryMatches(matches, salary);
+  const entry = best.length === 1 ? best[0] : undefined;
+  const grade = entry?.showLevelInContract && salaryEntryGrade(entry);
+  if (grade) {
+    const base = gender === 'Femme' ? grade.feminine : gender === 'Homme' ? grade.masculine : undefined;
+    if (base) return { label: `${stripSuggestionPrefix(base, 'position')} ${grade.level}`, level: grade.level };
+  }
+  if (!exact || !matches.length) return undefined;
+  const fallback = matches.find(item => item.active);
+  const label = (gender === 'Femme' ? fallback?.feminine : gender === 'Homme' ? fallback?.masculine : undefined) ?? position;
+  const title = stripSuggestionPrefix(label, 'position');
+  const parsed = salaryTitleGrade(title);
+  if (!fallback && !parsed) return undefined;
+  return { label: parsed?.base ?? contractTitleWithoutGrade(title) };
 }
 export function genderedTitle(entries: SalaryGridEntry[], title: string, gender: string) {
   if (gender !== 'Femme' && gender !== 'Homme') return title;

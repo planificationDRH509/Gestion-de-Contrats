@@ -1,3 +1,4 @@
+import "../../test/importStorage";
 import { recordImportEntry } from "./contractImportBatch";
 import { LEGACY_MINISTER, type MinisterRegistry } from "../../lib/ministers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -24,30 +25,40 @@ const text = "NIF\tNom\tPrénom\tSexe\tAdresse\tTéléphone\tSalaire\tPoste\tAff
 const props = { isOpen: true, workspaceId: "w", currentUserId: "u", currentUserName: "User", dossiers: [], appUsers: [], existingContracts: [], onClose: vi.fn(), onImported: vi.fn() };
 afterEach(cleanup);
 beforeEach(() => { localStorage.clear(); vi.clearAllMocks(); mocks.registry = undefined; mocks.applicants = []; mocks.contracts = []; });
-function paste(value = text) { fireEvent.change(screen.getByPlaceholderText("Collez les lignes copiées depuis Excel"), { target: { value } }); }
+async function paste(value = text) {
+  fireEvent.change(screen.getByPlaceholderText("Collez les lignes copiées depuis Excel"), { target: { value } });
+  await waitFor(() => expect(screen.getByLabelText("NIF, ligne 2")).toBeInTheDocument());
+}
+async function renderModal(element = <ContractsImportModal {...props} />) {
+  const view = render(element);
+  await waitFor(() => expect(document.querySelector("fieldset")).not.toBeDisabled());
+  return view;
+}
 
 describe("import review", () => {
-  it("restores edits, selection and removed rows without rebuilding the pasted source", () => {
+  it("restores edits, selection and removed rows without rebuilding the pasted source", async () => {
     const table = parsePastedContractTable(text);
     const mapping = inferImportMapping(table.headers);
     const rows = buildImportEditableRows(table, mapping);
     rows[0].address = "Jacmel"; rows[1].excluded = true;
-    saveContractImportDraft("w", "u", { clipboardText: text, mapping, editableRows: rows, selectedRowIds: [rows[0].id], bulkField: "assignment", bulkValue: "", selectedDossierId: "", responsibleUserId: "u" });
-    const view = render(<ContractsImportModal {...props} />);
+    await saveContractImportDraft("w", "u", { clipboardText: text, mapping, editableRows: rows, selectedRowIds: [rows[0].id], bulkField: "assignment", bulkValue: "", selectedDossierId: "", responsibleUserId: "u" });
+    const view = await renderModal(<ContractsImportModal {...props} />);
     expect(screen.getByLabelText("Adresse (optionnelle), ligne 2")).toHaveValue("Jacmel");
     expect(screen.getByLabelText("Sélectionner la ligne 3")).not.toBeChecked();
     expect(screen.getByLabelText("Adresse (optionnelle), ligne 3")).toBeDisabled();
     fireEvent.change(screen.getByLabelText("Adresse (optionnelle), ligne 2"), { target: { value: "Les Cayes" } });
     fireEvent.click(screen.getByText("Fermer", { selector: "button" }));
+    await waitFor(() => expect(props.onClose).toHaveBeenCalled());
     view.rerender(<ContractsImportModal {...props} isOpen={false} />);
     view.rerender(<ContractsImportModal {...props} />);
+    await waitFor(() => expect(document.querySelector("fieldset")).not.toBeDisabled());
     expect(screen.getByLabelText("Adresse (optionnelle), ligne 2")).toHaveValue("Les Cayes");
-    expect(loadContractImportDraft("w", "u")?.editableRows[0].contractId).toBe(rows[0].contractId);
+    expect((await loadContractImportDraft("w", "u"))?.editableRows[0].contractId).toBe(rows[0].contractId);
   });
 
-  it("preserves absent optional fields and allows explicit erasure", () => {
+  it("preserves absent optional fields and allows explicit erasure", async () => {
     mocks.applicants = [{ id: "123-456-789-0", workspaceId: "w", nif: "123-456-789-0", firstName: "Jean", lastName: "Louis", gender: "Homme", address: "Jacmel", phone: "37123456", createdAt: "2025-01-01", updatedAt: "2025-01-01" }];
-    render(<ContractsImportModal {...props} />); paste();
+    await renderModal(<ContractsImportModal {...props} />); await paste();
     expect(screen.getByLabelText("Adresse (optionnelle), ligne 2")).toHaveValue("Jacmel");
     expect(screen.getByLabelText("Téléphone (optionnel), ligne 2")).toHaveValue("37123456");
     fireEvent.click(screen.getByLabelText("Effacer Téléphone (optionnel), ligne 2"));
@@ -56,8 +67,8 @@ describe("import review", () => {
     expect(screen.getByText("37123456", { selector: "p" })).toBeInTheDocument();
   });
 
-  it("filters errors and highlights the exact invalid cell", () => {
-    render(<ContractsImportModal {...props} />); paste(text.replace("1234567891", "123"));
+  it("filters errors and highlights the exact invalid cell", async () => {
+    await renderModal(<ContractsImportModal {...props} />); await paste(text.replace("1234567891", "123"));
     expect(screen.getByLabelText("NIF, ligne 3")).toHaveAttribute("aria-invalid", "true");
     expect(screen.getByLabelText("Prénom, ligne 3")).not.toHaveAttribute("aria-invalid");
     fireEvent.click(screen.getByRole("button", { name: /^Erreurs/ }));
@@ -68,23 +79,24 @@ describe("import review", () => {
   it("keeps the result open and persists receipts so only failed rows are retried", async () => {
     mocks.mutate.mockImplementation(async input => {
       const contract = { id: input.rows[0].contractId };
-      input.onRowResult({ contractId: input.rows[0].contractId, contract });
-      input.onRowResult({ contractId: input.rows[1].contractId, error: "Ligne 3 — Erreur" });
+      await input.onRowResult({ contractId: input.rows[0].contractId, contract });
+      await input.onRowResult({ contractId: input.rows[1].contractId, error: "Ligne 3 — Erreur" });
       return { contracts: [contract], failures: [{ error: "Erreur" }] };
     });
-    render(<ContractsImportModal {...props} />); paste();
+    await renderModal(<ContractsImportModal {...props} />); await paste();
     fireEvent.click(screen.getByRole("button", { name: "Importer 2 contrat(s)" }));
     await waitFor(() => expect(screen.getByText("1 importée(s)")).toBeInTheDocument());
+    await waitFor(() => expect(document.querySelector("fieldset")).not.toBeDisabled());
     expect(screen.getByText("1 à corriger")).toBeInTheDocument();
     expect(props.onClose).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Toutes 2" }));
     expect(screen.getByLabelText("NIF, ligne 2")).toBeDisabled();
-    expect(loadContractImportDraft("w", "u")?.editableRows[0].importedContractId).toBeTruthy();
+    expect((await loadContractImportDraft("w", "u"))?.editableRows[0].importedContractId).toBeTruthy();
     expect(screen.getByRole("button", { name: "Importer 1 contrat(s)" })).toBeEnabled();
   });
-  it("ignores historical same-year contracts beyond the displayed page without showing an error", () => {
+  it("ignores historical same-year contracts beyond the displayed page without showing an error", async () => {
     mocks.contracts = [{ id: "outside-page", workspaceId: "w", applicantId: "123-456-789-0", nif: "123-456-789-0", firstName: "Jean", lastName: "Louis", gender: "Homme", address: "Jacmel", status: "saisie", position: "Directeur", assignment: "Nord", salaryNumber: 40000, salaryText: "", durationMonths: 6, annee_fiscale: "2026-2027", createdAt: "2026-10-01", updatedAt: "2026-10-01" }];
-    render(<ContractsImportModal {...props} existingContracts={[]} />); paste();
+    await renderModal(<ContractsImportModal {...props} existingContracts={[]} />); await paste();
     fireEvent.click(screen.getByRole("button", { name: "Voir les différences de la ligne 2" }));
     expect(screen.getByText("Directeur", { selector: "p" })).toBeInTheDocument();
     expect(screen.getByLabelText("NIF, ligne 2")).not.toHaveAttribute("aria-invalid");
@@ -93,14 +105,14 @@ describe("import review", () => {
     expect(screen.getByRole("button", { name: "Importer 1 contrat(s)" })).toBeEnabled();
   });
 
-  it("stops displaying a saved duplicate error when the row is now ignored", () => {
+  it("stops displaying a saved duplicate error when the row is now ignored", async () => {
     mocks.contracts = [{ id: "old", workspaceId: "w", applicantId: "123-456-789-0", nif: "123-456-789-0", firstName: "Jean", lastName: "Louis", gender: "Homme", address: "Delmas", status: "saisie", position: "Agent", assignment: "MSPP", salaryNumber: 30000, salaryText: "", durationMonths: 12, annee_fiscale: "2026-2027", createdAt: "2026-10-01", updatedAt: "2026-10-01" }];
     const table = parsePastedContractTable(text);
     const mapping = inferImportMapping(table.headers);
     const rows = buildImportEditableRows(table, mapping);
     rows[0].importError = "Un contrat existe déjà pour le NIF dans l’année fiscale.";
-    saveContractImportDraft("w", "u", { clipboardText: text, mapping, editableRows: rows, selectedRowIds: rows.map(row => row.id), bulkField: "assignment", bulkValue: "", selectedDossierId: "", responsibleUserId: "u" });
-    render(<ContractsImportModal {...props} />);
+    await saveContractImportDraft("w", "u", { clipboardText: text, mapping, editableRows: rows, selectedRowIds: rows.map(row => row.id), bulkField: "assignment", bulkValue: "", selectedDossierId: "", responsibleUserId: "u" });
+    await renderModal(<ContractsImportModal {...props} />);
     expect(screen.queryByText(/Un contrat existe déjà/)).not.toBeInTheDocument();
     expect(screen.getByLabelText("NIF, ligne 2")).not.toHaveAttribute("aria-invalid");
     expect(screen.getByRole("button", { name: "Importer 1 contrat(s)" })).toBeEnabled();
@@ -108,16 +120,17 @@ describe("import review", () => {
 
   it("persists a duplicate discovered during import as excluded without counting it as imported or failed", async () => {
     mocks.mutate.mockImplementation(async input => {
-      input.onRowResult({ contractId: input.rows[0].contractId, skipped: true });
+      await input.onRowResult({ contractId: input.rows[0].contractId, skipped: true });
       const contract = { id: input.rows[1].contractId };
-      input.onRowResult({ contractId: input.rows[1].contractId, contract });
+      await input.onRowResult({ contractId: input.rows[1].contractId, contract });
       return { contracts: [contract], failures: [], skipped: [{ contractId: input.rows[0].contractId, skipped: true }] };
     });
-    render(<ContractsImportModal {...props} />); paste();
+    await renderModal(<ContractsImportModal {...props} />); await paste();
     fireEvent.click(screen.getByRole("button", { name: "Importer 2 contrat(s)" }));
     await waitFor(() => expect(screen.getByText("1 importée(s)")).toBeInTheDocument());
+    await waitFor(() => expect(document.querySelector("fieldset")).not.toBeDisabled());
     expect(screen.queryByText("1 à corriger")).not.toBeInTheDocument();
-    const saved = loadContractImportDraft("w", "u")!;
+    const saved = (await loadContractImportDraft("w", "u"))!;
     expect(saved.editableRows[0]).toMatchObject({ excluded: true });
     expect(saved.editableRows[0].importError).toBeUndefined();
     expect(saved.editableRows[0].importedContractId).toBeUndefined();
@@ -129,8 +142,8 @@ describe("import review", () => {
     const mapping = inferImportMapping(table.headers);
     const rows = buildImportEditableRows(table, mapping);
     rows[0].importedContractId = rows[0].contractId;
-    saveContractImportDraft("w", "u", { clipboardText: text, mapping, editableRows: rows, selectedRowIds: [], bulkField: "assignment", bulkValue: "", selectedDossierId: "", responsibleUserId: "u" });
-    render(<ContractsImportModal {...props} />);
+    await saveContractImportDraft("w", "u", { clipboardText: text, mapping, editableRows: rows, selectedRowIds: [], bulkField: "assignment", bulkValue: "", selectedDossierId: "", responsibleUserId: "u" });
+    await renderModal(<ContractsImportModal {...props} />);
     expect(screen.getByText("1 importée(s)")).toBeInTheDocument();
     const db = loadDb();
     db.outbox.push({ id: "ignored", workspaceId: "w", type: "contract.create", payload: { id: rows[0].contractId },
@@ -139,23 +152,27 @@ describe("import review", () => {
     fireEvent(window, new CustomEvent("contribution-offline-sync"));
     await waitFor(() => expect(screen.queryByText("1 importée(s)")).not.toBeInTheDocument());
     fireEvent.click(screen.getByText("Fermer", { selector: "button" }));
-    expect(loadContractImportDraft("w", "u")?.editableRows[0]).toMatchObject({ excluded: true });
-    expect(loadContractImportDraft("w", "u")?.editableRows[0].importedContractId).toBeUndefined();
+    await waitFor(() => expect(props.onClose).toHaveBeenCalled());
+    expect((await loadContractImportDraft("w", "u"))?.editableRows[0]).toMatchObject({ excluded: true });
+    expect((await loadContractImportDraft("w", "u"))?.editableRows[0].importedContractId).toBeUndefined();
   });
 
   it("persists the duplicate choice and submits keep even when new values are invalid", async () => {
     mocks.contracts = [{ id: "old", workspaceId: "w", applicantId: "123-456-789-0", nif: "123-456-789-0", firstName: "Jean", lastName: "Louis", gender: "Homme", address: "Delmas", status: "saisie", position: "Directeur", assignment: "Nord", salaryNumber: 40000, salaryText: "", durationMonths: 6, annee_fiscale: "2026-2027", createdAt: "2026-10-01", updatedAt: "2026-10-01" }];
     mocks.mutate.mockResolvedValue({ contracts: [], failures: [] });
-    const view = render(<ContractsImportModal {...props} />); paste();
+    const view = await renderModal(<ContractsImportModal {...props} />); await paste();
     fireEvent.change(screen.getByLabelText("Salaire, ligne 2"), { target: { value: "incorrect" } });
     fireEvent.click(screen.getByRole("button", { name: "Garder l’ancien" }));
     expect(screen.getByRole("button", { name: "Importer 2 contrat(s)" })).toBeEnabled();
     fireEvent.click(screen.getByText("Fermer", { selector: "button" }));
+    await waitFor(() => expect(props.onClose).toHaveBeenCalled());
     view.rerender(<ContractsImportModal {...props} isOpen={false} />);
     view.rerender(<ContractsImportModal {...props} />);
+    await waitFor(() => expect(document.querySelector("fieldset")).not.toBeDisabled());
     expect(screen.getByRole("button", { name: "Garder l’ancien" })).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(screen.getByRole("button", { name: "Importer 2 contrat(s)" }));
     await waitFor(() => expect(mocks.mutate).toHaveBeenCalled());
+    await waitFor(() => expect(document.querySelector("fieldset")).not.toBeDisabled());
     expect(mocks.mutate.mock.calls[0][0].rows[0]).toMatchObject({ duplicateResolution: { contractId: "old", action: "keep" }, salaryNumber: 40000 });
     fireEvent.click(screen.getByRole("button", { name: "Remplacer par le nouveau" }));
     expect(screen.getByRole("button", { name: "Importer 1 contrat(s)" })).toBeEnabled();
@@ -168,19 +185,22 @@ describe("import review", () => {
   it("imports valid selected rows while keeping invalid rows for later", async () => {
     mocks.mutate.mockImplementation(async input => {
       const contract = { id: input.rows[0].contractId };
-      input.onRowResult({ contractId: contract.id, contract });
+      await input.onRowResult({ contractId: contract.id, contract });
       return { contracts: [contract], failures: [] };
     });
-    const view = render(<ContractsImportModal {...props} />); paste(text.replace("1234567891", "123"));
+    const view = await renderModal(<ContractsImportModal {...props} />); await paste(text.replace("1234567891", "123"));
     expect(screen.getByRole("button", { name: "Importer 1 contrat(s)" })).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: "Importer 1 contrat(s)" }));
     await waitFor(() => expect(screen.getByText("1 importée(s)")).toBeInTheDocument());
+    await waitFor(() => expect(document.querySelector("fieldset")).not.toBeDisabled());
     expect(mocks.mutate.mock.calls[0][0].rows).toHaveLength(1);
     expect(screen.queryByLabelText("NIF, ligne 2")).not.toBeInTheDocument();
     expect(screen.getByLabelText("NIF, ligne 3")).toHaveValue("123");
     fireEvent.click(screen.getByText("Fermer", { selector: "button" }));
+    await waitFor(() => expect(props.onClose).toHaveBeenCalled());
     view.rerender(<ContractsImportModal {...props} isOpen={false} />);
     view.rerender(<ContractsImportModal {...props} />);
+    await waitFor(() => expect(document.querySelector("fieldset")).not.toBeDisabled());
     expect(screen.getByRole("button", { name: "Restantes 1" })).toHaveAttribute("aria-pressed", "true");
     fireEvent.change(screen.getByLabelText("NIF, ligne 3"), { target: { value: "1234567891" } });
     fireEvent.click(screen.getByRole("button", { name: "Importer 1 contrat(s)" }));
@@ -189,9 +209,9 @@ describe("import review", () => {
     expect(mocks.mutate.mock.calls[1][0].rows[0].nif).toBe("123-456-789-1");
   });
 
-  it("applies a duplicate decision only to selected unresolved rows", () => {
+  it("applies a duplicate decision only to selected unresolved rows", async () => {
     mocks.contracts = [0, 1].map(i => ({ id: `old-${i}`, workspaceId: "w", applicantId: `123-456-789-${i}`, nif: `123-456-789-${i}`, firstName: "Jean", lastName: "Louis", gender: "Homme", address: "Delmas", status: "saisie", position: "Agent", assignment: "MSPP", salaryNumber: 30000, salaryText: "", durationMonths: 12, annee_fiscale: "2026-2027", createdAt: "2026-10-01", updatedAt: "2026-10-01" }));
-    render(<ContractsImportModal {...props} />); paste();
+    await renderModal(<ContractsImportModal {...props} />); await paste();
     fireEvent.click(screen.getByLabelText("Sélectionner la ligne 3"));
     fireEvent.click(screen.getByRole("button", { name: "Garder les anciens (1)" }));
     const choices = screen.getAllByRole("button", { name: "Garder l’ancien" });
@@ -202,12 +222,12 @@ describe("import review", () => {
     screen.getAllByRole("button", { name: "Remplacer par le nouveau" }).forEach(button => expect(button).toHaveAttribute("aria-pressed", "true"));
   });
 
-  it("uses the saved column mapping for the next paste", () => {
+  it("uses the saved column mapping for the next paste", async () => {
     const custom = text.replace("NIF", "Identifiant personnel");
     const table = parsePastedContractTable(custom);
     const mapping = inferImportMapping(table.headers); mapping[0] = "nif";
-    saveImportMapping("w", "u", table.headers, mapping);
-    render(<ContractsImportModal {...props} />); paste(custom);
+    await saveImportMapping("w", "u", table.headers, mapping);
+    await renderModal(<ContractsImportModal {...props} />); await paste(custom);
     expect(screen.getByLabelText("NIF, ligne 2")).toHaveValue("123-456-789-0");
     expect(screen.getByRole("button", { name: "Importer 2 contrat(s)" })).toBeEnabled();
   });
@@ -215,23 +235,23 @@ describe("import review", () => {
   it("offers saved batches for undo and resets the cancelled row for a fresh import", async () => {
     const table = parsePastedContractTable(text); const mapping = inferImportMapping(table.headers);
     const rows = buildImportEditableRows(table, mapping); rows[0].importedContractId = "saved";
-    saveContractImportDraft("w", "u", { clipboardText: text, mapping, editableRows: rows, selectedRowIds: rows.map(row => row.id), bulkField: "assignment", bulkValue: "", selectedDossierId: "", responsibleUserId: "u", batchId: "batch" });
-    recordImportEntry("w", "u", "batch", rows[0].contractId!, { after: { id: "saved", firstName: "Jean", lastName: "Louis" } as Contract });
+    await saveContractImportDraft("w", "u", { clipboardText: text, mapping, editableRows: rows, selectedRowIds: rows.map(row => row.id), bulkField: "assignment", bulkValue: "", selectedDossierId: "", responsibleUserId: "u", batchId: "batch" });
+    await recordImportEntry("w", "u", "batch", rows[0].contractId!, { after: { id: "saved", firstName: "Jean", lastName: "Louis" } as Contract });
     mocks.undo.mockImplementation(async () => {
-      recordImportEntry("w", "u", "batch", rows[0].contractId!, { undone: true });
+      await recordImportEntry("w", "u", "batch", rows[0].contractId!, { undone: true });
       return { undoneRowIds: [rows[0].contractId], errors: [] };
     });
-    render(<ContractsImportModal {...props} />);
+    await renderModal(<ContractsImportModal {...props} />);
     fireEvent.click(screen.getByRole("button", { name: "Annuler le lot" }));
     await waitFor(() => expect(screen.getByLabelText("NIF, ligne 2")).toBeEnabled());
     expect(mocks.undo).toHaveBeenCalledWith({ workspaceId: "w", userId: "u", batchId: "batch" });
-    const restored = loadContractImportDraft("w", "u")?.editableRows[0];
+    const restored = (await loadContractImportDraft("w", "u"))?.editableRows[0];
     expect(restored?.importedContractId).toBeUndefined();
     expect(restored?.contractId).not.toBe(rows[0].contractId);
   });
 
-  it("collapses the source, exposes counted filters and hides bulk actions without a selection", () => {
-    render(<ContractsImportModal {...props} />); paste();
+  it("collapses the source, exposes counted filters and hides bulk actions without a selection", async () => {
+    await renderModal(<ContractsImportModal {...props} />); await paste();
     expect(document.querySelector("details.import-source")).not.toHaveAttribute("open");
     expect(screen.getByRole("button", { name: "Toutes 2" })).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(screen.getByLabelText("Sélectionner toutes les lignes importées"));
@@ -240,9 +260,9 @@ describe("import review", () => {
     expect(screen.getByText("Aucune ligne")).toBeInTheDocument();
   });
 
-  it("restores an old value in the side panel without changing row selection", () => {
+  it("restores an old value in the side panel without changing row selection", async () => {
     mocks.applicants = [{ id: "123-456-789-0", workspaceId: "w", nif: "123-456-789-0", firstName: "Jean", lastName: "Louis", gender: "Homme", address: "Delmas", createdAt: "2025-01-01", updatedAt: "2025-01-01" }];
-    render(<ContractsImportModal {...props} />); paste();
+    await renderModal(<ContractsImportModal {...props} />); await paste();
     fireEvent.change(screen.getByLabelText("Adresse (optionnelle), ligne 2"), { target: { value: "Jacmel" } });
     fireEvent.click(screen.getByRole("button", { name: "Différences 1" }));
     fireEvent.click(screen.getByRole("button", { name: "Voir les différences de la ligne 2" }));
@@ -257,8 +277,8 @@ describe("import review", () => {
     expect(props.onClose).not.toHaveBeenCalled();
   });
 
-  it("applies the header checkbox to filtered rows without changing hidden selections", () => {
-    render(<ContractsImportModal {...props} />); paste(text.replace("1234567891", "123"));
+  it("applies the header checkbox to filtered rows without changing hidden selections", async () => {
+    await renderModal(<ContractsImportModal {...props} />); await paste(text.replace("1234567891", "123"));
     fireEvent.click(screen.getByRole("button", { name: "Erreurs 1" }));
     fireEvent.click(screen.getByLabelText("Sélectionner toutes les lignes importées"));
     fireEvent.click(screen.getByRole("button", { name: "Toutes 2" }));
@@ -267,9 +287,9 @@ describe("import review", () => {
   });
 
 });
-it("warns on out-of-mandate imports without treating them as invalid rows", () => {
+it("warns on out-of-mandate imports without treating them as invalid rows", async () => {
   mocks.registry = { currentMinisterId: LEGACY_MINISTER.id, ministers: [{ ...LEGACY_MINISTER, mandateStartDate: "2027-01-01" }] };
-  render(<ContractsImportModal {...props} />); paste();
+  await renderModal(<ContractsImportModal {...props} />); await paste();
   expect(screen.getAllByRole("alert").filter(node => node.textContent?.includes("hors du mandat"))).toHaveLength(2);
   expect(screen.getByRole("button", { name: "Importer 2 contrat(s)" })).toBeEnabled();
 });

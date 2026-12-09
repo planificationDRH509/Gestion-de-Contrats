@@ -11,6 +11,8 @@ import { ListDialog, ListIcon } from "./ListDialog";
 import { ListAssignmentDialog } from "./ListAssignmentDialog";
 import { ListAddContractsDialog } from "./ListAddContractsDialog";
 
+import { PendingNifsInLot } from "./PendingListNifs";
+
 const historyLabels: Record<string, string> = { create: "Création", assign: "Composition modifiée", visa: "Visa modifié", seal: "Scellement", reopen: "Réouverture" };
 type Confirmation = { action: "seal" | "reopen" | "delete" | "remove"; version: number; contractIds: string[] };
 
@@ -105,7 +107,7 @@ export function ListDetail({ list, onDeleted, onBack }: { list: ContractList; on
       </div>
       {canManage && <div className="lists-lifecycle-actions">
         {editable && members.length > 0 && <button className="btn btn-outline" onClick={() => ask("seal")} disabled={operation.isPending}><ListIcon name="lock" />Sceller le lot</button>}
-        {editable && !members.length && <button className="lists-icon-button" aria-label="Supprimer le lot vide" onClick={() => ask("delete")} disabled={operation.isPending}><ListIcon name="delete" /></button>}
+        {editable && !members.length && !list.pendingNifs?.length && <button className="lists-icon-button" aria-label="Supprimer le lot vide" onClick={() => ask("delete")} disabled={operation.isPending}><ListIcon name="delete" /></button>}
         {list.sealedAt && user?.role === "admin" && <button className="btn btn-outline" onClick={() => ask("reopen")} disabled={operation.isPending}><ListIcon name="lock_open" />Rouvrir le lot</button>}
       </div>}
     </div>
@@ -113,6 +115,7 @@ export function ListDetail({ list, onDeleted, onBack }: { list: ContractList; on
       {[...list.history].reverse().map((event, index) => <article key={index}><span className="lists-history-icon"><ListIcon name={event.action === "seal" ? "lock" : event.action === "reopen" ? "lock_open" : "edit"} /></span><div><strong>{historyLabels[event.action] ?? event.action}</strong><p>{event.actor}</p>{event.reason && <p className="lists-history-reason">{event.action === "assign" ? event.reason.replace(/sans liste$/, "sans lot") : event.reason}</p>}</div><time dateTime={event.at}>{new Date(event.at).toLocaleString("fr-FR")}</time></article>)}
       {!list.history.length && <div className="lists-empty">Aucun événement</div>}
     </div> : <>
+      {Boolean(list.pendingNifs?.length) && <PendingNifsInLot list={list} lists={query.data ?? [list]} editable={editable} />}
       <div className="lists-members-toolbar"><div className="lists-search"><ListIcon name="search" /><input type="search" aria-label="Rechercher dans les contrats du lot" placeholder="Nom, NIF ou titre…" value={search} onChange={event => setSearch(event.target.value)} />
         {search && <button className="lists-icon-button" aria-label="Effacer la recherche de contrats" onClick={() => setSearch("")}><ListIcon name="close" /></button>}
       </div>{editable && <button className="btn btn-outline" disabled={operation.isPending} onClick={() => setAdding(true)}><ListIcon name="add" />Ajouter des contrats</button>}</div>
@@ -129,7 +132,7 @@ export function ListDetail({ list, onDeleted, onBack }: { list: ContractList; on
           {editable && <td className="lists-checkbox-cell"><input type="checkbox" aria-label={`Sélectionner ${member.firstName} ${member.lastName}`} checked={selected.includes(member.id)} onChange={event => setSelected(ids => event.target.checked ? [...ids, member.id] : ids.filter(id => id !== member.id))} /></td>}
           <td><Link to={`/app/contrats/${encodeURIComponent(member.id)}`}>{formatLastName(member.lastName)} {formatFirstName(member.firstName)}</Link></td><td>{member.nif}</td><td>{member.position}</td><td>{formatCurrency(member.salaryNumber)} HTG</td>
         </tr>)}</ResultRows></table></div>}
-      {!visibleMembers.length && <div className="lists-empty"><ListIcon name={search ? "search_off" : "description"} /><h3>{search ? "Aucun contrat trouvé" : "Ce lot est vide"}</h3>{search && <button className="btn btn-outline" onClick={() => setSearch("")}>Effacer la recherche</button>}</div>}
+      {!visibleMembers.length && <div className="lists-empty"><ListIcon name={search ? "search_off" : "description"} /><h3>{search ? "Aucun contrat trouvé" : list.pendingNifs?.length ? "Aucun contrat ajouté" : "Ce lot est vide"}</h3>{search && <button className="btn btn-outline" onClick={() => setSearch("")}>Effacer la recherche</button>}</div>}
       {visibleMembers.length > 0 && <div className="lists-members-count"><AnimatedCount value={visibleMembers.length} /> contrat{visibleMembers.length > 1 ? "s" : ""}{search && ` sur ${members.length}`}</div>}
     </>}
     {editingVisa && editable && <ListDialog title="Modifier le visa" busy={operation.isPending} onClose={() => setEditingVisa(false)}>
@@ -147,7 +150,7 @@ export function ListDetail({ list, onDeleted, onBack }: { list: ContractList; on
       </div>
       <footer className="lists-dialog-footer"><button className="btn btn-outline" onClick={() => setConfirm(null)} disabled={operation.isPending}>Annuler</button><button className="btn btn-primary" disabled={operation.isPending || (confirm.action === "reopen" && !reason.trim())} onClick={() => void run(confirm.action === "remove" ? { action: "assign", listId: null, contractIds: confirm.contractIds } : { action: confirm.action, reason: reason.trim(), version: confirm.version })}>{operation.isPending ? "Enregistrement…" : "Confirmer"}</button></footer>
     </ListDialog>}
-    {adding && editable && <ListAddContractsDialog list={list} onClose={() => setAdding(false)} onAdded={() => { setAdding(false); setNotice("Contrats ajoutés."); }} />}
+    {adding && editable && <ListAddContractsDialog list={list} onClose={() => setAdding(false)} onAdded={() => { setAdding(false); setNotice("Lot mis à jour."); }} />}
     {moving && editable && <ListAssignmentDialog contractIds={moving} onClose={() => setMoving(null)} />}
   </section>;
 }

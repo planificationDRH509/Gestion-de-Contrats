@@ -1,5 +1,13 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { getFiscalYearForDate } from '../../src/lib/contractDateFilters';
+
+async function signInManager(page: Page) {
+  await page.addInitScript(() => {
+    localStorage.setItem('contribution_auth', JSON.stringify({id:'list-ui-test',username:'admin',name:'Test',workspaceId:'workspace_default',role:'admin',taskSessionToken:'test-token-not-a-real-session'}));
+    localStorage.setItem('contribution_last_activity', String(Date.now()));
+    localStorage.setItem('contracts_view_all', 'true');
+  });
+}
 
 function zipText(buffer: Buffer, path: string) {
   let offset = 0;
@@ -33,11 +41,7 @@ test('desktop list workspace and mobile consultation export the correct departme
     {id:'tech',masculine:'Technicien de laboratoire',feminine:'Technicienne de laboratoire',jobType:'Technique',aliases:[],category:'Technique',salaries:[30000],active:true,version:1,source:'',sourceRows:[],notes:''}
   ];
   let mutations = 0;
-  await page.addInitScript(() => {
-    localStorage.setItem('contribution_auth', JSON.stringify({id:'list-ui-test',username:'admin',name:'Test',workspaceId:'workspace_default',role:'admin',taskSessionToken:'test-token-not-a-real-session'}));
-    localStorage.setItem('contribution_last_activity', String(Date.now()));
-    localStorage.setItem('contracts_view_all', 'true');
-  });
+  await signInManager(page);
   await page.route('**/*.supabase.co/**', async route => {
     const path = new URL(route.request().url()).pathname;
     let body: unknown = [];
@@ -125,4 +129,140 @@ test('desktop list workspace and mobile consultation export the correct departme
     await page.getByTitle('Retirer le filtre par lot').click();
     await expect(rows).toHaveCount(4);
   }
+});
+
+test('creates and completes a lot by pasting NIFs from a spreadsheet', async ({ page, context }) => {
+  const origin = 'http://127.0.0.1:5179';
+  const now = new Date();
+  const fiscalYear = getFiscalYearForDate(now);
+  const previousYear = getFiscalYearForDate(new Date(now.getFullYear() - 1, now.getMonth(), 1));
+  const workspaceId = 'workspace_default';
+  const people = [
+    { id: 'ana', firstName: 'Ana', nif: '001-234-567-8' },
+    { id: 'luc', firstName: 'Luc', nif: '0022345678' },
+    { id: 'lea', firstName: 'Léa', nif: '003-234-567-8' },
+    { id: 'marc', firstName: 'Marc', nif: '0042345678' },
+    { id: 'david', firstName: 'David', nif: '0052345678', durationMonths: 9 },
+    { id: 'paul', firstName: 'Paul', nif: '0062345678' },
+    { id: 'ana-previous', firstName: 'Ana', nif: '001-234-567-8', fiscalYear: previousYear },
+    { id: 'marc-previous', firstName: 'Marc', nif: '0042345678', fiscalYear: previousYear },
+    { id: 'previous-only', firstName: 'Ray', nif: '0072345678', fiscalYear: previousYear }
+  ].map(person => ({ durationMonths: 6, fiscalYear, lastName: 'Pierre', position: 'Agent', salaryNumber: 30000, ...person }));
+  const otherLot = {
+    id: 'other-lot', workspaceId, durationMonths: 6, createdAt: now.toISOString(),
+    visaNumber: null, sealedAt: null, version: 1, history: [], members: people.filter(person => person.id === 'paul')
+  };
+  await signInManager(page);
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
+  await page.route('**/*.supabase.co/**', async route => {
+    const url = new URL(route.request().url());
+    let body: unknown = [];
+    if (url.pathname.endsWith('/app_users')) body = { role: 'admin' };
+    if (url.pathname.endsWith('/read_contract_lists')) body = [otherLot];
+    if (url.pathname.endsWith('/contrat') && url.searchParams.get('deleted_at') !== 'not.is.null') {
+      body = people.map(person => ({
+        id_contrat: person.id, workspace_id: workspaceId, nif: person.nif, status: 'saisie',
+        duree_contrat: person.durationMonths, annee_fiscale: person.fiscalYear,
+        titre: person.position, salaire_en_chiffre: person.salaryNumber, contract_tags: [],
+        identification: { nif: person.nif, prenom: person.firstName, nom: person.lastName },
+        created_at: now.toISOString(), updated_at: now.toISOString(), deleted_at: null
+      }));
+    }
+    await route.fulfill({ json: body, headers: { 'content-range': `*/${Array.isArray(body) ? body.length : 1}` } });
+  });
+  await page.goto(origin + '/app/listes');
+  await page.getByRole('button', { name: 'Nouveau lot' }).click();
+  const dialog = page.getByRole('dialog');
+  const source = dialog.getByRole('textbox', { name: 'Coller une colonne de NIF' });
+  const paste = async (text: string) => {
+    await page.evaluate(value => navigator.clipboard.writeText(value), text);
+    await source.focus();
+    await source.press('ControlOrMeta+a');
+    await source.press('ControlOrMeta+v');
+  };
+
+  await dialog.getByLabel('Durée commune').selectOption('6');
+  await paste('9999999999');
+  const create = dialog.getByRole('button', { name: 'Créer le lot' });
+  await expect(create).toBeEnabled();
+  await paste('NIF\r\n0012345678\r\n002-234-567-8\r\n001-234-567-8\r\n\r\n9999999999\r\n0052345678\r\n0062345678\r\n0072345678');
+  await expect(create).toBeEnabled();
+  const unavailable = dialog.locator('summary').filter({ hasText: 'NIF à mettre en attente' });
+  await expect(unavailable).toHaveText('NIF à mettre en attente (4)');
+  await unavailable.click();
+  for (const nif of ['9999999999', '0052345678', '0062345678', '0072345678']) {
+    await expect(dialog.locator('details[open]')).toContainText(nif);
+  }
+  // Exercise the locally persisted assignment with the catalog already loaded.
+  await context.setOffline(true);
+  await create.click();
+  const members = page.getByRole('region', { name: 'Lot sélectionné' }).getByRole('table');
+  await expect(members.getByRole('link')).toHaveText(['PIERRE Ana', 'PIERRE Luc']);
+  await expect(members.getByRole('link', { name: 'PIERRE Ana' })).toHaveAttribute('href', '/app/contrats/ana');
+
+  await page.getByRole('button', { name: 'Ajouter des contrats' }).click();
+  await dialog.getByRole('checkbox', { name: /Léa/ }).check();
+  await dialog.getByRole('searchbox').fill('Léa');
+  await paste('004-234-567-8\n0042345678\n0072345678\n0082345678');
+  await expect(unavailable).toHaveText('NIF à mettre en attente (1)');
+  await unavailable.click();
+  await expect(dialog.locator('details[open]')).toContainText('0082345678');
+  await dialog.getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(members.getByRole('link')).toHaveText(['PIERRE Ana', 'PIERRE Léa', 'PIERRE Luc', 'PIERRE Marc']);
+  await expect(members.getByRole('link', { name: 'PIERRE Marc' })).toHaveAttribute('href', '/app/contrats/marc');
+  await expect(page.getByRole('button', { name: /LOT-1-PIERRE-Paul/ })).toBeVisible();
+});
+
+test('proposes newly synchronized contracts and keeps deferred decisions in the chosen lot', async ({ page, context }) => {
+  const workspaceId = 'workspace_default';
+  const now = new Date();
+  const year = getFiscalYearForDate(now);
+  const nif = '0012345678', second = '0022345678';
+  const lots = ['VISA-A', 'VISA-B'].map((visaNumber, i) => ({
+    id: 'waiting-' + i, workspaceId, durationMonths: 6, createdAt: now.toISOString(),
+    visaNumber, sealedAt: null, version: 1, history: [], members: [], pendingNifs: i ? [nif] : [nif, second],
+  }));
+  let arrived = false;
+  const contract = (id: string, value: string, firstName: string, duration: number, fiscalYear: string) => ({
+    id_contrat: id, workspace_id: workspaceId, nif: value, status: 'saisie', duree_contrat: duration,
+    annee_fiscale: fiscalYear, titre: 'Agent', salaire_en_chiffre: 30000, contract_tags: [],
+    identification: { nif: value, prenom: firstName, nom: 'Pierre' },
+    created_at: now.toISOString(), updated_at: now.toISOString(), deleted_at: null
+  });
+  await signInManager(page);
+  await page.route('**/*.supabase.co/**', async route => {
+    const url = new URL(route.request().url());
+    let body: unknown = [];
+    if (url.pathname.endsWith('/app_users')) body = { role: 'admin' };
+    if (url.pathname.endsWith('/get_offline_workspace_revision')) body = arrived ? 'second' : 'first';
+    if (url.pathname.endsWith('/read_contract_lists')) body = lots;
+    if (url.pathname.endsWith('/contrat') && url.searchParams.get('deleted_at') !== 'not.is.null') {
+      body = [contract('old', nif, 'Ana', 6, '2019-2020'), contract('short', second, 'Luc', 3, year),
+        ...(arrived ? [contract('ana', nif, 'Ana', 6, year), contract('luc', second, 'Luc', 6, year)] : [])];
+    }
+    await route.fulfill({ json: body, headers: { 'content-range': `*/${Array.isArray(body) ? body.length : 1}` } });
+  });
+  await page.goto('http://127.0.0.1:5179/app/listes?liste=waiting-0');
+  const waits = page.locator('details.lists-wait-panel');
+  await waits.locator('summary').click();
+  await expect(waits.getByText(nif)).toBeVisible();
+  const prompt = page.getByRole('complementary', { name:'Contrats disponibles pour les lots' });
+  await expect(prompt).toHaveCount(0);
+  arrived = true;
+  await expect(async () => {
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expect(prompt).toBeVisible({ timeout:1200 });
+  }).toPass({ timeout:15000 });
+  await expect(prompt.getByRole('button', {name:'Ajouter au lot'})).toHaveCount(3);
+  await context.setOffline(true);
+  await prompt.getByRole('button', {name:'Fermer les propositions'}).click();
+  const row = (value: string) => waits.getByRole('listitem').filter({ hasText:value });
+  await row(nif).getByRole('button', {name:'Ajouter au lot'}).click();
+  await expect(page.getByRole('table').getByRole('link', {name:'PIERRE Ana'})).toHaveAttribute('href','/app/contrats/ana');
+  await row(second).getByRole('button', {name:'Retirer le NIF de l’attente'}).click();
+  await expect(waits).toHaveCount(0);
+  await page.getByRole('button', {name:/VISA-B/}).click();
+  await waits.locator('summary').click();
+  await expect(row(nif)).toBeVisible();
+  await expect(row(nif).getByRole('button', {name:'Ajouter au lot'})).toHaveCount(0);
 });

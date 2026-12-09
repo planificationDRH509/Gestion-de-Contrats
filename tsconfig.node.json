@@ -7,5 +7,5 @@
     "allowSyntheticDefaultImports": true,
     "strict": true
   },
-  "include": ["vite.config.ts", "vitest.config.ts", "server/**/*.ts", "src/lib/numberToFrenchWords.ts", "src/lib/institutions.ts", "src/lib/contractDuration.ts", "src/lib/contractDocumentAlerts.ts", "src/lib/ministers.ts", "src/lib/drafts.ts", "src/lib/contractDrafts2026.ts", "src/features/settings/referenceContractTemplate.ts"]
+  "include": ["vite.config.ts", "vitest.config.ts", "server/**/*.ts", "src/lib/numberToFrenchWords.ts", "src/lib/institutions.ts", "src/lib/contractDuration.ts", "src/lib/contractDocumentAlerts.ts", "src/lib/contractFiscalYear.ts", "src/lib/listPendingNif.ts", "src/lib/ministers.ts", "src/lib/drafts.ts", "src/lib/contractDrafts2026.ts", "src/features/settings/referenceContractTemplate.ts"]
 }

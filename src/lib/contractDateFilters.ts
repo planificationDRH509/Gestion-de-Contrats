@@ -1,4 +1,7 @@
 import { Contract, ContractDateFilterMode } from "../data/types";
+import { getContractFiscalYear, getFiscalYearForDate, parseFiscalYear } from "./contractFiscalYear";
+
+export { getContractFiscalYear, getFiscalYearForDate, parseFiscalYear } from "./contractFiscalYear";
 
 type ContractDateShape = Pick<
   Contract,
@@ -50,29 +53,6 @@ export function getContractActivityDate(contract: ContractDateShape): Date {
     return updated;
   }
   return created;
-}
-
-export function getFiscalYearForDate(date: Date): string {
-  const startYear = date.getMonth() >= 9 ? date.getFullYear() : date.getFullYear() - 1;
-  return `${startYear}-${startYear + 1}`;
-}
-
-export function parseFiscalYear(fiscalYear?: string | null): {
-  startYear: number;
-  endYear: number;
-} | null {
-  const match = /^(\d{4})-(\d{4})$/.exec(fiscalYear?.trim() ?? "");
-  if (!match) return null;
-
-  const startYear = Number(match[1]);
-  const endYear = Number(match[2]);
-  return endYear === startYear + 1 ? { startYear, endYear } : null;
-}
-
-export function getContractFiscalYear(contract: Pick<Contract, "createdAt" | "annee_fiscale">): string {
-  return parseFiscalYear(contract.annee_fiscale)
-    ? contract.annee_fiscale!.trim()
-    : getFiscalYearForDate(toValidDate(contract.createdAt) ?? new Date());
 }
 
 export function getFiscalYearEndYear(contract: Pick<Contract, "createdAt" | "annee_fiscale">): number {

@@ -2,6 +2,8 @@ import type { AuthUser } from "../../features/auth/auth";
 import type { ContractList, ListMember, ListOperation } from "../../features/lists/listModel";
 import type { Contract, OutboxItem } from "../types";
 import { appendContractAuditEntry, buildContractAuditChanges } from "../../lib/contractAudit";
+import { getContractFiscalYear, getFiscalYearForDate } from "../../lib/contractFiscalYear";
+import { checkPendingDecision, listNifKey, pendingNifChanges, updatePendingNifs } from "../../lib/listPendingNif";
 import { createId } from "../../lib/uuid";
 import { flushLocalDbWrites, loadDb, saveDb, selectDb, type LocalDb } from "./localDb";
 
@@ -15,17 +17,40 @@ export function listSnapshot(list: ContractList) {
 
 export type QueuedListOperation = {
   actorId: string;
-  operation: ListOperation & { createId?: string };
+  operation: ListOperation & { createId?: string; createdAt?: string };
   expectedLists: Record<string, ReturnType<typeof listSnapshot> | null>;
   expectedMemberships: Record<string, string | null>;
   contractIds: string[];
   applicantIds: string[];
 };
 
+/** Repair an unsent lot operation when its locally created contract is discarded. */
+export function withoutQueuedListContract(payload: QueuedListOperation, id: string, lists: ContractList[], workspaceId: string): QueuedListOperation | null {
+  const operation = { ...payload.operation };
+  if (operation.contractIds?.includes(id)) {
+    operation.contractIds = operation.contractIds.filter(value => value !== id);
+    if (!operation.contractIds.length) {
+      // An acceptance whose contract vanished must not replay as a dismissal.
+      if (operation.resolveNif) {
+        const target = lists.find(list => list.workspaceId === workspaceId && list.id === operation.listId);
+        if (target) target.pendingNifs = updatePendingNifs(target.pendingNifs ?? [], [operation.resolveNif], undefined, target.members.map(m => m.nif));
+        return null;
+      }
+      if (operation.action === "assign" && !operation.pendingNifs?.length) return null;
+      delete operation.contractIds;
+    }
+  }
+  const expectedMemberships = { ...payload.expectedMemberships };
+  delete expectedMemberships[id];
+  const expectedLists = Object.fromEntries(Object.entries(payload.expectedLists).map(([key, list]) =>
+    [key, list ? { ...list, members: list.members.filter(member => member.id !== id) } : null]));
+  return { ...payload, operation, expectedLists, expectedMemberships };
+}
+
 function memberFromContract(contract: Contract): ListMember {
   return {
     id: contract.id, firstName: contract.firstName, lastName: contract.lastName,
-    nif: contract.nif ?? "", position: contract.position,
+    nif: contract.nif || contract.applicantId || "", position: contract.position,
     salaryNumber: contract.salaryNumber, durationMonths: contract.durationMonths
   };
 }
@@ -112,11 +137,18 @@ export async function mutateContractListOffline(user: AuthUser, operation: ListO
       createdAt: at, history: [event], members: [] };
     lists.push(target);
   }
-  if (operation.action === "assign" || (operation.action === "create" && operation.contractIds !== undefined)) {
+  const addedNifs = pendingNifChanges(operation.pendingNifs, operation.resolveNif);
+  if (operation.action === "assign" || (operation.action === "create" && (operation.contractIds !== undefined || addedNifs.length))) {
     const ids = [...new Set(operation.contractIds ?? [])];
-    if (!ids.length) throw new Error("Sélectionnez au moins un contrat.");
+    const resolved = operation.resolveNif;
+    const before = target?.pendingNifs ?? [];
+    if ((resolved || addedNifs.length) && !target) throw new Error("Lot introuvable.");
+    checkPendingDecision(before, resolved, ids, operation.action);
+    if (!ids.length && !addedNifs.length && !resolved) throw new Error("Sélectionnez au moins un contrat.");
     if (target?.sealedAt) throw new Error("Faites rouvrir le lot scellé avant de le modifier.");
     const changed = new Set<ContractList>();
+    const requireAvailable = Boolean(operation.onlyUnassigned || resolved || addedNifs.length);
+    const fiscalYear = requireAvailable && target ? getFiscalYearForDate(new Date(target.createdAt)) : null;
     for (const contractId of ids) {
       const contract = db.contracts.find(c => c.id === contractId && c.workspaceId === user.workspaceId && !c.deletedAt);
       if (!contract) throw new Error("Un contrat est introuvable sur cet appareil.");
@@ -125,15 +157,27 @@ export async function mutateContractListOffline(user: AuthUser, operation: ListO
       expectedMemberships[contractId] = source?.id ?? null;
       applicantIds.add(contract.nif ?? contract.applicantId ?? "");
       if (source) remember(source);
+      if (resolved && listNifKey(contract.nif || contract.applicantId || "") !== resolved) throw new Error("Le NIF du contrat a changé.");
       if (source?.id === id) continue;
+      if (source && requireAvailable) throw new Error("Un contrat sélectionné appartient déjà à un autre lot. Vérifiez la sélection.");
+      if (fiscalYear && getContractFiscalYear(contract) !== fiscalYear) {
+        throw new Error("Un contrat sélectionné relève d’un autre exercice fiscal. Vérifiez la sélection.");
+      }
       if (source?.sealedAt) throw new Error("Faites rouvrir le lot scellé avant de déplacer ses contrats.");
       if (source) { source.members = source.members.filter(member => member.id !== contractId); changed.add(source); }
       if (target) { target.members.push(memberFromContract(contract)); changed.add(target); }
       setMembershipStatus(contract, Boolean(target), at);
     }
+    if (target && (before.length || addedNifs.length)) {
+      const next = updatePendingNifs(before, addedNifs, resolved, target.members.map(member => member.nif));
+      if (JSON.stringify(before) !== JSON.stringify(next)) {
+        target.pendingNifs = next;
+        changed.add(target);
+      }
+    }
     for (const list of changed) {
       list.version += 1;
-      list.history.push({ ...event, action: "assign", reason: `${ids.length} contrat(s) · destination : ${id ?? "sans lot"}` });
+      list.history.push({ ...event, action: "assign", reason: ids.length ? `${ids.length} contrat(s) · destination : ${id ?? "sans lot"}` : "NIF en attente mis à jour" });
     }
   } else if (operation.action !== "create") {
     if (!target) throw new Error("Lot introuvable.");
@@ -149,7 +193,7 @@ export async function mutateContractListOffline(user: AuthUser, operation: ListO
         if (!target.members.length) throw new Error("Un lot vide ne peut pas être scellé.");
         target.sealedAt = at;
       } else if (operation.action === "delete") {
-        if (target.members.length) throw new Error("Retirez les contrats avant de supprimer le lot.");
+        if (target.members.length || target.pendingNifs?.length) throw new Error("Retirez les contrats et les NIF en attente avant de supprimer le lot.");
         lists.splice(lists.indexOf(target), 1);
       } else throw new Error("Action inconnue.");
     }
@@ -157,7 +201,7 @@ export async function mutateContractListOffline(user: AuthUser, operation: ListO
     target.history.push(event);
   }
   const payload: QueuedListOperation = {
-    actorId: user.id, operation: { ...operation, ...(operation.action === "create" ? { createId: id! } : {}) },
+    actorId: user.id, operation: { ...operation, ...(operation.action === "create" ? { createId: id!, ...(addedNifs.length > 0 && { createdAt: at }) } : {}) },
     expectedLists, expectedMemberships, contractIds: [...affectedContracts], applicantIds: [...applicantIds]
   };
   const item: OutboxItem = { id: createId(), workspaceId: user.workspaceId, type: "list.operation", payload, createdAt: at, actorId: user.id, sequence: Math.max(0, ...db.outbox.map(item => item.sequence ?? 0)) + 1 };

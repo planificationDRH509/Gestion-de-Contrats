@@ -623,6 +623,10 @@ export type Database = {
         Args: { p_session_token: string; p_operation_id: string; p_workspace_id: string; p_change: Json };
         Returns: Json;
       };
+      sync_pending_contract_list: {
+        Args: { p_session_token: string; p_workspace_id: string; p_request_id: string; p_operation: Json; p_expected_lists: Json; p_expected_memberships: Json }
+        Returns: string
+      }
       sync_contract_list: {
         Args: { p_session_token: string; p_workspace_id: string; p_request_id: string; p_operation: Json; p_expected_lists: Json; p_expected_memberships: Json }
         Returns: string

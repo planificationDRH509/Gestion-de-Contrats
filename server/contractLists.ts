@@ -1,6 +1,9 @@
 import { migrateListedStatus } from "./listedStatusMigration";
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
+import { getContractFiscalYear, getFiscalYearForDate } from "../src/lib/contractFiscalYear";
+
+import { checkPendingDecision, listNifKey, pendingNifChanges, updatePendingNifs } from "../src/lib/listPendingNif";
 
 type Row = Record<string, any>;
 export function initializeContractLists(db: DatabaseSync) {
@@ -87,6 +90,9 @@ export function initializeContractLists(db: DatabaseSync) {
     BEGIN UPDATE contract_lists SET version=version+1 WHERE id IN
       (SELECT m.list_id FROM contract_list_members m JOIN contrat c ON c.id_contrat=m.contract_id WHERE c.nif=NEW.nif); END;
   `);
+  if (!db.prepare("PRAGMA table_info(contract_lists)").all().some(column => column.name === "pending_nifs")) {
+    db.exec("ALTER TABLE contract_lists ADD COLUMN pending_nifs TEXT NOT NULL DEFAULT '[]'");
+  }
 }
 
 export function readContractLists(db: DatabaseSync, workspaceId: string) {
@@ -97,7 +103,7 @@ export function readContractLists(db: DatabaseSync, workspaceId: string) {
     JOIN identification i ON i.nif=c.nif WHERE c.workspace_id=? AND c.deleted_at IS NULL`).all(workspaceId) as Row[];
   return lists.map(l => ({ id: l.id, workspaceId: l.workspace_id, durationMonths: l.duration_months,
     visaNumber: l.visa_number, sealedAt: l.sealed_at, version: l.version, createdAt: l.created_at,
-    history: JSON.parse(l.history), members: members.filter(m => m.list_id === l.id).map(({ list_id, ...m }) => m) }));
+    history: JSON.parse(l.history), pendingNifs: JSON.parse(l.pending_nifs), members: members.filter(m => m.list_id === l.id).map(({ list_id, ...m }) => m) }));
 }
 
 export function mutateContractList(db: DatabaseSync, workspaceId: string, input: Row, actor: { name: string; role?: string | null }) {
@@ -122,21 +128,41 @@ export function mutateContractList(db: DatabaseSync, workspaceId: string, input:
         .run(id, workspaceId, input.durationMonths, String(input.visaNumber ?? "").trim() || null, at, JSON.stringify([event]));
       list = db.prepare("SELECT * FROM contract_lists WHERE id=?").get(id) as Row;
     }
-    if (input.action === "assign" || (input.action === "create" && input.contractIds !== undefined)) {
+    const addedNifs = pendingNifChanges(input.pendingNifs, input.resolveNif);
+    if (input.action === "assign" || (input.action === "create" && (input.contractIds !== undefined || addedNifs.length))) {
       const ids = Array.from(new Set(input.contractIds as string[] ?? []));
-      if (!ids.length) throw new Error("Sélectionnez au moins un contrat.");
+      const resolved = input.resolveNif;
+      const before: string[] = list ? JSON.parse(list.pending_nifs) : [];
+      if ((resolved || addedNifs.length) && !list) throw new Error("Lot introuvable.");
+      checkPendingDecision(before, resolved, ids, input.action);
+      if (!ids.length && !addedNifs.length && !resolved) throw new Error("Sélectionnez au moins un contrat.");
       if (list?.sealed_at) throw new Error("Faites rouvrir la liste scellée avant de la modifier.");
       const changedLists = new Set<string>();
+      const requireAvailable = Boolean(input.onlyUnassigned === true || resolved || addedNifs.length);
+      const fiscalYear = requireAvailable && list ? getFiscalYearForDate(new Date(list.created_at)) : null;
       for (const contractId of ids) {
         const contract = db.prepare("SELECT * FROM contrat WHERE id_contrat=? AND workspace_id=? AND deleted_at IS NULL").get(contractId, workspaceId) as Row | undefined;
         if (!contract) throw new Error("Un contrat est introuvable. Actualisez la page.");
         if (list && contract.duree_contrat !== list.duration_months) throw new Error("Tous les contrats d’une liste doivent avoir la même durée.");
         const old = db.prepare("SELECT list_id FROM contract_list_members WHERE contract_id=?").get(contractId) as Row | undefined;
+        if (resolved && listNifKey(contract.nif ?? "") !== resolved) throw new Error("Le NIF du contrat a changé.");
         if (old?.list_id === id) continue;
+        if (old && requireAvailable) throw new Error("Un contrat sélectionné appartient déjà à un autre lot. Vérifiez la sélection.");
+        if (fiscalYear && getContractFiscalYear({ createdAt: contract.created_at, annee_fiscale: contract.annee_fiscale }) !== fiscalYear) {
+          throw new Error("Un contrat sélectionné relève d’un autre exercice fiscal. Vérifiez la sélection.");
+        }
         if (old) { db.prepare("DELETE FROM contract_list_members WHERE contract_id=?").run(contractId); changedLists.add(old.list_id); }
         if (id) { db.prepare("INSERT INTO contract_list_members(contract_id,list_id) VALUES(?,?)").run(contractId, id); changedLists.add(id); }
       }
-      for (const changed of Array.from(changedLists)) record(changed, { ...event, action: "assign", reason: `${ids.length} contrat(s) · destination : ${id ?? 'sans liste'}` });
+      if (list && (addedNifs.length || before.length)) {
+        const members = db.prepare("SELECT c.nif FROM contract_list_members m JOIN contrat c ON c.id_contrat=m.contract_id WHERE m.list_id=?").all(id);
+        const next = updatePendingNifs(before, addedNifs, resolved, members.map(member => String(member.nif)));
+        if (JSON.stringify(next) !== JSON.stringify(before)) {
+          db.prepare("UPDATE contract_lists SET pending_nifs=? WHERE id=?").run(JSON.stringify(next), id);
+          changedLists.add(id);
+        }
+      }
+      for (const changed of Array.from(changedLists)) record(changed, { ...event, action: "assign", reason: ids.length ? `${ids.length} contrat(s) · destination : ${id ?? 'sans liste'}` : "NIF en attente mis à jour" });
     } else if (input.action !== "create") {
       if (!list) throw new Error("Liste introuvable.");
       if (list.version !== input.version) throw new Error("La liste a changé. Actualisez-la avant de continuer.");
@@ -154,6 +180,7 @@ export function mutateContractList(db: DatabaseSync, workspaceId: string, input:
           if (!(db.prepare("SELECT 1 FROM contract_list_members WHERE list_id=?").get(id))) throw new Error("Une liste vide ne peut pas être scellée.");
           db.prepare("UPDATE contract_lists SET sealed_at=? WHERE id=?").run(at, id);
         } else if (input.action === "delete") {
+          if (JSON.parse(list.pending_nifs).length) throw new Error("Retirez les NIF en attente avant de supprimer le lot.");
           if (db.prepare("SELECT 1 FROM contract_list_members WHERE list_id=?").get(id)) throw new Error("Retirez les contrats avant de supprimer la liste.");
           db.prepare("DELETE FROM contract_lists WHERE id=?").run(id);
         } else throw new Error("Action inconnue.");

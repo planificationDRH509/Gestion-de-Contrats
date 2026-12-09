@@ -40,11 +40,11 @@ export function useSalaryGrid() {
         const entries = cached() ?? seed;
         const previous = entries.find(e => e.id === entry.id);
         if (previous && previous.version !== entry.version) throw new Error('Cette ligne a changé. Rechargez la grille.');
-        return [...entries.filter(e => e.id !== entry.id), {...entry, version: entry.version + 1}];
+        return [...entries.filter(e => e.id !== entry.id), { ...previous, ...entry, version: entry.version + 1 }];
       }
       const previous = cached()?.find(e => e.id === entry.id) ?? null;
       if ((previous?.version ?? 0) !== entry.version) throw new Error('Cette ligne a changé. Rechargez la grille.');
-      const after = { ...entry, version: entry.version + 1 };
+      const after = { ...previous, ...entry, version: entry.version + 1 };
       await queueReferenceChange(user!.workspaceId, { scope: 'salary', patches: [{ id: entry.id, before: previous, after }] });
       return cached() ?? [after];
     },

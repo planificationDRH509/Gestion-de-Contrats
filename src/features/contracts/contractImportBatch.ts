@@ -1,3 +1,5 @@
+import { ImportStorageError, importRowKey, withImportStorage, type ImportRecord } from "../../data/local/contractImportStorage";
+import { withBrowserLock } from "../../lib/browserLock";
 import { LEGACY_DRAFT } from "../../lib/drafts";
 import type { DataProvider } from "../../data/dataProvider";
 import type { Applicant, Contract, UpdateContractInput } from "../../data/types";
@@ -5,6 +7,7 @@ import { readSkippedContractIds } from "../../data/local/skipDuplicateContract";
 
 export type ImportBatchEntry = {
   rowId: string;
+  sequence?: number;
   before: Contract | null;
   beforeApplicant?: Applicant;
   after?: Contract;
@@ -15,32 +18,46 @@ export type ImportBatchEntry = {
 };
 export type ImportBatch = { id: string; workspaceId: string; userId: string; createdAt: string; entries: ImportBatchEntry[] };
 function key(workspaceId: string, userId: string, batchId: string) { return `contract_import_batch:${workspaceId}:${userId}:${batchId}`; }
-export function loadImportBatch(workspaceId: string, userId: string, batchId: string): ImportBatch | null {
-  const raw = localStorage.getItem(key(workspaceId, userId, batchId));
-  return raw ? JSON.parse(raw) : null;
+type BatchMetadata = Omit<ImportBatch, "entries"> & { recordType: "batch"; nextSequence: number };
+export async function loadImportBatch(workspaceId: string, userId: string, batchId: string): Promise<ImportBatch | null> {
+  const batchKey = key(workspaceId, userId, batchId);
+  return withImportStorage(async store => {
+    const metadata = await store.read<BatchMetadata>(batchKey);
+    if (!metadata) return null;
+    const { recordType: _type, ...batch } = metadata;
+    return { ...batch, entries: (await store.list<ImportBatchEntry>(`${batchKey}:row:`)).map(item => item.value).sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0)) };
+  });
 }
-export function loadImportBatches(workspaceId: string, userId: string): ImportBatch[] {
+export async function loadImportBatches(workspaceId: string, userId: string): Promise<ImportBatch[]> {
   const prefix = `contract_import_batch:${workspaceId}:${userId}:`;
-  return Object.keys(localStorage).filter(item => item.startsWith(prefix)).flatMap(item => {
-    try { return [JSON.parse(localStorage.getItem(item)!) as ImportBatch]; } catch { return []; }
-  }).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  return withImportStorage(async store => {
+    const records = await store.list<BatchMetadata | ImportBatchEntry>(prefix);
+    return records.flatMap(({ key: batchKey, value }) => {
+      if (!("recordType" in value) || value.recordType !== "batch") return [];
+      const { recordType: _type, ...metadata } = value;
+      return [{ ...metadata, entries: records.filter(item => item.key.startsWith(`${batchKey}:row:`)).map(item => item.value as ImportBatchEntry).sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0)) }];
+    }).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  });
 }
-function saveBatch(batch: ImportBatch) {
-  try { localStorage.setItem(key(batch.workspaceId, batch.userId, batch.id), JSON.stringify(batch)); }
-  catch { throw new Error("Impossible de sauvegarder l’historique du lot. Libérez de l’espace avant de continuer."); }
+export async function loadImportEntry(workspaceId: string, userId: string, batchId: string, rowId: string) {
+  return withImportStorage(store => store.read<ImportBatchEntry>(importRowKey(key(workspaceId, userId, batchId), rowId)));
 }
-export function recordImportEntry(workspaceId: string, userId: string, batchId: string, rowId: string, values: Partial<ImportBatchEntry>) {
-  const batch = loadImportBatch(workspaceId, userId, batchId) ?? { id: batchId, workspaceId, userId, createdAt: new Date().toISOString(), entries: [] };
-  const entry = batch.entries.find(item => item.rowId === rowId);
-  if (entry) {
+export async function recordImportEntry(workspaceId: string, userId: string, batchId: string, rowId: string, values: Partial<ImportBatchEntry>, additional: ImportRecord[] = []) {
+  const batchKey = key(workspaceId, userId, batchId);
+  await withImportStorage(async store => {
+    const entryKey = importRowKey(batchKey, rowId);
+    const entry = await store.read<ImportBatchEntry>(entryKey);
     const next = { ...values };
-    // The first snapshot must survive retries after applicant writes or a lost response.
-    delete next.before;
-    delete next.beforeApplicant;
-    Object.assign(entry, next);
-  }
-  else batch.entries.push({ rowId, before: null, ...values });
-  saveBatch(batch);
+    if (entry) {
+      // The original snapshot must survive retries, including lost acknowledgements.
+      delete next.before;
+      delete next.beforeApplicant;
+    }
+    const metadata = !entry ? await store.read<BatchMetadata>(batchKey) ?? { id: batchId, workspaceId, userId, createdAt: new Date().toISOString(), recordType: "batch", nextSequence: 0 } : undefined;
+    const records: ImportRecord[] = [...additional, { key: entryKey, value: entry ? { ...entry, ...next, sequence: entry.sequence } : { rowId, before: null, ...next, sequence: metadata!.nextSequence } }];
+    if (metadata) records.push({ key: batchKey, value: { ...metadata, nextSequence: metadata.nextSequence + 1 } });
+    await store.write(records);
+  });
 }
 
 const contractFields = ["id", "workspaceId", "applicantId", "dossierId", "status", "gender", "firstName", "lastName", "nif", "ninu", "address", "position", "assignment", "salaryNumber", "durationMonths", "annee_fiscale", "commentaire", "createdBy", "deletedAt"] as const;
@@ -69,7 +86,10 @@ function restoreValues(before: Contract): UpdateContractInput {
 }
 
 export async function undoContractImport(provider: Pick<DataProvider, "contracts" | "applicants" | "dossiers">, workspaceId: string, userId: string, batchId: string) {
-  const batch = loadImportBatch(workspaceId, userId, batchId);
+  return withBrowserLock(`contract-import-run:${workspaceId}`, () => undoImport(provider, workspaceId, userId, batchId));
+}
+async function undoImport(provider: Pick<DataProvider, "contracts" | "applicants" | "dossiers">, workspaceId: string, userId: string, batchId: string) {
+  const batch = await loadImportBatch(workspaceId, userId, batchId);
   if (!batch || batch.workspaceId !== workspaceId || batch.userId !== userId) throw new Error("Lot introuvable.");
   const undoneRowIds: string[] = [];
   const errors: string[] = [];
@@ -78,7 +98,7 @@ export async function undoContractImport(provider: Pick<DataProvider, "contracts
     try {
       if (!entry.before && readSkippedContractIds(workspaceId).has(entry.after.id)) {
         entry.undone = true;
-        saveBatch(batch);
+        await recordImportEntry(workspaceId, userId, batchId, entry.rowId, entry);
         undoneRowIds.push(entry.rowId);
         continue;
       }
@@ -99,11 +119,11 @@ export async function undoContractImport(provider: Pick<DataProvider, "contracts
         if (!folder || folder.deletedAt) throw new Error("Le dossier d’origine n’existe plus.");
       }
       entry.undoStarted = true;
-      saveBatch(batch); // Durable intent before either write, including a lost response.
+      await recordImportEntry(workspaceId, userId, batchId, entry.rowId, entry); // Durable intent before either write, including a lost response.
       if (current && !alreadyRestored) {
         if (entry.before) {
           entry.restored = await provider.contracts.update(restoreValues(entry.before), current);
-          saveBatch(batch);
+          await recordImportEntry(workspaceId, userId, batchId, entry.rowId, entry);
         } else await provider.contracts.softDelete(current.id, workspaceId, current);
       }
       if (applicant && entry.beforeApplicant && !applicantRestored) {
@@ -113,11 +133,12 @@ export async function undoContractImport(provider: Pick<DataProvider, "contracts
           address: before.address, createdBy: before.createdBy, expectedUpdatedAt: applicant.updatedAt });
       }
       entry.undone = true;
-      saveBatch(batch);
-      localStorage.removeItem(`contract_import_request:${workspaceId}:${entry.rowId}`);
+      await recordImportEntry(workspaceId, userId, batchId, entry.rowId, entry);
+      await withImportStorage(store => store.write([], [`contract_import_request:${workspaceId}:${entry.rowId}`]));
       undoneRowIds.push(entry.rowId);
     } catch (error) {
       errors.push(`${entry.after.firstName} ${entry.after.lastName} : ${error instanceof Error ? error.message : "Annulation impossible."}`);
+      if (error instanceof ImportStorageError) break;
     }
   }
   return { undoneRowIds, errors };

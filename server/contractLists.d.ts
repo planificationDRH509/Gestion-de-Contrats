@@ -10,6 +10,7 @@ export declare function readContractLists(db: DatabaseSync, workspaceId: string)
     version: any;
     createdAt: any;
     history: any;
+    pendingNifs: any;
     members: {
         [x: string]: any;
     }[];

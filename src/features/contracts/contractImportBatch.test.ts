@@ -1,3 +1,4 @@
+import "../../test/importStorage";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { LocalApplicantRepository } from "../../data/local/localApplicantRepository";
 import { LocalContractRepository } from "../../data/local/localContractRepository";
@@ -39,7 +40,7 @@ describe("import batch undo", () => {
     ];
     const imported = await runContractImport(p, { ...input(rows), dossierId: folder.id });
     expect(imported.failures).toEqual([]);
-    expect(loadImportBatch("w", "u", "batch")?.entries).toHaveLength(3);
+    expect((await loadImportBatch("w", "u", "batch"))?.entries).toHaveLength(3);
     const result = await undoContractImport(p, "w", "u", "batch");
     expect(result.errors).toEqual([]);
     expect(result.undoneRowIds).toHaveLength(3);
@@ -110,22 +111,22 @@ describe("import batch undo", () => {
     await runContractImport(p, attempt);
     await runContractImport(p, attempt);
     expect(create).toHaveBeenCalledTimes(2);
-    expect(loadImportBatch("w", "u", "batch")?.entries[0].beforeApplicant?.address).toBe("Delmas");
+    expect((await loadImportBatch("w", "u", "batch"))?.entries[0].beforeApplicant?.address).toBe("Delmas");
     expect((await undoContractImport(p, "w", "u", "batch")).errors).toEqual([]);
     expect((await p.applicants.getById(row(0).nif))?.address).toBe("Delmas");
   });
 
   it("blocks writes if the undo snapshot cannot be saved", async () => {
     const p = provider();
-    const set = Storage.prototype.setItem;
-    vi.spyOn(Storage.prototype, "setItem").mockImplementation(function(this: Storage, key, value) {
-      if (key.startsWith("contract_import_batch:")) throw new Error("quota");
-      set.call(this, key, value);
+    const put = IDBObjectStore.prototype.put;
+    vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function(this: IDBObjectStore, value, key) {
+      if (String(key).startsWith("contract_import_batch:")) throw new DOMException("quota", "QuotaExceededError");
+      return put.call(this, value, key);
     });
     const create = vi.spyOn(p.contracts, "create");
     const applicant = vi.spyOn(p.applicants, "upsert");
     const result = await runContractImport(p, input([row(0)]));
-    expect(result.failures[0].error).toContain("historique");
+    expect(result.interrupted).toContain("stockage");
     expect(create).not.toHaveBeenCalled(); expect(applicant).not.toHaveBeenCalled();
   });
 });

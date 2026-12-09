@@ -1,3 +1,4 @@
+import "../../test/importStorage";
 import { cacheDrafts } from "../settings/draftsCache";
 import { LEGACY_DRAFT } from "../../lib/drafts";
 import { CONTRACT_DRAFTS_2026, CONTRACT_DRAFT_IDS_2026 } from "../../lib/contractDrafts2026";
@@ -54,7 +55,7 @@ describe("resumable import", () => {
     const first = await runContractImport(provider, input([row(0), row(1)]));
     expect(first.failures).toHaveLength(1);
     const dossier = loadDb().dossiers.find(d => d.id === first.contracts[0].dossierId)!;
-    expect(readImportRequest("w", "import-1")?.dossierId).toBe(dossier.id);
+    expect((await readImportRequest("w", "import-1"))?.dossierId).toBe(dossier.id);
     replaceLocalDossierId("w", dossier.id, { ...dossier, id: "server-dossier" });
     edit.mockImplementation(upsert);
     const retry = await runContractImport(provider, input([row(0), row(1)]));
@@ -136,7 +137,7 @@ describe("resumable import", () => {
     const first = await runContractImport(provider, attempt);
     expect(first.contracts).toHaveLength(0);
     expect(first.failures[0].error).toContain("Refusé");
-    expect(readImportRequest("w", "replacement")?.duplicateUpdate?.commentaire).toContain("Adresse : Delmas");
+    expect((await readImportRequest("w", "replacement"))?.duplicateUpdate?.commentaire).toContain("Adresse : Delmas");
     const retry = await runContractImport(provider, attempt);
     expect(retry.failures).toEqual([]);
     expect(retry.contracts[0].commentaire).toContain("Adresse : Delmas");
@@ -179,7 +180,7 @@ describe("resumable import", () => {
     const result = await runContractImport(provider, input([{...row(0), position: "Brancardier" }, {...row(1), position: "Membre de cabinet" }]));
     expect(result.failures).toEqual([]);
     expect(result.contracts.map(c => c.draftId)).toEqual([CONTRACT_DRAFT_IDS_2026.support, CONTRACT_DRAFT_IDS_2026.cabinet]);
-    expect(readImportRequest("w", "import-0")?.draftId).toBe(CONTRACT_DRAFT_IDS_2026.support);
+    expect((await readImportRequest("w", "import-0"))?.draftId).toBe(CONTRACT_DRAFT_IDS_2026.support);
   });
 
   it("keeps the same minister for the whole import when the selection changes midway", async () => {
@@ -194,7 +195,7 @@ describe("resumable import", () => {
     const result = await runContractImport(provider, input([row(0), row(1)]));
     expect(result.failures).toEqual([]);
     expect(result.contracts.map(c => c.ministerId)).toEqual([successor.id, successor.id]);
-    expect(readImportRequest("w", "import-0")?.ministerId).toBe(successor.id);
+    expect((await readImportRequest("w", "import-0"))?.ministerId).toBe(successor.id);
   });
   it("continues after a rejected line, reports exact receipts, and retries only missing contracts", async () => {
     const provider = createLocalProvider();
@@ -245,7 +246,7 @@ describe("resumable import", () => {
     const remove = vi.spyOn(provider.dossiers, "delete");
     const result = await runContractImport(provider, input());
     expect(result.failures).toHaveLength(1);
-    expect(readImportRequest("w", "import-0")?.id).toBe("import-0");
+    expect((await readImportRequest("w", "import-0"))?.id).toBe("import-0");
     expect(remove).not.toHaveBeenCalled();
     get.mockRestore();
     const resumed = await runContractImport(provider, input());
@@ -282,7 +283,7 @@ describe("resumable import", () => {
     expect(result.skipped).toEqual([{ contractId: "late-duplicate", skipped: true }]);
     expect(onRowResult).toHaveBeenCalledWith({ contractId: "late-duplicate", skipped: true });
     expect((await provider.contracts.getById(old.id))?.salaryNumber).toBe(30000);
-    expect(readImportRequest("w", "late-duplicate")).toBeNull();
+    expect((await readImportRequest("w", "late-duplicate"))).toBeNull();
   });
 
   it("removes only its own verified empty dossier when every contract fails", async () => {
@@ -307,15 +308,15 @@ describe("resumable import", () => {
 
   it("does not send a contract if its durable request cannot be saved", async () => {
     const provider = createLocalProvider();
-    const set = Storage.prototype.setItem;
-    const storage = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function(this: Storage, key, value) {
-      if (key.startsWith("contract_import_request:")) throw new Error("Quota exceeded");
-      return set.call(this, key, value);
+    const put = IDBObjectStore.prototype.put;
+    const storage = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function(this: IDBObjectStore, value, key) {
+      if (String(key).startsWith("contract_import_request:")) throw new DOMException("quota", "QuotaExceededError");
+      return put.call(this, value, key);
     });
     const create = vi.spyOn(provider.contracts, "create");
     try {
       const result = await runContractImport(provider, input());
-      expect(result.failures[0].error).toContain("sauvegarder la reprise");
+      expect(result.interrupted).toContain("stockage");
       expect(create).not.toHaveBeenCalled();
     } finally { storage.mockRestore(); }
   });
