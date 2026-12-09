@@ -1,5 +1,6 @@
 var _a;
 import { defineConfig } from "vite";
+import { posix } from "node:path";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
 import { localSqliteApiPlugin } from "./server/localSqliteApi";
@@ -9,6 +10,45 @@ export default defineConfig({
     plugins: [
         localSqliteApiPlugin(),
         react(),
+        {
+            name: "previous-pages-entrypoints",
+            apply: "build",
+            enforce: "post",
+            generateBundle: function (_options, bundle) {
+                var _a;
+                // HTML cached before startup recovery was added still requests these exact files.
+                var previousScripts = ["assets/index-IxqADTfZ.js", "assets/index-DKLBfQbl.js"];
+                for (var _i = 0, previousScripts_1 = previousScripts; _i < previousScripts_1.length; _i++) {
+                    var fileName = previousScripts_1[_i];
+                    if (!bundle[fileName])
+                        this.emitFile({
+                            type: "asset",
+                            fileName: fileName,
+                            source: "import { recoverStartup } from '../recover-startup.js';\nrecoverStartup(import.meta.url);\n"
+                        });
+                }
+                var entry = Object.values(bundle).find(function (file) { var _a; return file.type === "chunk" && file.isEntry && ((_a = file.facadeModuleId) === null || _a === void 0 ? void 0 : _a.endsWith("/index.html")); });
+                if ((entry === null || entry === void 0 ? void 0 : entry.type) !== "chunk" || !((_a = entry.viteMetadata) === null || _a === void 0 ? void 0 : _a.importedCss.size)) {
+                    this.error("Les styles de l’entrée HTML sont introuvables.");
+                }
+                var previousStyles = ["assets/index-DPzTJSBZ.css", "assets/index-CxsTiebI.css"];
+                var _loop_1 = function (fileName) {
+                    if (!bundle[fileName])
+                        this_1.emitFile({
+                            type: "asset",
+                            fileName: fileName,
+                            source: Array.from(entry.viteMetadata.importedCss, function (css) {
+                                return "@import ".concat(JSON.stringify(posix.relative(posix.dirname(fileName), css)), ";\n");
+                            }).join("")
+                        });
+                };
+                var this_1 = this;
+                for (var _b = 0, previousStyles_1 = previousStyles; _b < previousStyles_1.length; _b++) {
+                    var fileName = previousStyles_1[_b];
+                    _loop_1(fileName);
+                }
+            }
+        },
         VitePWA({
             // Let a new version take over when the app is opened again, without
             // interrupting someone who is currently working.

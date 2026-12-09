@@ -7,6 +7,21 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#f7f5f2" />
   <title>Planification</title>
+  <script>
+    window.addEventListener("error", event => {
+      const entry = event.target;
+      if (!(entry instanceof HTMLScriptElement) || entry.type !== "module" ||
+          !/\/assets\/index-[\w-]+\.js$/.test(entry.src)) return;
+      const retryWhenOnline = () => window.addEventListener("online", () => {
+        if (!document.getElementById("root")?.hasChildNodes()) location.reload();
+      }, { once: true });
+      const recover = () => import(new URL("../recover-startup.js", entry.src).href)
+        .then(module => module.recoverStartup(entry.src))
+        .catch(retryWhenOnline);
+      if (navigator.onLine) void recover();
+      else retryWhenOnline();
+    }, true);
+  </script>
 </head>
 
 <body>
