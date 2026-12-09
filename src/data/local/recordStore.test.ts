@@ -98,6 +98,8 @@ it("migrates legacy salaries and queued base versions without losing amounts or 
     rows.forEach(row => tx.objectStore("records").put(row));
     tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error);
   });
+  // An unlocked startup read hands migration to the initialization lock.
+  expect(await readRecords({ allowMigration: false })).toBeUndefined();
   const migrated = await readRecords();
   expect(migrated?.contracts[0]).toMatchObject({ salaryNumber: 45000.25, auditHistory: legacy.auditHistory });
   expect(migrated?.contracts[0]).not.toHaveProperty("salaryText");
@@ -108,8 +110,20 @@ it("migrates legacy salaries and queued base versions without losing amounts or 
     request.onsuccess = () => resolve(request.result);
   });
   expect(await openLocalValue(raw.value)).not.toHaveProperty("salaryText");
-  expect(await readRecords()).toEqual(migrated);
+  expect(await readRecords({ allowMigration: false })).toEqual(migrated);
   connection.close();
+});
+
+it("rejects an aborted readonly transaction so opening the vault can be retried", async () => {
+  await writeRecords(null, empty());
+  const getAll = IDBObjectStore.prototype.getAll;
+  vi.spyOn(IDBObjectStore.prototype, "getAll").mockImplementationOnce(function (this: IDBObjectStore) {
+    const request = getAll.call(this);
+    request.onsuccess = () => this.transaction.abort();
+    return request;
+  });
+  await expect(readRecords()).rejects.toThrow("Lecture du stockage local interrompue");
+  expect((await readRecords())?.outbox).toEqual([]);
 });
 
 

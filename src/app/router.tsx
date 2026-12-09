@@ -36,7 +36,7 @@ const StatisticsPage = lazy(() => import("../features/statistics/StatisticsPage"
   ({ StatisticsPage }) => ({ default: StatisticsPage })
 ));
 
-export function AppRoutes() {
+export function AppRoutes({ storageReady }: { storageReady: boolean }) {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
@@ -45,7 +45,9 @@ export function AppRoutes() {
         path="/app"
         element={
           <RequireAuth>
-            <RestrictionRegistry><AppLayout /></RestrictionRegistry>
+            {storageReady ? <RestrictionRegistry><AppLayout /></RestrictionRegistry> : (
+              <main className="print-stack"><p role="status">Ouverture des données locales…</p></main>
+            )}
           </RequireAuth>
         }
       >

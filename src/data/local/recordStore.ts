@@ -179,10 +179,11 @@ async function getRows(keys?: string[]): Promise<Row[]> {
       transaction.oncomplete = () => resolve(request.result);
     }
     transaction.onerror = () => reject(transaction.error);
+    transaction.onabort = () => reject(transaction.error ?? new Error("Lecture du stockage local interrompue."));
   });
 }
 
-export async function readRecords(): Promise<LocalDb | undefined> {
+export async function readRecords({ allowMigration = true } = {}): Promise<LocalDb | undefined> {
   const rows = await getRows();
   if (!rows.some(row => row.key === "ready")) return undefined;
   const decrypted = await Promise.all(rows.filter(row => row.key !== "ready").map(async row =>
@@ -191,6 +192,7 @@ export async function readRecords(): Promise<LocalDb | undefined> {
   const compact = new Map(decrypted.map(([key, value]) => [key, compactContractRecord(key, value)]));
   if ([...previous].some(([key, value]) => !equal(value, compact.get(key)))) {
     // Migrate legacy rows atomically, preserving concurrent edits and the outbox.
+    if (!allowMigration) return undefined;
     const merged = await writeRows(previous, compact);
     merged.forEach((value, key) => value === undefined ? compact.delete(key) : compact.set(key, value));
   }

@@ -58,7 +58,7 @@ class AppErrorBoundary extends React.Component<
   }
 }
 
-export function App() {
+export function App({ database, storageReady }: { database: Promise<void>; storageReady: boolean }) {
   const queryClient = useMemo(
     () =>
       new QueryClient({
@@ -79,6 +79,11 @@ export function App() {
     []
   );
   const basename = import.meta.env.BASE_URL;
+  const persister = useMemo(() => ({
+    ...cachePersister,
+    // React Query can resume restored mutations on reconnect. Keep its cache empty until the vault opens.
+    restoreClient: () => database.then(() => cachePersister.restoreClient(), () => undefined)
+  }), [database]);
 
   useEffect(() => {
     registerSW({ immediate: true });
@@ -89,7 +94,7 @@ export function App() {
       <PersistQueryClientProvider
         client={queryClient}
         persistOptions={{
-          persister: cachePersister,
+          persister,
           maxAge: 1000 * 60 * 60 * 24 * 7, // Persist for 7 days
           buster: "v1",
           dehydrateOptions: {
@@ -101,15 +106,12 @@ export function App() {
               query.queryKey[0] !== "restrictions-sync"
           }
         }}
-        onSuccess={() => {
-          // Resume mutations after restoration
-          queryClient.resumePausedMutations();
-        }}
+        onSuccess={() => { void database.then(() => queryClient.resumePausedMutations(), () => undefined); }}
       >
         <ThemeProvider>
-          <AuthProvider>
+          <AuthProvider database={database} storageReady={storageReady}>
             <BrowserRouter basename={basename}>
-              <AppRoutes />
+              <AppRoutes storageReady={storageReady} />
               <TooltipLayer />
             </BrowserRouter>
           </AuthProvider>

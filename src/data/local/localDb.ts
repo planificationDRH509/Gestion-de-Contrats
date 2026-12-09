@@ -343,22 +343,31 @@ function queueIndexedDbWrite(db: LocalDb, cacheOnly = false, userKeys?: Set<stri
  */
 let initialization: Promise<void> | null = null;
 export function initializeLocalDb(): Promise<void> {
+  if (initialization) return initialization;
   if (memoryDb) return Promise.resolve();
-  return initialization ??= withBrowserLock("local-db-init", initializeDatabase).finally(() => { initialization = null; });
+  return initialization = initializeDatabase().finally(() => { initialization = null; });
+}
+
+async function loadReadyDatabase(allowMigration: boolean): Promise<boolean> {
+  if (typeof indexedDB === "undefined") return false;
+  const stored = await readRecords({ allowMigration });
+  if (!stored) return false;
+  memoryDb = normalizeDb(stored);
+  persistedDb = stored;
+  return true;
 }
 
 async function initializeDatabase(): Promise<void> {
-  if (memoryDb) return;
-  let stored: LocalDb | undefined;
-  if (typeof indexedDB !== "undefined") {
-    stored = await readRecords();
-    if (stored) persistedDb = stored;
-    else stored = await get<LocalDb>(IDB_KEY);
-  }
-  memoryDb = normalizeDb(stored ?? loadLegacyDb() ?? seedDatabase());
-  if (!persistedDb) {
-    await queueIndexedDbWrite(memoryDb);
-    if (typeof indexedDB !== "undefined") await del(IDB_KEY);
+  if (!await loadReadyDatabase(false)) {
+    await withBrowserLock("local-db-init", async () => {
+      // Another tab may have finished migration while this tab waited for the lock.
+      if (await loadReadyDatabase(true)) return;
+      const legacy = typeof indexedDB !== "undefined" ? await get<LocalDb>(IDB_KEY) : undefined;
+      const initial = normalizeDb(legacy ?? loadLegacyDb() ?? seedDatabase());
+      await queueIndexedDbWrite(initial);
+      memoryDb = persistedDb ? normalizeDb(persistedDb) : initial;
+      if (typeof indexedDB !== "undefined") await del(IDB_KEY);
+    });
   }
   if (typeof indexedDB !== "undefined") localStorage.removeItem(DB_KEY);
   localStorage.setItem(INIT_MARKER_KEY, "1");

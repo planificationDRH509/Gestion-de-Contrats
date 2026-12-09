@@ -16,23 +16,23 @@ import "./styles/global.css";
 import "./styles/print.css";
 import { initializeLocalDb } from "./data/local/localDb";
 
-async function bootstrap() {
-  await initializeLocalDb();
-  ReactDOM.createRoot(document.getElementById("root")!).render(
+const root = ReactDOM.createRoot(document.getElementById("root")!);
+const database = initializeLocalDb();
+
+function renderApp(storageReady: boolean) {
+  root.render(
     <React.StrictMode>
-      <App />
+      <App database={database} storageReady={storageReady} />
     </React.StrictMode>
   );
 }
 
-void bootstrap().catch(error => {
-  const root = document.getElementById("root");
-  if (!root) return;
-  const message = document.createElement("p");
-  message.setAttribute("role", "alert");
-  message.textContent = error instanceof Error ? error.message : "Impossible d’ouvrir le stockage local.";
-  const retry = document.createElement("button");
-  retry.textContent = "Réessayer";
-  retry.onclick = () => window.location.reload();
-  root.replaceChildren(message, retry);
+renderApp(false);
+void database.then(() => renderApp(true), error => {
+  root.render(
+    <main className="print-stack">
+      <p role="alert">{error instanceof Error ? error.message : "Impossible d’ouvrir le stockage local."}</p>
+      <button onClick={() => window.location.reload()}>Réessayer</button>
+    </main>
+  );
 });

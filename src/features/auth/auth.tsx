@@ -125,7 +125,11 @@ function saveSession(user: AuthUser | null) {
   }
 }
 
-export function AuthProvider({ children }: { children: React.ReactNode }) {
+export function AuthProvider({ children, database, storageReady = true }: {
+  children: React.ReactNode;
+  database?: Promise<void>;
+  storageReady?: boolean;
+}) {
   const [user, setUser] = useState<AuthUser | null>(() => loadStoredAuthSession());
   const [isLocked, setIsLocked] = useState(() => {
     const lastActivityAt = loadLastActivityAt();
@@ -139,6 +143,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const unlocking = useRef(false);
 
   useEffect(() => {
+    if (!storageReady) return;
     const enforceLock = () => {
       if (user?.id && readAccountLockout(user.id).suspended) setIsLocked(true);
     };
@@ -149,9 +154,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       window.removeEventListener(LOCKOUT_CHANGED_EVENT, enforceLock);
       window.removeEventListener("storage", enforceLock);
     };
-  }, [user?.id]);
+  }, [storageReady, user?.id]);
 
   useEffect(() => {
+    if (!storageReady) return;
     const reportPending = () => {
       if (!navigator.onLine) return;
       const pending = pendingAccountSuspensions()[0];
@@ -171,10 +177,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       window.removeEventListener("online", reportPending);
       window.removeEventListener(LOCKOUT_CHANGED_EVENT, reportPending);
     };
-  }, []);
+  }, [storageReady]);
 
   useEffect(() => {
-    if (!user?.id || isLocked) return;
+    if (!storageReady || !user?.id || isLocked) return;
 
     let lastActivityAt = loadLastActivityAt() ?? Date.now();
     let inactivityTimer = 0;
@@ -215,10 +221,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       window.removeEventListener("touchstart", recordActivity);
       document.removeEventListener("visibilitychange", checkAfterVisibilityChange);
     };
-  }, [isLocked, user?.id]);
+  }, [storageReady, isLocked, user?.id]);
 
   useEffect(() => {
-    if (!user?.id) return;
+    if (!storageReady || !user?.id) return;
     let active = true;
     const refreshRole = async () => {
       const supabase = getSupabaseClient();
@@ -257,13 +263,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       window.removeEventListener("focus", checkAccount);
       window.removeEventListener("online", checkAccount);
     };
-  }, [queryClient, user?.id, user?.role, user?.username]);
+  }, [storageReady, queryClient, user?.id, user?.role, user?.username]);
 
   const value = useMemo<AuthContextValue>(
     () => ({
       user,
       isLocked,
       login: async (username: string, password: string) => {
+        if (database) await database;
         if (!navigator.onLine) throw new Error("Une connexion Internet est requise.");
         const supabase = getSupabaseClient();
         const result = await supabase.rpc("login_app_user", {
@@ -543,7 +550,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       can: (permission: AppPermission) =>
         Boolean(user && hasPermission(user.role, permission))
     }),
-    [isLocked, queryClient, user]
+    [database, isLocked, queryClient, user]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
