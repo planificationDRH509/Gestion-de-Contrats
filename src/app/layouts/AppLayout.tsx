@@ -1,3 +1,4 @@
+import { useImportReportSync } from "../../features/contracts/useImportReportSync";
 import { useDrafts } from "../../features/settings/draftsApi";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useMinisters } from "../../features/settings/ministersApi";
@@ -23,6 +24,7 @@ const MAX_W = 480;
 
 export function AppLayout() {
   useMinisters();
+  useImportReportSync();
   useDrafts();
   const { user, isLocked } = useAuth();
   const location = useLocation();
@@ -81,6 +83,22 @@ export function AppLayout() {
       window.removeEventListener("contribution-private-task-queued", queued);
     };
   }, [isSupabase, isLocked, user?.id, user?.taskSessionToken, queryClient]);
+
+  useEffect(() => {
+    if (!isSupabase || isLocked || !user?.taskSessionToken) return;
+    let timer: number;
+    const queued = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        void queryClient.invalidateQueries({ queryKey: ["import-report-sync", workspaceId, user.id] });
+      }, 500);
+    };
+    window.addEventListener("import-report-changed", queued);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("import-report-changed", queued);
+    };
+  }, [isSupabase, isLocked, workspaceId, user?.id, user?.taskSessionToken, queryClient]);
 
   const refreshSyncState = useCallback(() => {
     setIsOnline(navigator.onLine);

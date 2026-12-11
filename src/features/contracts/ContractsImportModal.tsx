@@ -5,6 +5,8 @@ import { useMinisters } from "../settings/ministersApi";
 import { findContractMinister } from "../../lib/ministers";
 import "./contractsImport.css";
 import { createPortal } from "react-dom";
+import { holdReportEditor } from "./contractImportReportSync";
+import { loadReportSource, saveImportReport } from "./contractImportReport";
 import { loadImportRequests } from "./contractImportRun";
 import { readSkippedContractIds } from "../../data/local/skipDuplicateContract";
 import { createId } from "../../lib/uuid";
@@ -70,6 +72,7 @@ const BULK_EDIT_FIELDS: { id: ContractImportEditableField; label: string }[] = [
 const IMPORT_PREVIEW_PAGE_SIZE = 50;
 
 type ContractsImportModalProps = {
+  reportId?: string;
   isOpen: boolean;
   workspaceId: string;
   currentUserId: string;
@@ -82,6 +85,7 @@ type ContractsImportModalProps = {
 };
 
 export function ContractsImportModal({
+  reportId,
   isOpen,
   workspaceId,
   currentUserId,
@@ -94,6 +98,7 @@ export function ContractsImportModal({
   const restrictions = useRestrictions();
   const { entries: salaryGrid, data: salaryGridData } = useSalaryGrid();
   const [ready, setReady] = useState(false);
+  const [reportSaved, setReportSaved] = useState(false);
   const [working, setWorking] = useState(false);
   const operationRef = useRef(false);
   const readyRef = useRef(false);
@@ -141,11 +146,15 @@ export function ContractsImportModal({
   const draftRef = useRef(draftSnapshot);
   if (!operationRef.current) draftRef.current = draftSnapshot;
 
+  useEffect(() => {
+    if (reportId && isOpen) return holdReportEditor({ workspaceId, userId: currentUserId }, reportId);
+  }, [workspaceId, currentUserId, reportId, isOpen]);
+
   async function persistDraft(snapshot = draftRef.current) {
     if (draftSaveTimerRef.current) window.clearTimeout(draftSaveTimerRef.current);
     try {
       const written = draftWriteQueueRef.current.catch(() => undefined).then(async () => {
-        draftRevisionRef.current = await saveContractImportDraft(workspaceId, currentUserId, snapshot, draftRevisionRef.current);
+        draftRevisionRef.current = await saveContractImportDraft(workspaceId, currentUserId, snapshot, draftRevisionRef.current, reportId);
       });
       draftWriteQueueRef.current = written;
       await written;
@@ -164,19 +173,26 @@ export function ContractsImportModal({
     let cancelled = false;
     void (async () => {
       const [draft, savedBatches, savedRequests] = await Promise.all([
-        loadContractImportDraft(workspaceId, currentUserId), loadImportBatches(workspaceId, currentUserId), loadImportRequests(workspaceId)
+        loadContractImportDraft(workspaceId, currentUserId, reportId).then(draft =>
+          draft ?? (reportId ? loadReportSource(workspaceId, currentUserId, reportId) : null)), loadImportBatches(workspaceId, currentUserId), loadImportRequests(workspaceId)
       ]);
       if (cancelled) return;
+      if (reportId && !draft) throw new Error("Ce rapport est introuvable.");
       setRequests(savedRequests);
       draftRevisionRef.current = draft?.revision ?? null;
       const undoneRows = new Set(savedBatches.flatMap(batch => batch.entries.filter(entry => entry.undone).map(entry => entry.rowId)));
+      const skippedIds = readSkippedContractIds(workspaceId);
+      const receipts = new Map(savedBatches.find(batch => batch.id === draft?.batchId)?.entries
+        .filter(entry => entry.after && !entry.undone && !savedRequests.has(entry.rowId)).map(entry => [entry.rowId, entry.after!.id]));
       if (draft) {
         setClipboardText(draft.clipboardText);
         setMapping(draft.mapping);
         setEditableRows((draft.editableRows.length ? draft.editableRows : buildImportEditableRows(parsePastedContractTable(draft.clipboardText), draft.mapping))
           .map(row => row.contractId && undoneRows.has(row.contractId)
             ? { ...row, contractId: createId(), importedContractId: undefined, importError: undefined, duplicateResolution: undefined }
-            : { ...row, contractId: row.contractId || createId() }));
+            : row.contractId && skippedIds.has(row.contractId)
+              ? { ...row, excluded: true, importError: undefined, importedContractId: undefined }
+              : { ...row, contractId: row.contractId || createId(), importedContractId: receipts.get(row.contractId ?? "") ?? row.importedContractId }));
         setSelectedRowIds(draft.selectedRowIds);
         setBulkField(draft.bulkField);
         setBulkValue(draft.bulkValue);
@@ -219,7 +235,7 @@ export function ContractsImportModal({
       }
       restoringRef.current = false;
     };
-  }, [currentUserId, isOpen, workspaceId]);
+  }, [currentUserId, isOpen, workspaceId, reportId]);
 
   useEffect(() => {
     if (!isOpen || !ready || restoringRef.current || operationRef.current) return;
@@ -352,6 +368,7 @@ export function ContractsImportModal({
       ),
     [validatedRows, editableById]
   );
+  useEffect(() => setReportSaved(false), [validatedRows, batchId, selectedDossierId, responsibleUserId, targetFiscalYear]);
   const isOverflow = table.rows.length > MAX_IMPORT_ROWS;
   const differenceRowIds = new Set(resolvedRows.filter(row => !row.excluded && !row.importedContractId && (differencesById.get(row.id)?.length ?? 0) > 0).map(row => row.id));
   const previewRows = resolvedRows.filter(row => viewFilter === "all" ||
@@ -553,6 +570,23 @@ export function ContractsImportModal({
     }
   }
 
+  async function handleSaveReport() {
+    if (busy || operationRef.current || !errorRowIds.size) return;
+    operationRef.current = true;
+    setWorking(true);
+    setImportError(null);
+    try {
+      await saveImportReport(workspaceId, currentUserId, draftRef.current, validatedRows,
+        dossiers.find(dossier => dossier.id === selectedDossierId)?.name ?? "");
+      setReportSaved(true);
+    } catch (error) {
+      setImportError(error instanceof Error ? error.message : "Impossible d’enregistrer le rapport.");
+    } finally {
+      operationRef.current = false;
+      setWorking(false);
+    }
+  }
+
   async function closeModal() {
     if (operationRef.current || importContracts.isPending || undoImport.isPending) return;
     if (!readyRef.current) { onClose(); return; }
@@ -605,7 +639,7 @@ export function ContractsImportModal({
         onDossierCreated: async (id) => {
           draftRef.current = { ...draftRef.current, selectedDossierId: id };
           setSelectedDossierId(id);
-          await saveContractImportDossier(workspaceId, currentUserId, batchId, id);
+          await saveContractImportDossier(workspaceId, currentUserId, batchId, id, reportId);
         },
         onRowResult: async ({ contractId, contract, error, skipped }) => {
           skipped ||= readSkippedContractIds(workspaceId).has(contractId);
@@ -614,7 +648,7 @@ export function ContractsImportModal({
           const row = draftRef.current.editableRows[index];
           const updated = { ...row, excluded: skipped || row.excluded, importedContractId: skipped ? undefined : contract?.id, importError: skipped ? undefined : error };
           draftRef.current.editableRows[index] = updated;
-          await saveContractImportRow(workspaceId, currentUserId, batchId, updated, { revision: draftRevisionRef.current, confirmContractId: contract ? contractId : undefined });
+          await saveContractImportRow(workspaceId, currentUserId, batchId, updated, { reportId, revision: draftRevisionRef.current, confirmContractId: contract ? contractId : undefined });
         },
         responsibleUserId,
         fiscalYear: targetFiscalYear,
@@ -649,7 +683,7 @@ export function ContractsImportModal({
         <div className="contracts-import-modal-head">
           <div>
             <div id="contracts-import-title" className="contracts-import-modal-title">
-              Importer depuis Excel
+              {reportId ? "Reprendre le rapport d’import" : "Importer depuis Excel"}
             </div>
             <div className="contracts-import-modal-subtitle">
               {table.rows.length > 0
@@ -717,7 +751,8 @@ export function ContractsImportModal({
           ref={pasteRef}
           className="textarea contracts-import-paste"
           value={clipboardText}
-          onPaste={handlePaste}
+          readOnly={Boolean(reportId)}
+          onPaste={reportId ? undefined : handlePaste}
           onChange={(event) => replaceClipboard(event.target.value)}
           placeholder="Collez les lignes copiées depuis Excel"
         />
@@ -796,6 +831,10 @@ export function ContractsImportModal({
                   </button>
                 ))}
               </div>
+              {!reportId && errorRowIds.size > 0 && <button className="btn btn-outline" type="button"
+                disabled={reportSaved || isCheckingIdentities} onClick={() => void handleSaveReport()}>
+                {reportSaved ? "Rapport enregistré" : "Enregistrer le rapport"}
+              </button>}
               <button className="btn btn-outline" type="button" onClick={selectErrorRows} disabled={!errorRowIds.size}>Sélectionner les erreurs</button>
             </div>
             {selectedPendingRows.length > 0 ? (
@@ -1180,7 +1219,7 @@ export function ContractsImportModal({
 
         {importError ? <div className="form-error">{importError}</div> : null}
 
-        {batches.some(batch => batch.entries.some(entry => entry.after && !entry.undone)) ? <div className="import-batch-actions">
+        {!reportId && batches.some(batch => batch.entries.some(entry => entry.after && !entry.undone)) ? <div className="import-batch-actions">
           <select className="select" aria-label="Lot à annuler" value={undoBatchId} onChange={event => setUndoBatchId(event.target.value)} disabled={busy}>
             <option value="">Choisir un lot</option>
             {batches.filter(batch => batch.entries.some(entry => entry.after && !entry.undone)).map(batch => <option key={batch.id} value={batch.id}>

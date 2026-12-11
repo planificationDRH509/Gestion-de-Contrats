@@ -1,5 +1,5 @@
 import { LEGACY_MINISTER } from "../../src/lib/ministers";
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 test('import preserves corrections and shows errors on their cells', async ({ page }) => {
   const errors: string[] = [];
@@ -118,7 +118,7 @@ test('duplicate choices remain visible and selected on desktop and mobile', asyn
   await page.screenshot({ path: '/tmp/contribution-import-duplicate-mobile.png' });
 });
 
-test('imports valid rows, resumes the remainder and cancels the saved batch', async ({ page }) => {
+async function mockImportData(page: Page) {
   await page.addInitScript(() => {
     localStorage.setItem('contribution_auth', JSON.stringify({ id: 'import-ui-test', username: 'admin', name: 'Test', workspaceId: 'workspace_default', role: 'admin', taskSessionToken: 'fixture-only' }));
     localStorage.setItem('contribution_last_activity', String(Date.now()));
@@ -154,6 +154,10 @@ test('imports valid rows, resumes the remainder and cancels the saved batch', as
     const body = table === 'read_ministers' ? { ministers: [LEGACY_MINISTER], currentMinisterId: LEGACY_MINISTER.id } : table === 'app_users' ? { role: 'admin' } : request.headers().accept?.includes('object+json') ? rows[0] ?? null : rows;
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body), headers: { 'content-range': `0-${Math.max(0, rows.length - 1)}/${rows.length}` } });
   });
+}
+
+test('imports valid rows, resumes the remainder and cancels the saved batch', async ({ page }) => {
+  await mockImportData(page);
   await page.goto('http://127.0.0.1:5179/app/contrats');
   await page.getByRole('button', { name: 'Importer', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Importer depuis Excel' });
@@ -173,4 +177,116 @@ test('imports valid rows, resumes the remainder and cancels the saved batch', as
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(dialog.getByRole('button', { name: 'Importer 1 contrat(s)' })).toBeVisible();
   await page.screenshot({ path: '/tmp/contribution-import-partial-mobile.png' });
+});
+
+test('saves import errors, corrects them from Reports and preserves a subsequent import', async ({ page }) => {
+  await mockImportData(page);
+  const headers = 'NIF\tNom\tPrénom\tSexe\tAdresse\tSalaire\tPoste\tAffectation';
+  await page.goto('http://127.0.0.1:5179/app/contrats');
+  await page.getByRole('button', { name: 'Importer', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Importer depuis Excel' });
+  const source = dialog.getByPlaceholder('Collez les lignes copiées depuis Excel');
+  await source.fill([headers, '1234567890\tLouis\tJean\tHomme\tDelmas\t30000\tAgent\tMSPP',
+    '123\tPierre\tAnne\tFemme\tDelmas\t30000\tAgent\tMSPP'].join('\n'));
+  await dialog.getByLabel('Dossier', { exact: true }).selectOption('folder');
+  await dialog.getByRole('button', { name: 'Importer 1 contrat(s)' }).click();
+  await expect(dialog.getByText('1 importée(s)', { exact: true })).toBeVisible();
+  await dialog.getByLabel('Adresse (optionnelle), ligne 3', { exact: true }).fill('Jacmel');
+  await dialog.getByRole('button', { name: 'Enregistrer le rapport' }).click();
+  await expect(dialog.getByRole('button', { name: 'Rapport enregistré' })).toBeVisible();
+  await dialog.locator('.import-source summary').click();
+  await source.fill(headers + '\n9876543210\tNouveau\tLuc\tHomme\tDelmas\t30000\tAgent\tMSPP');
+  await expect(dialog.getByLabel('Nom, ligne 2', { exact: true })).toHaveValue('Nouveau');
+  await dialog.getByRole('button', { name: 'Fermer', exact: true }).last().click();
+
+  await expect(dialog).toHaveCount(0);
+  await page.getByRole('link', { name: /Mes tâches/ }).click();
+  await page.getByRole('link', { name: 'Rapports' }).click();
+  await page.reload();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const section = page.getByRole('region', { name: 'Rapports' });
+  await section.getByText('1 ligne en erreur').click();
+  await expect(section.getByText('Ligne 3 · Anne Pierre')).toBeVisible();
+  await expect(section.getByText('Le NIF doit contenir 10 chiffres.')).toBeVisible();
+  await section.getByRole('button', { name: 'Reprendre l’import' }).click();
+  const report = page.getByRole('dialog', { name: 'Reprendre le rapport d’import' });
+  await expect(report.getByLabel('NIF, ligne 2', { exact: true })).toHaveCount(0);
+  await expect(report.getByLabel('Dossier', { exact: true })).toHaveValue('folder');
+  await expect(report.getByLabel('Adresse (optionnelle), ligne 3', { exact: true })).toHaveValue('Jacmel');
+  await report.getByLabel('NIF, ligne 3', { exact: true }).fill('1234567891');
+  await report.getByRole('button', { name: 'Fermer', exact: true }).last().click();
+  await section.getByRole('button', { name: 'Reprendre l’import' }).click();
+  await report.getByRole('button', { name: 'Importer 1 contrat(s)' }).click();
+  await expect(report.getByText('1 importée(s)', { exact: true })).toBeVisible();
+  await report.getByRole('button', { name: 'Fermer', exact: true }).last().click();
+  await section.getByRole('button', { name: 'Reprendre l’import' }).click();
+  await expect(report.getByRole('button', { name: 'Importer 0 contrat(s)' })).toBeDisabled();
+  await expect(report.getByText('1 importée(s)', { exact: true })).toBeVisible();
+  await report.getByRole('button', { name: 'Fermer', exact: true }).last().click();
+  await expect(report).toHaveCount(0);
+  await page.getByRole('link', { name: /description Contrats/ }).click();
+  await expect(page.getByRole('status', { name: 'Nombre de contrats' })).toHaveText('2');
+  await expect(page.getByRole('checkbox', { name: 'Sélectionner Anne PIERRE' })).toBeVisible();
+  await page.getByRole('button', { name: 'Importer', exact: true }).click();
+  await expect(dialog.getByLabel('Nom, ligne 2', { exact: true })).toHaveValue('Nouveau');
+});
+
+test('synchronizes an offline report and its corrections between two browsers', async ({ page, browser }) => {
+  type CloudRow = { report_id: string; revision: string; document: { draft: { editableRows: { address: string }[] } } };
+  const cloud = new Map<string, CloudRow>();
+  async function connect(client: Page) {
+    await mockImportData(client);
+    await client.route('**/rest/v1/private_import_reports?**', async route => {
+      const request = route.request();
+      const params = new URL(request.url()).searchParams;
+      const id = params.get('report_id')?.slice(3);
+      const revision = params.get('revision')?.slice(3);
+      let body: unknown;
+      if (request.method() === 'POST') {
+        const row = request.postDataJSON() as CloudRow;
+        expect(request.headers()['x-app-session']).toBe('fixture-only');
+        cloud.set(row.report_id, row);
+        body = { report_id: row.report_id };
+      } else if (request.method() === 'PATCH' && id && cloud.get(id)?.revision === revision) {
+        cloud.set(id, { ...cloud.get(id)!, ...request.postDataJSON() });
+        body = { report_id: id };
+      } else if (params.get('select') === 'revision,document') {
+        body = cloud.get(id!);
+      } else {
+        body = [...cloud.values()].map(row => ({ report_id: row.report_id, revision: row.revision }));
+      }
+      await route.fulfill({ json: body });
+    });
+  }
+  await connect(page);
+  await page.goto('http://127.0.0.1:5179/app/contrats');
+  await page.getByRole('button', { name: 'Importer', exact: true }).click();
+  const modal = page.getByRole('dialog', { name: 'Importer depuis Excel' });
+  await modal.getByPlaceholder('Collez les lignes copiées depuis Excel').fill(
+    'NIF\tNom\tPrénom\tSexe\tSalaire\tPoste\tAffectation\n123\tPierre\tAnne\tFemme\t30000\tAgent\tMSPP');
+  await page.context().setOffline(true);
+  await modal.getByRole('button', { name: 'Enregistrer le rapport' }).click();
+  await expect(modal.getByRole('button', { name: 'Rapport enregistré' })).toBeVisible();
+  expect(cloud.size).toBe(0);
+  await page.context().setOffline(false);
+  await expect.poll(() => cloud.size).toBe(1);
+
+  const second = await browser.newContext();
+  try {
+    const other = await second.newPage();
+    await connect(other);
+    await other.goto('http://127.0.0.1:5179/app/taches#rapports-heading');
+    await other.getByRole('button', { name: 'Reprendre l’import' }).click();
+    const resumed = other.getByRole('dialog', { name: 'Reprendre le rapport d’import' });
+    const address = resumed.getByLabel('Adresse (optionnelle), ligne 2', { exact: true });
+    await expect(resumed.getByLabel('NIF, ligne 2', { exact: true })).toHaveValue('123');
+    await address.fill('Jacmel');
+    await resumed.getByRole('button', { name: 'Fermer', exact: true }).last().click();
+    await expect(resumed).toHaveCount(0);
+    await expect.poll(() => [...cloud.values()][0].document.draft.editableRows[0].address).toBe('Jacmel');
+    await page.goto('http://127.0.0.1:5179/app/taches#rapports-heading');
+    await page.getByRole('button', { name: 'Reprendre l’import' }).click();
+    await expect(page.getByLabel('Adresse (optionnelle), ligne 2', { exact: true })).toHaveValue('Jacmel');
+    expect(cloud.size).toBe(1);
+  } finally { await second.close(); }
 });

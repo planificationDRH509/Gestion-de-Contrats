@@ -5,7 +5,8 @@ import { contractImportStore, importRowKey, ImportStorageError, withImportStorag
 import { loadContractImportDraft, saveContractImportDraft, saveContractImportRow, type ContractImportDraftState } from "./contractImportDraft";
 import { loadImportBatch, loadImportBatches, recordImportEntry, undoContractImport } from "./contractImportBatch";
 import { readImportRequest, runContractImport } from "./contractImportRun";
-import { buildImportEditableRows, inferImportMapping, parsePastedContractTable, type ContractImportDraft } from "./contractImport";
+import { listImportReports, loadReportSource, saveImportReport } from "./contractImportReport";
+import { validateImportEditableRows, buildImportEditableRows, inferImportMapping, parsePastedContractTable, type ContractImportDraft } from "./contractImport";
 import type { Applicant, Contract, CreateContractInput, UpsertApplicantInput } from "../../data/types";
 
 beforeEach(() => localStorage.clear());
@@ -207,3 +208,33 @@ it("imports successive batches using bounded row writes and keeps both undo hist
     console.info(`Import fixture encrypted writes: ${bytes} bytes`);
   } finally { IDBObjectStore.prototype.put = put; }
 }, 15_000);
+
+it("archives only failed rows and their original errors, independently of other users and drafts", async () => {
+  const { updatedAt: _timestamp, ...state } = draft(6);
+  const [invalid, rejected, excluded, imported, skipped] = state.editableRows;
+  invalid.nif = "123";
+  rejected.importError = "Échec de l’enregistrement.";
+  excluded.nif = "12";
+  excluded.excluded = true;
+  imported.importedContractId = "saved";
+  skipped.nif = rejected.nif;
+  const validated = validateImportEditableRows(state.editableRows);
+  await saveImportReport("w", "u", state, validated, "Lot A");
+  await saveImportReport("w", "u", state, validated, "Lot A");
+  const reports = await listImportReports("w", "u");
+  expect(reports).toHaveLength(1);
+  expect(reports[0].issues.map(issue => [issue.rowNumber, issue.messages])).toEqual([
+    [2, ["Le NIF doit contenir 10 chiffres."]], [3, [rejected.importError]]
+  ]);
+  const source = await loadReportSource("w", "u", reports[0].id);
+  expect(source?.editableRows).toEqual([invalid, rejected]);
+  expect(parsePastedContractTable(source!.clipboardText).rows).toHaveLength(2);
+  expect(await listImportReports("other", "u")).toEqual([]);
+  expect(await loadReportSource("w", "other", reports[0].id)).toBeUndefined();
+  expect(await loadContractImportDraft("w", "u")).toBeNull();
+
+  const other = draft(2, "second-batch");
+  other.editableRows[1].nif = "321";
+  await saveImportReport("w", "u", other, validateImportEditableRows(other.editableRows), "Lot B");
+  expect((await listImportReports("w", "u")).map(report => report.dossier)).toEqual(["Lot B", "Lot A"]);
+});

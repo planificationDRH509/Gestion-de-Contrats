@@ -10145,7 +10145,7 @@ body,
 .tasks-page .tasks-header-actions .btn { min-height: 44px; }
 .tasks-connectivity { color: var(--ink-muted); font-size: 12px; }
 .tasks-connectivity.is-offline { color: color-mix(in srgb, var(--warning) 48%, var(--ink)); }
-.tasks-sections { gap: 20px; border-bottom: 1px solid var(--border); }
+.tasks-sections { flex-wrap: wrap; gap: 0 clamp(6px, 3cqi, 20px); border-bottom: 1px solid var(--border); }
 .tasks-sections a {
   display: inline-flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 4px 8px;
   margin-bottom: -1px; border-bottom: 2px solid transparent; text-decoration: none;
@@ -10239,7 +10239,11 @@ body,
 }
 .tasks-list .task-item + .task-item { border-top: 1px solid var(--border); }
 .tasks-list .task-item:has(> .task-checklist) { grid-template-areas: "check title stage remove" ". checklist stage remove" ". meta stage remove"; }
-.task-item-title, .note-open-button {
+.task-item-title, .import-report h2 { margin: 0; font: 650 17px/1.4 var(--font-heading); overflow-wrap: anywhere; }
+.import-report summary { width: fit-content; padding-block: 6px; cursor: pointer; }
+.import-report ul { display: grid; gap: 8px; padding-inline-start: 24px; overflow-wrap: anywhere; }
+.import-report footer { flex-wrap: wrap; }
+.note-open-button {
   border: 0; background: transparent; color: var(--ink); font: inherit; text-align: start; cursor: pointer;
   padding: 0; min-width: 0; overflow-wrap: anywhere;
 }
@@ -10268,7 +10272,7 @@ body,
 .task-remove { grid-area: remove; justify-self: end; }
 .task-icon-button .material-symbols-rounded { font-size: 18px; }
 .task-icon-button:hover, .task-check:hover { background: var(--accent-soft); color: var(--ink); }
-.task-remove:hover, .note-card footer button:hover { color: var(--danger); }
+.task-remove:hover, .note-card footer .task-icon-button:hover { color: var(--danger); }
 .notes-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px),1fr)); gap: 14px; }
 .notes-grid .tasks-empty-state { grid-column: 1 / -1; }
 .note-card { min-width: 0; display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--border); border-radius: 12px; padding: 16px; background: var(--panel); }

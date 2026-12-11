@@ -9,6 +9,7 @@ import {
   type FormEvent,
   type KeyboardEvent
 } from "react";
+import { ImportReportsSection } from "./ImportReportsSection";
 import { useAuth } from "../auth/auth";
 import { Link } from "react-router-dom";
 import { getTodayDateInputValue } from "../../lib/contractDateFilters";
@@ -43,6 +44,11 @@ import {
   useTaskContractSuggestions,
   useTaskRecipients
 } from "./tasksApi";
+
+function sectionFromHash() {
+  if (window.location.hash === "#rapports-heading") return "reports";
+  return window.location.hash === "#notes-heading" ? "notes" : "tasks";
+}
 
 type TaskFilter = "all" | TaskStatus;
 type TaskView = "list" | "kanban";
@@ -109,9 +115,7 @@ export function TasksPage() {
   const [newNote, setNewNote] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const composerRef = useRef<HTMLDialogElement>(null);
-  const [section, setSection] = useState<"tasks" | "notes">(
-    () => window.location.hash === "#notes-heading" ? "notes" : "tasks"
-  );
+  const [section, setSection] = useState(sectionFromHash);
   const [editorError, setEditorError] = useState<string | null>(null);
 
   const isNoteEditor = newNote || editingTask?.kind === "note";
@@ -245,7 +249,7 @@ export function TasksPage() {
   const isBusy = createTask.isPending || setStatus.isPending || deleteTask.isPending || editTask.isPending || pendingCheck !== null;
 
   useEffect(() => {
-    const onHashChange = () => setSection(window.location.hash === "#notes-heading" ? "notes" : "tasks");
+    const onHashChange = () => setSection(sectionFromHash());
     window.addEventListener("hashchange", onHashChange);
     return () => window.removeEventListener("hashchange", onHashChange);
   }, []);
@@ -532,7 +536,7 @@ export function TasksPage() {
         <h1 className="section-title">Mes tâches</h1>
         <div className="tasks-header-actions">
           {!isOnline && <span className="tasks-connectivity is-offline" role="status">Hors ligne</span>}
-          <button
+          {section !== "reports" && <button
             type="button"
             className="btn btn-outline tasks-sync-button"
             aria-label="Synchroniser"
@@ -543,8 +547,8 @@ export function TasksPage() {
             <span className={`material-symbols-rounded${tasksQuery.isFetching ? " is-spinning" : ""}`}>
               sync
             </span>
-          </button>
-          {!sessionUnavailable && (
+          </button>}
+          {!sessionUnavailable && section !== "reports" && (
             <button type="button" className="btn btn-primary tasks-create" onClick={openCreate} disabled={isBusy}>
               <span className="material-symbols-rounded" aria-hidden="true">add</span>
               {section === "tasks" ? "Nouvelle tâche" : "Nouvelle note"}
@@ -593,7 +597,7 @@ export function TasksPage() {
         </section>
       ) : null}
 
-      {queryError || actionError ? (
+      {section !== "reports" && (queryError || actionError) ? (
         <div className="app-toast app-toast-error tasks-toast" role="alert">
           <span className="material-symbols-rounded">error</span>
           <span>{actionError ?? getTaskErrorMessage(queryError)}</span>
@@ -618,6 +622,9 @@ export function TasksPage() {
         </a>
         <a id="notes-heading" href="#notes-heading" aria-current={section === "notes" ? "page" : undefined} onClick={() => setSection("notes")}>
           <span className="material-symbols-rounded" aria-hidden="true">sticky_note_2</span>Notes <span className="tasks-count">{notes.length}</span>
+        </a>
+        <a id="rapports-heading" href="#rapports-heading" aria-current={section === "reports" ? "page" : undefined} onClick={() => setSection("reports")}>
+          <span className="material-symbols-rounded" aria-hidden="true">description</span>Rapports
         </a>
       </nav>}
       <dialog ref={composerRef} className="task-editor-dialog task-create-dialog" aria-labelledby="task-create-title"
@@ -816,7 +823,8 @@ export function TasksPage() {
         </form>
       </dialog>
 
-      {!sessionUnavailable && (
+      {!sessionUnavailable && section === "reports" && user && <ImportReportsSection key={`${user.workspaceId}:${user.id}`} user={user} />}
+      {!sessionUnavailable && section !== "reports" && (
         <section className="tasks-content" aria-label={section === "tasks" ? "Tâches" : "Notes"}>
           <div className="tasks-tools">
             <label className="tasks-search-field">
