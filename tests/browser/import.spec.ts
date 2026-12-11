@@ -19,6 +19,7 @@ test('import preserves corrections and shows errors on their cells', async ({ pa
   await page.getByRole('button', { name: 'Importer', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Importer depuis Excel' });
   await dialog.getByPlaceholder('Collez les lignes copiées depuis Excel').fill('NIF\tNom\tPrénom\tSexe\tAdresse\tSalaire\tPoste\tAffectation\n1234567890\tLouis\tJean\tHomme\t\t30000\tAgent\tMSPP\n123\tPierre\tAnne\tFemme\t\t30000\tAgent\tMSPP');
+  await dialog.getByLabel('Durée par défaut (mois)').selectOption('7');
   await expect(dialog.getByLabel('NIF, ligne 3', { exact: true })).toHaveAttribute('aria-invalid', 'true');
   await dialog.getByLabel('Adresse (optionnelle), ligne 2', { exact: true }).fill('Jacmel');
   await dialog.getByRole('button', { name: 'Fermer', exact: true }).last().click();
@@ -60,6 +61,7 @@ test('fullscreen import pins context and displays differences beside the table',
   const dialog = page.getByRole('dialog', { name: 'Importer depuis Excel' });
   const rows = Array.from({ length: 60 }, (_, index) => `${1234567890 + index}\tLouis\tJean\tHomme\tJacmel\t30000\tAgent\tMSPP`);
   await dialog.getByPlaceholder('Collez les lignes copiées depuis Excel').fill(['NIF\tNom\tPrénom\tSexe\tAdresse\tSalaire\tPoste\tAffectation', ...rows].join('\n'));
+  await dialog.getByLabel('Durée par défaut (mois)').selectOption('7');
   await expect(dialog.locator('.import-source')).not.toHaveAttribute('open');
   const header = dialog.getByRole('columnheader', { name: 'Nom', exact: true });
   const before = await header.boundingBox();
@@ -104,6 +106,7 @@ test('duplicate choices remain visible and selected on desktop and mobile', asyn
   await page.getByRole('button', { name: 'Importer', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Importer depuis Excel' });
   await dialog.getByPlaceholder('Collez les lignes copiées depuis Excel').fill('NIF\tNom\tPrénom\tSexe\tAdresse\tSalaire\tPoste\tAffectation\n1234567890\tLouis\tJean\tHomme\tJacmel\t50000\tDirecteur\tMSPP');
+  await dialog.getByLabel('Durée par défaut (mois)').selectOption('7');
   const keep = dialog.getByRole('button', { name: 'Garder l’ancien' });
   await expect(keep).toBeVisible();
   await keep.click();
@@ -162,6 +165,7 @@ test('imports valid rows, resumes the remainder and cancels the saved batch', as
   await page.getByRole('button', { name: 'Importer', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Importer depuis Excel' });
   await dialog.getByPlaceholder('Collez les lignes copiées depuis Excel').fill('NIF\tNom\tPrénom\tSexe\tAdresse\tSalaire\tPoste\tAffectation\n1234567890\tLouis\tJean\tHomme\tDelmas\t30.000\tAgent\tMSPP\n123\tPierre\tAnne\tFemme\tDelmas\t30000\tAgent\tMSPP');
+  await dialog.getByLabel('Durée par défaut (mois)').selectOption('7');
   await dialog.getByLabel('Dossier', { exact: true }).selectOption('folder');
   await dialog.getByRole('button', { name: 'Importer 1 contrat(s)' }).click();
   await expect(dialog.getByText('1 importée(s)', { exact: true })).toBeVisible();
@@ -188,6 +192,7 @@ test('saves import errors, corrects them from Reports and preserves a subsequent
   const source = dialog.getByPlaceholder('Collez les lignes copiées depuis Excel');
   await source.fill([headers, '1234567890\tLouis\tJean\tHomme\tDelmas\t30000\tAgent\tMSPP',
     '123\tPierre\tAnne\tFemme\tDelmas\t30000\tAgent\tMSPP'].join('\n'));
+  await dialog.getByLabel('Durée par défaut (mois)').selectOption('7');
   await dialog.getByLabel('Dossier', { exact: true }).selectOption('folder');
   await dialog.getByRole('button', { name: 'Importer 1 contrat(s)' }).click();
   await expect(dialog.getByText('1 importée(s)', { exact: true })).toBeVisible();

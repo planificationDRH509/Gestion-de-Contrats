@@ -12,6 +12,7 @@ const PREFIX = "contract_import_draft";
 
 export type ContractImportDraftState = {
   clipboardText: string;
+  defaultDurationMonths?: string;
   mapping: ContractImportMapping;
   editableRows: ContractImportEditableRow[];
   selectedRowIds: string[];

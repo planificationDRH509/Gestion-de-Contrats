@@ -114,6 +114,7 @@ export function ContractsImportModal({
   const [undoBatchId, setUndoBatchId] = useState("");
   const undoImport = useUndoContractImport();
   const [clipboardText, setClipboardText] = useState("");
+  const [defaultDurationMonths, setDefaultDurationMonths] = useState("");
   const [mapping, setMapping] = useState<ContractImportMapping>([]);
   const [editableRows, setEditableRows] = useState<ContractImportEditableRow[]>([]);
   const [selectedRowIds, setSelectedRowIds] = useState<string[]>([]);
@@ -146,7 +147,8 @@ export function ContractsImportModal({
   const fiscalYearIsPast = isPastFiscalYear(targetFiscalYear);
 
   const table = useMemo(() => parsePastedContractTable(clipboardText), [clipboardText]);
-  const draftSnapshot = { clipboardText, mapping, editableRows, selectedRowIds, bulkField, bulkValue,
+  const needsDefaultDuration = !mapping.includes("durationMonths");
+  const draftSnapshot = { clipboardText, defaultDurationMonths, mapping, editableRows, selectedRowIds, bulkField, bulkValue,
     selectedDossierId, responsibleUserId, fiscalYear: targetFiscalYear, batchId };
   const draftRef = useRef(draftSnapshot);
   if (!operationRef.current) draftRef.current = draftSnapshot;
@@ -213,6 +215,7 @@ export function ContractsImportModal({
         setSelectedDossierId("");
         setResponsibleUserId(currentUserId);
       }
+      setDefaultDurationMonths(draft?.defaultDurationMonths ?? "");
       setBatchId(draft?.batchId || createId());
       setBatches(savedBatches);
       setUndoBatchId(savedBatches.find(batch => batch.entries.some(entry => entry.after && !entry.undone))?.id ?? "");
@@ -253,6 +256,7 @@ export function ContractsImportModal({
     };
   }, [
     clipboardText,
+    defaultDurationMonths,
     currentUserId,
     editableRows,
     isOpen,
@@ -332,8 +336,15 @@ export function ContractsImportModal({
   const isCheckingIdentities = identityCheckEnabled &&
     (identityMatches.isPending || identityMatches.isFetching || history.isPending || history.isFetching);
   const resolvedRows = useMemo(
-    () => resolveImportRows(editableRows, identityMatches.data ?? [], history.data ?? []),
-    [editableRows, identityMatches.data, history.data]
+    () => {
+      const rows = needsDefaultDuration && defaultDurationMonths
+        ? editableRows.map(row => row.durationMonths.trim() || row.importedContractId ? row : {
+            ...row, durationMonths: String(requests.get(row.contractId ?? "")?.durationMonths ?? defaultDurationMonths)
+          })
+        : editableRows;
+      return resolveImportRows(rows, identityMatches.data ?? [], history.data ?? [], targetFiscalYear);
+    },
+    [editableRows, identityMatches.data, history.data, targetFiscalYear, needsDefaultDuration, defaultDurationMonths, requests]
   );
   const mappingIssues = useMemo(() => validateImportMapping(mapping), [mapping]);
   const validatedRows = useMemo(
@@ -347,8 +358,8 @@ export function ContractsImportModal({
     [resolvedRows, history.data, identityMatches.data, targetFiscalYear, selectedRowIds]
   );
   const differencesById = useMemo(
-    () => getImportDifferences(resolvedRows, identityMatches.data ?? [], history.data ?? []),
-    [resolvedRows, identityMatches.data, history.data]
+    () => getImportDifferences(resolvedRows, identityMatches.data ?? [], history.data ?? [], targetFiscalYear),
+    [resolvedRows, identityMatches.data, history.data, targetFiscalYear]
   );
   const validationById = useMemo(
     () => new Map(validatedRows.map((row) => [row.id, row])),
@@ -395,6 +406,7 @@ export function ContractsImportModal({
     previewStart + IMPORT_PREVIEW_PAGE_SIZE
   );
   const canImport =
+    (!needsDefaultDuration || /^(?:[1-9]|1[0-2])$/.test(defaultDurationMonths)) &&
     selectedValidRows.length > 0 &&
     Boolean(responsibleUserId) &&
     mappingIssues.missingFields.length === 0 &&
@@ -460,6 +472,7 @@ export function ContractsImportModal({
     if (version !== pasteVersionRef.current) return;
     const rows = buildImportEditableRows(nextTable, nextMapping).slice(0, MAX_IMPORT_ROWS);
     setBatchId(createId());
+    setDefaultDurationMonths("");
     setClipboardText(text);
     setMapping(nextMapping);
     setEditableRows(rows);
@@ -478,6 +491,7 @@ export function ContractsImportModal({
     next[index] = field;
     const mappedRows = buildImportEditableRows(table, next).slice(0, MAX_IMPORT_ROWS);
     const changedFields = [mapping[index], field].filter((item): item is ContractImportEditableField => Boolean(item) && item !== "ignore");
+    if (next.includes("durationMonths")) setDefaultDurationMonths("");
     setMapping(next);
     const issues = validateImportMapping(next);
     if (!issues.missingFields.length && !issues.duplicateFields.length) {
@@ -672,7 +686,7 @@ ${stored} → ${validEntered}`)) return;
           const index = rowIndexes.get(contractId);
           if (index === undefined) throw new Error("Ligne d’import introuvable.");
           const row = draftRef.current.editableRows[index];
-          const updated = { ...row, excluded: skipped || row.excluded, importedContractId: skipped ? undefined : contract?.id, importError: skipped ? undefined : error };
+          const updated = { ...row, durationMonths: needsDefaultDuration && contract?.durationMonths ? String(contract.durationMonths) : row.durationMonths, excluded: skipped || row.excluded, importedContractId: skipped ? undefined : contract?.id, importError: skipped ? undefined : error };
           draftRef.current.editableRows[index] = updated;
           await saveContractImportRow(workspaceId, currentUserId, batchId, updated, { reportId, revision: draftRevisionRef.current, confirmContractId: contract ? contractId : undefined });
         },
@@ -816,6 +830,14 @@ ${stored} → ${validEntered}`)) return;
           <>
 
 
+            {needsDefaultDuration && (
+              <label>Durée par défaut (mois)
+                <select className="select" required value={defaultDurationMonths} onChange={event => setDefaultDurationMonths(event.target.value)}>
+                  <option value="">Choisir une durée</option>
+                  {Array.from({ length: 12 }, (_, i) => <option key={i + 1} value={i + 1}>{i + 1}</option>)}
+                </select>
+              </label>
+            )}
             {restrictions.unavailable && !restrictions.downloaded && <div role="status" className="contract-mandate-warning">Liste de restriction indisponible.</div>}
             {identityMatches.isError || history.isError ? (
               <div className="form-error">

@@ -22,7 +22,7 @@ vi.mock("../auth/auth", () => ({ useAuth: () => ({ can: () => true, user: { id: 
 vi.mock("../dossiers/dossiersApi", () => ({ useDossierContractMetrics: () => ({ data: {} }) }));
 vi.mock("../salary-grid/salaryGridApi", () => ({ useSalaryGrid: () => ({ entries: [], data: undefined }) }));
 vi.mock("../settings/settingsApi", async importOriginal => ({ ...await importOriginal<typeof import("../settings/settingsApi")>(), useFiscalYear: () => ({ fiscalYear: "2026-2027" }) }));
-const text = "NIF\tNom\tPrénom\tSexe\tAdresse\tTéléphone\tSalaire\tPoste\tAffectation\n1234567890\tLouis\tJean\tHomme\t\t\t30000\tAgent\tMSPP\n1234567891\tPierre\tAnne\tFemme\t\t\t30000\tAgent\tMSPP";
+const text = "NIF\tNom\tPrénom\tSexe\tAdresse\tTéléphone\tSalaire\tPoste\tAffectation\tDurée\n1234567890\tLouis\tJean\tHomme\t\t\t30000\tAgent\tMSPP\t12\n1234567891\tPierre\tAnne\tFemme\t\t\t30000\tAgent\tMSPP\t12";
 const props = { isOpen: true, workspaceId: "w", currentUserId: "u", currentUserName: "User", dossiers: [], appUsers: [], existingContracts: [], onClose: vi.fn(), onImported: vi.fn() };
 afterEach(cleanup);
 beforeEach(() => { localStorage.clear(); vi.clearAllMocks(); mocks.registry = undefined; mocks.applicants = []; mocks.contracts = []; });
@@ -37,6 +37,23 @@ async function renderModal(element = <ContractsImportModal {...props} />) {
 }
 
 describe("import review", () => {
+  it("requires a batch duration when the column is absent and preserves row overrides", async () => {
+    mocks.mutate.mockResolvedValue({ contracts: [], failures: [] });
+    await renderModal();
+    await paste(text.split("\n").map(line => line.slice(0, line.lastIndexOf("\t"))).join("\n"));
+    const button = screen.getByRole("button", { name: "Importer 2 contrat(s)" });
+    expect(button).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Durée par défaut (mois)"), { target: { value: "7" } });
+    expect(screen.getByLabelText("Durée, ligne 2")).toHaveValue("7");
+    fireEvent.change(screen.getByLabelText("Durée, ligne 3"), { target: { value: "4" } });
+    fireEvent.click(button);
+    await waitFor(() => expect(mocks.mutate).toHaveBeenCalled());
+    expect(mocks.mutate.mock.calls[0][0].rows.map((row: Contract) => row.durationMonths)).toEqual([7, 4]);
+    await waitFor(() => expect(document.querySelector("fieldset")).not.toBeDisabled());
+    await paste(text);
+    await waitFor(() => expect(screen.queryByLabelText("Durée par défaut (mois)")).toBeNull());
+  });
+
   it("restores edits, selection and removed rows without rebuilding the pasted source", async () => {
     const table = parsePastedContractTable(text);
     const mapping = inferImportMapping(table.headers);

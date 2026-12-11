@@ -70,6 +70,21 @@ test('desktop list workspace and mobile consultation export the correct departme
   await page.goto('http://127.0.0.1:5179/app/listes');
   await expect(page.getByRole('heading',{name:'LOT-3-ÉTIENNE-Ana'})).toBeVisible();
   await expect(page.getByRole('table').getByRole('row')).toHaveCount(4);
+  async function expectListToFillAvailableHeight() {
+    const gap = await page.locator('.lists-browser-items').evaluate(items => {
+      const content = document.querySelector('.app-content')!;
+      const styles = getComputedStyle(content);
+      const bottom = content.getBoundingClientRect().bottom - parseFloat(styles.paddingBottom);
+      return Math.abs(bottom - items.getBoundingClientRect().bottom);
+    });
+    expect(gap).toBeLessThanOrEqual(2);
+  }
+  await expectListToFillAvailableHeight();
+  const search = page.getByRole('searchbox', { name: 'Rechercher un lot' });
+  await search.fill('VISA-2026-042');
+  await expect(page.locator('.lists-summary')).toHaveCount(1);
+  await expectListToFillAvailableHeight();
+  await search.fill('');
   await page.screenshot({path:'/tmp/contribution-listes-desktop.png',fullPage:true});
   await page.getByRole('button',{name:'Modifier le visa'}).click();
   await expect(page.getByRole('dialog').getByLabel('Numéro de visa')).toBeFocused();
@@ -92,6 +107,7 @@ test('desktop list workspace and mobile consultation export the correct departme
   await page.getByRole('button',{name:'Contrats 3'}).click();
   await page.setViewportSize({width:390,height:844});
   await expect(page.getByRole('heading',{name:'LOT-3-ÉTIENNE-Ana'})).toHaveCount(0);
+  await expectListToFillAvailableHeight();
   await page.screenshot({path:'/tmp/contribution-listes-mobile.png',fullPage:true});
   await page.getByRole('button',{name:/LOT-3-ÉTIENNE-Ana/}).click();
   await expect(page.getByRole('button',{name:/Nouveau lot|Ajouter des contrats|Modifier le visa|Sceller le lot|Retirer|Changer de lot/})).toHaveCount(0);

@@ -3,8 +3,8 @@ import type { PropsWithChildren } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Applicant } from "../../data/types";
-import { buildImportEditableRows, getImportDifferences, inferImportMapping, parsePastedContractTable, validateImportEditableRows } from "./contractImport";
+import type { Applicant, Contract } from "../../data/types";
+import { buildImportEditableRows, getImportDifferences, inferImportMapping, parsePastedContractTable, resolveImportRows, validateImportEditableRows } from "./contractImport";
 
 const mocks = vi.hoisted(() => ({ find: vi.fn(), upsert: vi.fn(), create: vi.fn(), createDossier: vi.fn() }));
 vi.mock("../../data/dataProvider", () => ({ getDataProvider: () => ({
@@ -34,14 +34,24 @@ beforeEach(() => {
 });
 
 describe("import value priority", () => {
+  it.each([["", 12], ["9", 9]] as const)("imports duration %j independently of a prior fiscal year", (durationMonths, expected) => {
+    const [row] = importedRows();
+    const previous: Contract = {
+      ...applicant, applicantId: applicant.id, status: "saisie", position: "Agent", assignment: "MSPP",
+      salaryNumber: 45000, salaryText: "", durationMonths: 6, annee_fiscale: "2025-2026"
+    };
+    const [resolved] = resolveImportRows([{ ...row, durationMonths }], [], [previous], "2026-2027");
+    expect(validateImportEditableRows([resolved])[0].values?.durationMonths).toBe(expected);
+  });
+
   it("compares old and new values and applies a chosen old value to the validated import", async () => {
     const rows = importedRows();
-    const differences = getImportDifferences(rows, [applicant], []).get(rows[0].id)!;
+    const differences = getImportDifferences(rows, [applicant], [], "2026-2027").get(rows[0].id)!;
     expect(differences).toContainEqual({ field: "address", oldValue: "Ancienne adresse", newValue: "Nouvelle adresse" });
     expect(rows[0].address).toBe("Nouvelle adresse");
     const restored = rows.map(row => ({ ...row, address: differences.find(item => item.field === "address")!.oldValue }));
     expect(validateImportEditableRows(restored)[0].values?.address).toBe("Ancienne adresse");
-    expect(getImportDifferences(restored, [applicant], []).get(rows[0].id)?.some(item => item.field === "address")).toBe(false);
+    expect(getImportDifferences(restored, [applicant], [], "2026-2027").get(rows[0].id)?.some(item => item.field === "address")).toBe(false);
   });
 
   it("persists imported values over populated existing applicant values", async () => {

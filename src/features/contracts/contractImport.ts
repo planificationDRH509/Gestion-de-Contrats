@@ -782,7 +782,8 @@ export type ContractImportDifference = {
 export function getImportDifferences(
   rows: ContractImportEditableRow[],
   applicants: Applicant[],
-  contracts: Contract[]
+  contracts: Contract[],
+  fiscalYear: string
 ): Map<string, ContractImportDifference[]> {
   const applicantsByNif = new Map(applicants.filter((item) => !item.deletedAt)
     .map((item) => [normalizeNifKey(item.nif || item.id), item]));
@@ -800,6 +801,7 @@ export function getImportDifferences(
     const differences: ContractImportDifference[] = [];
     for (const { id: field } of CONTRACT_IMPORT_FIELDS) {
       if (field === "ignore" || field === "nif" || field === "salaryText") continue;
+      if (field === "durationMonths" && (!contract || getContractFiscalYear(contract) !== fiscalYear)) continue;
       const source = applicant && field in applicant ? applicant : contract;
       if (!source || !(field in source)) continue;
       const oldValue = String((source as unknown as Record<string, unknown>)[field] ?? "");
@@ -833,8 +835,8 @@ export function getImportErrorFields(errors: string[]): ContractImportEditableFi
   return [...fields];
 }
 
-export function resolveImportRows(rows: ContractImportEditableRow[], applicants: Applicant[], contracts: Contract[]) {
-  const previous = getImportDifferences(rows, applicants, contracts);
+export function resolveImportRows(rows: ContractImportEditableRow[], applicants: Applicant[], contracts: Contract[], fiscalYear: string) {
+  const previous = getImportDifferences(rows, applicants, contracts, fiscalYear);
   return rows.map((row) => {
     const resolved = { ...row };
     for (const { field, oldValue } of previous.get(row.id) ?? []) {
