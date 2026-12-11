@@ -1,3 +1,5 @@
+import { useAuth } from "../auth/auth";
+import { useUpdateIdentification } from "../identification/identificationApi";
 import { restrictionWarning, useRestrictions } from "../restrictions/RestrictionRegistry";
 import { loadImportBatches, type ImportBatch } from "./contractImportBatch";
 import { contractMandateWarning } from "./ContractMandateAlert";
@@ -19,6 +21,7 @@ import type { AppUser, Contract, Dossier } from "../../data/types";
 import {
   CONTRACT_IMPORT_FIELDS,
   indexImportDuplicates,
+  indexIdentityCorrections,
   resolveImportRows,
   getImportErrorFields,
   MAX_IMPORT_ROWS,
@@ -95,6 +98,8 @@ export function ContractsImportModal({
   onClose,
   onImported
 }: ContractsImportModalProps) {
+  const { can } = useAuth();
+  const updateIdentity = useUpdateIdentification();
   const restrictions = useRestrictions();
   const { entries: salaryGrid, data: salaryGridData } = useSalaryGrid();
   const [ready, setReady] = useState(false);
@@ -322,6 +327,7 @@ export function ContractsImportModal({
     importIdentityKeys.ninus,
     identityCheckEnabled
   );
+  const correctionFor = useMemo(() => indexIdentityCorrections(identityMatches.data ?? []), [identityMatches.data]);
   const history = useImportContractHistory(workspaceId, identityCheckEnabled);
   const isCheckingIdentities = identityCheckEnabled &&
     (identityMatches.isPending || identityMatches.isFetching || history.isPending || history.isFetching);
@@ -485,6 +491,26 @@ export function ContractsImportModal({
       return updated;
     }));
     setPreviewPage(1);
+  }
+
+  async function correctStoredIdentity(rowId: string, correction: NonNullable<ReturnType<typeof correctionFor>>) {
+    const { person, field, stored, validEntered } = correction;
+    if (!can("identification.manage") || busy || operationRef.current || !validEntered) return;
+    if (!window.confirm(`Corriger le ${field.toUpperCase()} de ${person.firstName} ${person.lastName} dans sa fiche et ses contrats liés ?
+${stored} → ${validEntered}`)) return;
+    operationRef.current = true;
+    setWorking(true);
+    setImportError(null);
+    try {
+      await updateIdentity.mutateAsync({ workspaceId, oldNif: person.id, expectedIdentity: { nif: person.nif, ninu: person.ninu }, [field]: validEntered });
+      updateEditableRow(rowId, field, validEntered);
+    } catch (error) {
+      setImportError(error instanceof Error ? error.message : "Impossible de corriger la fiche.");
+      await identityMatches.refetch();
+    } finally {
+      operationRef.current = false;
+      setWorking(false);
+    }
   }
 
   function updateEditableRow(rowId: string, field: ContractImportEditableField, value: string, clear = false) {
@@ -938,6 +964,8 @@ export function ContractsImportModal({
                     const rowError = validation?.skipped ? undefined : row.importError;
                     const fieldErrors = new Set([...(validation?.errorFields ?? []), ...getImportErrorFields(rowError ? [rowError] : [])]);
                     const locked = row.excluded || Boolean(row.importedContractId) || hasAttempt(row);
+                    const correction = !locked && !isCheckingIdentities && !identityMatches.isError
+                      ? correctionFor(editableById.get(row.id)!) : undefined;
                     const clearButton = (field: ContractImportEditableField) => (
                       <button className="contracts-import-clear" type="button" disabled={locked}
                         aria-label={`Effacer ${getImportFieldLabel(field)}, ligne ${row.sourceRowNumber}`}
@@ -1140,6 +1168,17 @@ export function ContractsImportModal({
                             </div>
                           </td></tr>
                         ) : null}
+                        {correction && <tr><td colSpan={15} className="contracts-import-row-state">
+                          <div className="import-duplicate-actions">
+                            <strong>{correction.field.toUpperCase()} · {correction.person.firstName} {correction.person.lastName}</strong>
+                            <button type="button" className="btn btn-outline" disabled={!correction.validStored || busy}
+                              onClick={() => updateEditableRow(row.id, correction.field, correction.validStored!)}>
+                              Utiliser la valeur de la fiche · {correction.stored}
+                            </button>
+                            {can("identification.manage") && <button type="button" className="btn btn-outline" disabled={!correction.validEntered || busy}
+                              onClick={() => void correctStoredIdentity(row.id, correction)}>Corriger la fiche · {correction.entered}</button>}
+                          </div>
+                        </td></tr>}
                         {restriction && <tr className="warning"><td colSpan={15}><div className="contract-mandate-warning" role="status">Ligne {row.sourceRowNumber} · {restriction}</div></td></tr>}
                         {mandateWarning && <tr className="warning"><td colSpan={15}><div className="contract-mandate-warning" role="alert">Ligne {row.sourceRowNumber} · {mandateWarning}</div></td></tr>}
                         {Boolean(validation?.errors.length || rowError) && !row.importedContractId ? (

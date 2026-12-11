@@ -190,3 +190,26 @@ test('preserves repeated offline NIF and NINU corrections through reload and syn
   await page.reload();
   await expect(page.locator('.contract-document')).toContainText('9876543210');
 });
+
+for (const field of ['NIF', 'NINU'] as const) test(`corrects the pasted or stored ${field} directly in import`, async ({ page }) => {
+  const fixture = await prepareIdentityFixture(page);
+  await page.goto('http://127.0.0.1:5179/app/contrats');
+  await page.getByRole('button', { name: 'Importer', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Importer depuis Excel' });
+  const correctingNif = field === 'NIF';
+  const original = correctingNif ? originalNif : originalNinu;
+  const replacement = correctingNif ? '234-567-890-1' : '0987654321';
+  await dialog.getByPlaceholder('Collez les lignes copiées depuis Excel').fill(
+    'NIF\tNINU\tNom\tPrénom\tSexe\tSalaire\tPoste\tAffectation\tDurée\n' +
+    [correctingNif ? replacement : originalNif, correctingNif ? originalNinu : replacement, 'LOUIS', 'Jean', 'Homme', '35000', 'Comptable', 'Direction', '12'].join('\t'));
+  await dialog.getByRole('button', { name: 'Utiliser la valeur de la fiche · ' + original }).click();
+  const input = dialog.getByLabel(field + ', ligne 2', { exact: true });
+  await expect(input).toHaveValue(original);
+  await input.fill(replacement);
+  page.once('dialog', d => d.accept());
+  await dialog.getByRole('button', { name: 'Corriger la fiche · ' + replacement }).click();
+  await expect(dialog.getByRole('button', { name: /Corriger la fiche/ })).toHaveCount(0);
+  await fixture.synchronize();
+  expect(fixture.identities.map(person => [person.nif, person.ninu])).toEqual([[correctingNif ? replacement : originalNif, correctingNif ? originalNinu : replacement]]);
+  expect(fixture.contracts.map(contract => contract.nif)).toEqual(Array(2).fill(correctingNif ? replacement : originalNif));
+});

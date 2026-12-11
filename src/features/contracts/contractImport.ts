@@ -429,6 +429,33 @@ function applicantLabel(applicant: ExistingImportApplicant) {
   return details ? ` (${details})` : "";
 }
 
+export function indexIdentityCorrections(applicants: Applicant[]) {
+  const byNif = new Map<string, Applicant | null>();
+  const byNinu = new Map<string, Applicant | null>();
+  function add(index: Map<string, Applicant | null>, key: string | null, person: Applicant) {
+    if (key) index.set(key, index.has(key) ? null : person);
+  }
+  for (const person of applicants) {
+    add(byNif, normalizeNif(applicantNif(person)), person);
+    add(byNinu, normalizeNinu(person.ninu ?? "").value, person);
+  }
+  return (row: ContractImportIdentityValue) => {
+    const nif = normalizeNif(row.nif);
+    const ninu = normalizeNinu(row.ninu ?? "").value;
+    const nifMatch = nif ? byNif.get(nif) : undefined;
+    const ninuMatch = ninu ? byNinu.get(ninu) : undefined;
+    if (nifMatch === null || ninuMatch === null || (nifMatch && ninuMatch)) return;
+    const person = nifMatch ?? ninuMatch;
+    if (!person || person.deletedAt) return;
+    const field = nifMatch ? "ninu" as const : "nif" as const;
+    const stored = field === "nif" ? applicantNif(person) : person.ninu;
+    const entered = row[field]?.trim();
+    if (!stored || !entered) return;
+    const validStored = field === "nif" ? normalizeNif(stored) : normalizeNinu(stored).value;
+    return { field, person, stored, validStored, entered, validEntered: field === "nif" ? nif : ninu };
+  };
+}
+
 export function getContractImportIdentityIssues(
   rows: ContractImportIdentityValue[],
   existingApplicants: ExistingImportApplicant[] = []

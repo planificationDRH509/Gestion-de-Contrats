@@ -56,6 +56,7 @@ export interface CreateIdentificationInput {
 }
 
 export interface UpdateIdentificationInput {
+  expectedIdentity?: Pick<Applicant, "nif" | "ninu">;
   oldNif: string; // Used to locate the row
   workspaceId: string;
   nif?: string;   // New NIF value
@@ -131,8 +132,13 @@ export function useUpdateIdentification() {
     mutationFn: async (input: UpdateIdentificationInput) => {
       const current = await provider.applicants.getById(input.oldNif);
       if (!current) throw new Error("Fiche d'identification introuvable.");
+      if (input.expectedIdentity && (current.workspaceId !== input.workspaceId || current.deletedAt ||
+        (current.nif ?? null) !== (input.expectedIdentity.nif ?? null) || (current.ninu ?? null) !== (input.expectedIdentity.ninu ?? null))) {
+        throw new Error("La fiche a changé. Vérifiez les identifiants avant de reprendre.");
+      }
       return mapApplicant(await provider.applicants.upsert({
         id: input.oldNif,
+        ...(input.expectedIdentity && { expectedUpdatedAt: current.updatedAt }),
         workspaceId: input.workspaceId,
         gender: input.sexe ?? current.gender,
         firstName: input.prenom ?? current.firstName,
@@ -150,7 +156,7 @@ export function useUpdateIdentification() {
       queryClient.invalidateQueries({ queryKey: ["contracts"] });
       queryClient.invalidateQueries({ queryKey: ["contract"] });
       queryClient.invalidateQueries({ queryKey: ["nif-lookup"] });
-      queryClient.invalidateQueries({ queryKey: ["contract-import", "identity-matches"] });
+      return queryClient.invalidateQueries({ queryKey: ["contract-import"] });
     },
   });
 }

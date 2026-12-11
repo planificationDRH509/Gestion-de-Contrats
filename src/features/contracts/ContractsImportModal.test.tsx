@@ -17,7 +17,8 @@ vi.mock("./contractsApi", () => ({
   useUndoContractImport: () => ({ mutateAsync: mocks.undo, isPending: false }),
   useImportContracts: () => ({ mutateAsync: mocks.mutate, isPending: false })
 }));
-vi.mock("../auth/auth", () => ({ useAuth: () => ({ user: { id: "u", workspaceId: "w" } }) }));
+vi.mock("../identification/identificationApi", () => ({ useUpdateIdentification: () => ({ mutateAsync: vi.fn() }) }));
+vi.mock("../auth/auth", () => ({ useAuth: () => ({ can: () => true, user: { id: "u", workspaceId: "w" } }) }));
 vi.mock("../dossiers/dossiersApi", () => ({ useDossierContractMetrics: () => ({ data: {} }) }));
 vi.mock("../salary-grid/salaryGridApi", () => ({ useSalaryGrid: () => ({ entries: [], data: undefined }) }));
 vi.mock("../settings/settingsApi", async importOriginal => ({ ...await importOriginal<typeof import("../settings/settingsApi")>(), useFiscalYear: () => ({ fiscalYear: "2026-2027" }) }));
