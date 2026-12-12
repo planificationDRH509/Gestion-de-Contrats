@@ -58,7 +58,9 @@ export function SettingsPage() {
               to="/app/parametres/backup-sql"
               icon="database"
               title="Backup SQL"
-              description="Exportez la base SQLite locale en fichier SQL pour sauvegarde."
+              description={import.meta.env.VITE_DATA_PROVIDER === "supabase"
+                ? "Exportez les données synchronisées avec Supabase en fichier SQL."
+                : "Exportez la base SQLite locale en fichier SQL pour sauvegarde."}
             />
             <SettingsCard
               to="/app/parametres/corbeille"

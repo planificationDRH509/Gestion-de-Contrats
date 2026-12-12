@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useMemo } from 'react';
+import { useState, useRef, useEffect, useMemo, useId, useLayoutEffect } from 'react';
 
 export interface MultiSelectDropdownProps {
   label: string;
@@ -31,33 +31,104 @@ export function MultiSelectDropdown({ label, options, selectedValues, onChange, 
   const [searchQuery, setSearchQuery] = useState('');
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const lastScroll = useRef(0);
+  const menuId = useId();
+  const [checkedOnly, setCheckedOnly] = useState(false);
   const uniqueOptions = useMemo(() => [...new Set(options)], [options]);
-
+  const selected = useMemo(() => new Set(selectedValues), [selectedValues]);
+  const canSearch = searchable || uniqueOptions.length >= 8;
+  const tokens = useMemo(() => normalizeSearch(searchQuery).split(/\s+/).filter(Boolean), [searchQuery]);
   const visibleOptions = useMemo(() => {
-    const tokens = searchable ? normalizeSearch(searchQuery).split(/\s+/).filter(Boolean) : [];
-    if (tokens.length === 0) return uniqueOptions;
+    if (!checkedOnly && !tokens.length) return uniqueOptions;
     return uniqueOptions.filter(option => {
+      if (checkedOnly && !selected.has(option)) return false;
+      if (!tokens.length) return true;
       const normalizedOption = normalizeSearch(getOptionLabel(option));
       return tokens.every(token => normalizedOption.includes(token));
     });
-  }, [uniqueOptions, searchQuery, searchable, getOptionLabel]);
+  }, [uniqueOptions, tokens, checkedOnly, selected, getOptionLabel]);
 
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
-        setIsOpen(false);
-      }
+  useLayoutEffect(() => {
+    const menu = menuRef.current;
+    const trigger = triggerRef.current;
+    if (!isOpen || !menu || !trigger) return;
+    // Top layer keeps the menu out of scrolling and clipped toolbar containers.
+    if (menu.showPopover) {
+      menu.setAttribute("popover", "manual");
+      menu.showPopover();
     }
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
+    const viewport = window.visualViewport;
+    const place = () => {
+      const rect = trigger.getBoundingClientRect();
+      const top = (viewport?.offsetTop ?? 0) + 8;
+      const bottom = top + (viewport?.height ?? window.innerHeight) - 16;
+      const left = (viewport?.offsetLeft ?? 0) + 8;
+      const available = (viewport?.width ?? window.innerWidth) - 16;
+      const width = Math.min(available, Math.max(360, rect.width));
+      const below = bottom - rect.bottom - 6;
+      const above = rect.top - top - 6;
+      const upwards = below < 400 && above > below;
+      const height = Math.min(484, bottom - top, Math.max(220, upwards ? above : below));
+      const anchor = upwards ? rect.top - 6 : rect.bottom + 6;
+      menu.style.width = width + "px";
+      menu.style.left = Math.max(left, Math.min(rect.left, left + available - width)) + "px";
+      menu.style.maxHeight = height + "px";
+      menu.style.top = upwards ? "auto" : Math.max(top, Math.min(anchor, bottom - height)) + "px";
+      menu.style.bottom = upwards ? window.innerHeight - Math.min(bottom, Math.max(anchor, top + height)) + "px" : "auto";
+    };
+    const onScroll = (event: Event) => {
+      if (event.target instanceof Node && menu.contains(event.target)) return;
+      place();
+    };
+    place();
+    if (listRef.current) listRef.current.scrollTop = lastScroll.current;
+    if (!window.matchMedia?.("(pointer: coarse)").matches) searchRef.current?.focus({ preventScroll: true });
+    window.addEventListener("scroll", onScroll, true);
+    window.addEventListener("resize", place);
+    viewport?.addEventListener("resize", place);
+    viewport?.addEventListener("scroll", place);
+    return () => {
+      window.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("resize", place);
+      viewport?.removeEventListener("resize", place);
+      viewport?.removeEventListener("scroll", place);
+    };
+  }, [isOpen, disabled]);
 
   useEffect(() => {
-    if (disabled) setIsOpen(false);
-  }, [disabled]);
+    if (!isOpen) return;
+    if (disabled) { setIsOpen(false); return; }
+    function closeOutside(event: Event) {
+      const field = containerRef.current;
+      const target = event.target;
+      if (!field || !(target instanceof Node) || field.contains(target)) return;
+      // A label click can briefly focus the enclosing <main> before its checkbox.
+      if (event.type === "focusin" && target.contains(field)) return;
+      setIsOpen(false);
+    }
+    document.addEventListener("pointerdown", closeOutside);
+    document.addEventListener("focusin", closeOutside);
+    return () => {
+      document.removeEventListener("pointerdown", closeOutside);
+      document.removeEventListener("focusin", closeOutside);
+    };
+  }, [isOpen, disabled]);
+
+  useLayoutEffect(() => {
+    if (isOpen && listRef.current) {
+      listRef.current.scrollTop = checkedOnly || searchQuery ? 0 : lastScroll.current;
+    }
+  }, [checkedOnly, searchQuery, isOpen]);
+
+  useEffect(() => {
+    if (selected.size === 0) setCheckedOnly(false);
+  }, [selected]);
 
   const toggleOption = (value: string) => {
-    if (selectedValues.includes(value)) {
+    if (selected.has(value)) {
       onChange(selectedValues.filter(v => v !== value));
     } else {
       onChange([...selectedValues, value]);
@@ -69,29 +140,26 @@ export function MultiSelectDropdown({ label, options, selectedValues, onChange, 
   };
 
   const selectNone = () => {
-    onChange(searchable && normalizeSearch(searchQuery)
-      ? selectedValues.filter(value => !visibleOptions.includes(value))
-      : []);
+    const visible = new Set(visibleOptions);
+    onChange(tokens.length ? selectedValues.filter(value => !visible.has(value)) : []);
   };
 
   const displayText = useMemo(() => {
     if (selectedValues.length === 0) return placeholder;
-    if (uniqueOptions.length > 0 && selectedValues.length === uniqueOptions.length && uniqueOptions.every(value => selectedValues.includes(value))) return allOptionsLabel;
+    if (uniqueOptions.length > 0 && selectedValues.length === uniqueOptions.length && uniqueOptions.every(value => selected.has(value))) return allOptionsLabel;
     if (selectedValues.length <= 2) return selectedValues.map(getOptionLabel).join(", ");
     return `${selectedValues.length} sélectionné(s)`;
-  }, [selectedValues, uniqueOptions, placeholder, getOptionLabel, allOptionsLabel]);
+  }, [selected, selectedValues, uniqueOptions, placeholder, getOptionLabel, allOptionsLabel]);
 
   return (
     <div ref={containerRef} className="multi-select-field" style={{ position: 'relative', display: 'flex', flexDirection: 'column', gap: '6px', minWidth: 0 }}
       onKeyDown={event => {
         if (event.key === 'Escape' && isOpen) {
+          event.preventDefault();
           event.stopPropagation();
           setIsOpen(false);
-          triggerRef.current?.focus();
+          triggerRef.current?.focus({ preventScroll: true });
         }
-      }}
-      onBlur={event => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setIsOpen(false);
       }}
     >
       {!toolbarIcon && <label style={{ fontSize: '13px', color: 'var(--ink-muted)', fontWeight: 600 }}>{label}</label>}
@@ -102,10 +170,12 @@ export function MultiSelectDropdown({ label, options, selectedValues, onChange, 
         onMouseDown={event => { if (isOpen && event.button === 0) event.preventDefault(); }}
         onClick={event => {
           if (isOpen) event.currentTarget.focus({ preventScroll: true });
+          setCheckedOnly(false);
           setSearchQuery('');
           setIsOpen(open => !open);
         }}
         aria-expanded={isOpen}
+        aria-controls={isOpen ? menuId : undefined}
         aria-label={toolbarIcon ? `${label}: ${displayText}` : undefined}
         title={toolbarIcon ? displayText : undefined}
         className={toolbarIcon ? `toolbar-action-button ${selectedValues.length > 0 ? "active" : ""}` : "accent-select"}
@@ -140,25 +210,29 @@ export function MultiSelectDropdown({ label, options, selectedValues, onChange, 
       </button>
 
       {isOpen && !disabled && (
-        <div className="multi-select-menu" style={{
-          position: 'absolute',
-          top: 'calc(100% + 8px)',
-          left: 0,
-          zIndex: 999,
-          width: 'min(320px, calc(100vw - 40px))',
-          maxWidth: 'calc(100vw - 40px)',
-          maxHeight: '300px',
-          background: 'var(--surface-card)',
-          border: '1px solid var(--border)',
-          borderRadius: '16px',
-          boxShadow: 'var(--shadow-premium)',
-          padding: '12px',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '8px',
-          animation: 'slideUpAndFade 0.2s cubic-bezier(0.16, 1, 0.3, 1)'
-        }}>
-          {searchable && (
+        <div ref={menuRef} id={menuId} className="multi-select-menu" role="group" aria-label={label}
+          onKeyDown={event => {
+            if (event.nativeEvent.isComposing) return;
+            if (event.key === "Enter" && event.target === searchRef.current && visibleOptions.length === 1) {
+              event.preventDefault();
+              toggleOption(visibleOptions[0]);
+              return;
+            }
+            if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+            const inputs = listRef.current?.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');
+            if (!inputs?.length) return;
+            event.preventDefault();
+            const index = Array.from(inputs).indexOf(event.target as HTMLInputElement);
+            if (index === 0 && event.key === "ArrowUp" && searchRef.current) {
+              searchRef.current.focus({ preventScroll: true });
+              return;
+            }
+            const next = event.key === "ArrowDown" ? Math.min(index + 1, inputs.length - 1)
+              : index < 0 ? inputs.length - 1 : Math.max(index - 1, 0);
+            inputs[next].focus({ preventScroll: true });
+            inputs[next].parentElement?.scrollIntoView?.({ block: "nearest" });
+          }}>
+          {canSearch && (
             <div style={{ position: 'relative', flexShrink: 0 }}>
               <span
                 className="material-symbols-rounded"
@@ -175,68 +249,35 @@ export function MultiSelectDropdown({ label, options, selectedValues, onChange, 
                 placeholder="Rechercher…"
                 aria-label={`Rechercher dans ${label}`}
                 autoComplete="off"
-                autoFocus
+                ref={searchRef}
                 style={{ height: '36px', minHeight: '36px', padding: '6px 10px 6px 34px', borderRadius: '10px', fontSize: '13px' }}
               />
             </div>
           )}
 
-          {/* Quick Select Buttons */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', paddingBottom: '8px', borderBottom: '1px solid var(--border)', flexShrink: 0 }}>
-            <button 
-              type="button" 
-              onClick={selectAll} 
-              style={{ background: 'transparent', border: 'none', color: 'var(--accent)', fontSize: '11px', fontWeight: '800', cursor: 'pointer', textTransform: 'uppercase', letterSpacing: '0.04em' }}
-            >
+          <div className="multi-select-actions">
+            <button type="button" onClick={selectAll} disabled={!visibleOptions.length || checkedOnly}>
               {allOptionsLabel}
             </button>
-            <button 
-              type="button" 
-              onClick={selectNone} 
-              style={{ background: 'transparent', border: 'none', color: 'var(--ink-muted)', fontSize: '11px', fontWeight: '800', cursor: 'pointer', textTransform: 'uppercase', letterSpacing: '0.04em' }}
-            >
-              Aucun
+            <button type="button" onClick={selectNone}>Aucun</button>
+            <button type="button" className="multi-select-checked" aria-pressed={checkedOnly}
+              aria-label="Afficher la sélection" title="Afficher la sélection" disabled={!selected.size}
+              onClick={() => setCheckedOnly(value => !value)}>
+              <span className="material-symbols-rounded" aria-hidden="true">check_box</span>
+              {selected.size}
             </button>
           </div>
-
-          {/* Options List */}
-          <div style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '4px', flex: 1, minHeight: 0, paddingRight: '4px' }}>
-            {visibleOptions.length === 0 && searchable && (
+          <div className="multi-select-options" ref={listRef} onScroll={event => {
+            if (!searchQuery && !checkedOnly) lastScroll.current = event.currentTarget.scrollTop;
+          }}>
+            {visibleOptions.length === 0 && (
               <div role="status" style={{ padding: '8px 10px', color: 'var(--ink-muted)', fontSize: '13px' }}>Aucun résultat</div>
             )}
             {visibleOptions.map(option => {
-              const isSelected = selectedValues.includes(option);
+              const isSelected = selected.has(option);
               return (
-                <label 
-                  key={option} className="search-options-enter"
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '10px',
-                    padding: '8px 10px',
-                    borderRadius: '10px',
-                    cursor: 'pointer',
-                    fontSize: '13px',
-                    fontWeight: isSelected ? '700' : '500',
-                    color: isSelected ? 'var(--ink)' : 'var(--ink-muted)',
-                    background: isSelected ? 'var(--surface-sunken)' : 'transparent',
-                    transition: 'all 0.15s ease'
-                  }}
-                  onMouseEnter={(e) => { if(!isSelected) e.currentTarget.style.background = 'rgba(0,0,0,0.02)'; }}
-                  onMouseLeave={(e) => { if(!isSelected) e.currentTarget.style.background = 'transparent'; }}
-                >
-                  <input
-                    type="checkbox"
-                    checked={isSelected}
-                    onChange={() => toggleOption(option)}
-                    style={{
-                      accentColor: 'var(--accent)',
-                      cursor: 'pointer',
-                      width: '15px',
-                      height: '15px',
-                      flexShrink: 0
-                    }}
-                  />
+                <label key={option}>
+                  <input type="checkbox" checked={isSelected} onChange={() => toggleOption(option)} />
                   <span title={getOptionLabel(option)} style={{ overflowWrap: 'anywhere', lineHeight: 1.4 }}>{getOptionLabel(option)}</span>
                 </label>
               );

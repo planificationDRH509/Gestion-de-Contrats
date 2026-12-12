@@ -73,6 +73,80 @@ test('institutions share the contract references and support filters, editing an
   await page.screenshot({path:'/tmp/contribution-institutions-page.png',fullPage:true});
 });
 
+test('Bureau Central saves and filters institutions without a department or commune', async ({page}) => {
+  const direction = { ...initial[1], label: 'Direction générale', institution_type: 'Bureau Administratif' };
+  let offices = [direction, { ...initial[3], department: 'Ouest' }];
+  const changes: unknown[] = [];
+  await page.addInitScript(() => {
+    localStorage.setItem('contribution_auth', JSON.stringify({ id: 'central-test', username: 'admin', name: 'Test', workspaceId: 'workspace_default', role: 'admin', taskSessionToken: 'test-token' }));
+    localStorage.setItem('contribution_last_activity', String(Date.now()));
+  });
+  await page.route('**/*.supabase.co/**', async route => {
+    const path = new URL(route.request().url()).pathname;
+    let body: unknown = [];
+    if (path.endsWith('/app_users')) body = { role: 'admin' };
+    if (path.endsWith('/autocompletion')) body = offices;
+    if (path.endsWith('/sync_reference_change')) {
+      const { after } = route.request().postDataJSON().p_change.patches[0];
+      changes.push(after);
+      offices = [...offices.filter(entry => entry.id !== after.id), {
+        id: after.id, label: after.label, prefix: after.prefix, institution_type: after.institutionType,
+        department: after.department, commune: after.commune, version: after.version, source_url: after.source,
+        order_index: after.order, address_keywords: JSON.stringify(after.addressKeywords)
+      }];
+      body = after;
+    }
+    await route.fulfill({ json: body });
+  });
+  await page.goto('http://127.0.0.1:5179/app/parametres/institutions');
+  const department = page.getByLabel('Département', {exact:true});
+  const commune = page.getByLabel('Commune', {exact:true});
+  const filter = page.getByLabel('Type d’institution');
+  await expect(page.locator('tbody tr')).toHaveCount(2);
+  await department.selectOption('Ouest');
+  await expect(page.locator('tbody tr')).toHaveCount(1);
+  await commune.selectOption('Tabarre');
+  await filter.selectOption('Bureau Central');
+  await expect(department).toBeDisabled();
+  await expect(commune).toBeDisabled();
+  await expect(page.locator('tbody')).toContainText('Bureau Central');
+  await filter.selectOption('');
+  await expect(department).toHaveValue('');
+  await expect(commune).toHaveValue('');
+
+  const dialog = page.getByRole('dialog');
+  const type = dialog.getByLabel('Type', {exact:true});
+  const save = dialog.getByRole('button', {name:'Enregistrer'});
+  await page.getByRole('button', {name:'Modifier Direction générale'}).click();
+  await type.selectOption('Bureau Central');
+  await expect(dialog.getByLabel('Département')).toHaveCount(0);
+  await expect(dialog.getByLabel('Commune')).toHaveCount(0);
+  await type.selectOption('Bureau Administratif');
+  await expect(dialog.getByLabel('Commune')).toHaveValue('Tabarre');
+  await type.selectOption('Bureau Central');
+  await save.click();
+  await expect.poll(() => changes[0]).toMatchObject({ label: direction.label, institutionType: 'Bureau Central', department: null, commune: null });
+  await page.reload();
+  await page.getByRole('button', {name:'Modifier Direction générale'}).click();
+  await expect(type).toHaveValue('Bureau Central');
+  await type.selectOption('Bureau Administratif');
+  await expect(dialog.getByLabel('Département')).toHaveValue('');
+  await expect(dialog.getByLabel('Commune')).toBeDisabled();
+  await dialog.getByRole('button', {name:'Annuler'}).click();
+
+  await page.setViewportSize({width:390,height:844});
+  await page.getByRole('button', {name:'Ajouter une institution'}).click();
+  await dialog.getByLabel('Nom').fill('Unité juridique');
+  await type.selectOption('Bureau Central');
+  await expect(dialog.getByLabel('Département')).toHaveCount(0);
+  await expect(dialog.getByLabel('Commune')).toHaveCount(0);
+  await save.click();
+  await expect.poll(() => changes[1]).toMatchObject({ label:'Unité juridique', institutionType:'Bureau Central', department:null, commune:null });
+  await page.reload();
+  await filter.selectOption('Bureau Central');
+  await expect(page.locator('tbody tr')).toHaveCount(3);
+});
+
 test('readers can consult institutions without management controls',async({page}) => {
   await page.addInitScript(() => {
     localStorage.setItem('contribution_auth',JSON.stringify({id:'institution-reader',username:'reader',name:'Lecteur',workspaceId:'workspace_default',role:'reader',taskSessionToken:'test-session-token-not-a-real-session'}));

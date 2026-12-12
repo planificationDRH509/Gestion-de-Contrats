@@ -1,3 +1,4 @@
+import { NavigationScope, navigationScope, usePageScroll } from "../../lib/navigationState";
 import { useImportReportSync } from "../../features/contracts/useImportReportSync";
 import { useDrafts } from "../../features/settings/draftsApi";
 import { useState, useEffect, useCallback, useRef } from "react";
@@ -235,9 +236,11 @@ export function AppLayout() {
     } catch {}
   }, [sidebarWidth]);
 
-  useEffect(() => {
-    mainRef.current?.scrollTo({ top: 0, left: 0, behavior: "auto" });
-  }, [location.pathname]);
+  const scope = navigationScope(workspaceId, user?.id ?? "");
+  const route = location.pathname + (location.state?.dossierView ?? "") +
+    (location.state?.dossiersPanel ? ":dossiers" : "") +
+    (location.pathname.endsWith("/contrats/print") ? location.search : "");
+  usePageScroll(mainRef, scope, route);
 
   const startResizing = useCallback(() => {
     setIsResizing(true);
@@ -304,13 +307,15 @@ export function AppLayout() {
         syncState={syncState}
         onSync={() => void synchronize(true)}
       />
-      <div className="main" ref={mainRef}>
-        <main className="app-content" id="main-content" tabIndex={-1}>
-          <Outlet />
-        </main>
-      </div>
-      {!isLocked && !location.pathname.endsWith("/contrats/print") && <PendingNifNotifications />}
-      {!isLocked ? <GlobalContractSearch /> : null}
+      <NavigationScope.Provider key={scope} value={scope}>
+        <div className="main" ref={mainRef}>
+          <main className="app-content" id="main-content" tabIndex={-1}>
+            <Outlet />
+          </main>
+        </div>
+        {!isLocked && !location.pathname.endsWith("/contrats/print") && <PendingNifNotifications />}
+        {!isLocked ? <GlobalContractSearch /> : null}
+      </NavigationScope.Provider>
       {isLocked ? <SessionLockScreen /> : null}
     </div>
   );

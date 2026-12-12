@@ -4,11 +4,12 @@ export type InstitutionSuggestion = {
   source?: string | null; version?: number; addressKeywords: string[]; order: number;
 };
 
+export const CENTRAL_OFFICE = 'Bureau Central';
 export const INSTITUTION_TYPES = [
   'Centre de Santé', 'Hôpital', 'Hôpital Universitaire',
   'HCR', 'Centre Hospitalier', 'Centre Médico-Social', 'Dispensaire',
   'Clinique', 'Maternité', 'Bureau Administratif', 'Bureau Départemental',
-  'Bureau Communal', 'Bureau Central', 'UAS / UCS', 'Autre'
+  'Bureau Communal', CENTRAL_OFFICE, 'UAS / UCS', 'Autre'
 ] as const;
 export type InstitutionType = typeof INSTITUTION_TYPES[number];
 export const DEPARTMENTS = ['Artibonite', 'Centre', "Grand’Anse", 'Nippes', 'Nord', 'Nord-Est', 'Nord-Ouest', 'Ouest', 'Sud', 'Sud-Est'];
@@ -33,12 +34,19 @@ export function inferInstitutionType(label: string): InstitutionType | null {
   if (/^(uas|ucs)\b/.test(name) || /^bureau de l uas\b/.test(name)) return 'UAS / UCS';
   if (/departement(al|aux)?|departement sanitaire|direction sanitaire/.test(name)) return 'Bureau Départemental';
   if (/^bureau (communal|de la commune)\b/.test(name)) return 'Bureau Communal';
-  if (/^bureau central\b/.test(name) || name === 'bureau du ministre') return 'Bureau Central';
+  if (/^bureau central\b/.test(name) || name === 'bureau du ministre') return CENTRAL_OFFICE;
   return null;
 }
 
 export function institutionType(entry: InstitutionSuggestion) {
   return entry.institutionType ?? inferInstitutionType(entry.label);
+}
+
+// Older central offices can still have a department in the stored catalogue.
+export function normalizeInstitutionLocation(entry: InstitutionSuggestion): InstitutionSuggestion {
+  return institutionType(entry) === CENTRAL_OFFICE
+    ? { ...entry, institutionType: CENTRAL_OFFICE, department: null, commune: null }
+    : entry;
 }
 
 export function validateInstitution(entry: InstitutionSuggestion, entries: InstitutionSuggestion[]) {

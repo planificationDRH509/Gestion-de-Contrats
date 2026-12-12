@@ -62,6 +62,16 @@ describe("getInstitutionAddressRankingBoost", () => {
 });
 
 describe("formatInstitutionLocation", () => {
+  it("shows the central office once and ignores previous address matches", () => {
+    const entry = {
+      label: "Direction générale", institutionType: "Bureau Central",
+      department: "Ouest", commune: "Delmas", addressKeywords: ["delmas"]
+    };
+    expect(formatInstitutionLocation(entry)).toBe("Bureau Central");
+    expect(formatInstitutionLocation({ ...entry, label: "Bureau Central" })).toBeUndefined();
+    expect(getInstitutionAddressRankingBoost(entry, "Delmas, Ouest")).toBe(0);
+  });
+
   it("displays the commune before the department", () => {
     expect(formatInstitutionLocation({ commune: "Delmas", department: "Ouest" }))
       .toBe("Delmas · Ouest");

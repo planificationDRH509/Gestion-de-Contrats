@@ -1,3 +1,5 @@
+import { downloadChanges, isChangeCursor, mergeChanges } from "./workspaceChanges";
+import type { Json } from "./database.types";
 import { hasImportRequest } from "../local/contractImportStorage";
 import { LEGACY_DRAFT } from "../../lib/drafts";
 import { bindContractDraft, usesLegacySupabaseDrafts } from "../../features/settings/draftsCache";
@@ -16,7 +18,7 @@ import { applicantConflictMessage, applicantDatabaseConflictMessage } from "../a
 import { DEPARTMENTS, inferInstitutionType, normalizeInstitution } from '../../lib/institutions';
 import { numberToFrenchWords } from "../../lib/numberToFrenchWords";
 import { OfflineConflict, mergeOfflinePatch, contractEditFields, dossierEditFields } from "./offlineConflict";
-import { flushLocalDbWrites, refreshLocalDb, getLocalStorageError, loadDb, saveDb } from "../local/localDb";
+import { flushLocalDbWrites, refreshLocalDb, getLocalStorageError, loadDb, saveDb, selectDb } from "../local/localDb";
 import { withBrowserLock } from "../../lib/browserLock";
 import { outboxKeys, outboxWriteKeys, discardableContractChanges } from "../local/outboxDependencies";
 import { setOutboxError } from "../local/localOutbox";
@@ -36,6 +38,7 @@ import {
 } from "../local/suggestionsDb";
 import {
   Applicant,
+  OutboxItem,
   Contract,
   ContractListParams,
   ContractListResult,
@@ -54,12 +57,13 @@ import { formatFirstName, formatLastName } from "../../lib/format";
 import { sortContracts } from "../../lib/contractSorting";
 import { getSupabaseClient } from "./supabaseClient";
 import { LocalApplicantRepository } from "../local/localApplicantRepository";
-import { LocalContractRepository } from "../local/localContractRepository";
+import { LocalContractRepository, importCreationsOffline } from "../local/localContractRepository";
 import { LocalDossierRepository } from "../local/localDossierRepository";
 import { LocalTagRepository } from "../local/localTagRepository";
 import { LocalPrintJobRepository } from "../local/localPrintJobRepository";
 import { SqliteAutocompleteRepository } from "../local/sqliteAutocompleteRepository";
 import {
+  acknowledgeImportGroup,
   cacheApplicant,
   captureIdentityCacheRevision,
   hasApplicantIdentityChangedSince,
@@ -245,6 +249,24 @@ function sameQueuedContract(remote: Contract, local: Contract): boolean {
     && fields.every((field) => (remote[field] || null) === (local[field] || null));
 }
 
+function applicantChanges(input: UpsertApplicantInput & { baseApplicant?: Applicant | null }, existing: Applicant, nif: string) {
+  const desired = buildApplicantInsertPayload(input, formatFirstName(input.firstName), formatLastName(input.lastName));
+  const fields = { prenom: "firstName", nom: "lastName", sexe: "gender", ninu: "ninu", telephone: "phone", adresse: "address" } as const;
+  const normalize = (value: unknown) => String(value ?? "").trim().replace(/\s+/g, " ").toLocaleLowerCase("fr");
+  const changes: Record<string, unknown> = {};
+  for (const [column, field] of Object.entries(fields)) {
+    // Insert defaults must never become implicit deletions during an edit.
+    if (input[field] === undefined) continue;
+    const next = desired[column as keyof typeof desired];
+    if (normalize(next) === normalize(existing[field])) continue;
+    if (input.baseApplicant && normalize(next) === normalize(input.baseApplicant[field])) continue;
+    changes[column] = next;
+  }
+  if (nif !== existing.nif) changes.nif = nif;
+  if (existing.deletedAt) changes.deleted_at = null;
+  return changes;
+}
+
 class SupabaseApplicantRepository implements ApplicantRepository {
   async syncOffline(input: UpsertApplicantInput & { baseApplicant?: Applicant | null }, modifiedAt: string): Promise<Applicant> {
     const nif = (input.nif || input.id || "").trim();
@@ -270,20 +292,7 @@ class SupabaseApplicantRepository implements ApplicantRepository {
       applicant.id !== existing?.id && applicant.ninu?.trim() === input.ninu!.trim());
     if (otherNinu) throw new Error(applicantConflictMessage("NINU", input.ninu!.trim(), otherNinu));
     if (existing) {
-      const desired = buildApplicantInsertPayload(input, formatFirstName(input.firstName), formatLastName(input.lastName));
-      const fields = { prenom: "firstName", nom: "lastName", sexe: "gender", ninu: "ninu", telephone: "phone", adresse: "address" } as const;
-      const normalize = (value: unknown) => String(value ?? "").trim().replace(/\s+/g, " ").toLocaleLowerCase("fr");
-      const changes: Record<string, unknown> = {};
-      for (const [column, field] of Object.entries(fields)) {
-        // Insert defaults must never become implicit deletions during an edit.
-        if (input[field] === undefined) continue;
-        const next = desired[column as keyof typeof desired];
-        if (normalize(next) === normalize(existing[field])) continue;
-        if (input.baseApplicant && normalize(next) === normalize(input.baseApplicant[field])) continue;
-        changes[column] = next;
-      }
-      if (nif !== existing.nif) changes.nif = nif;
-      if (existing.deletedAt) changes.deleted_at = null;
+      const changes = applicantChanges(input, existing, nif);
       if (Object.keys(changes).length === 0) return existing;
       let update = getSupabaseClient().from("identification")
         .update({ ...changes, modified_at: modifiedAt } as any)
@@ -713,7 +722,7 @@ class SupabaseDossierRepository implements DossierRepository {
 }
 
 class SupabaseContractRepository implements ContractRepository {
-  private buildInsertPayload(input: CreateContractInput) {
+  buildInsertPayload(input: CreateContractInput) {
     const legacyDrafts = usesLegacySupabaseDrafts();
     if (legacyDrafts && input.draftId && input.draftId !== LEGACY_DRAFT.id) {
       throw new Error("Le draft de ce contrat est indisponible sur la base actuelle.");
@@ -968,7 +977,9 @@ class SupabaseContractRepository implements ContractRepository {
       // this also preserves later queued edits after our own cascade replay.
       const unchangedBase = base && !remote.deletedAt && base.workspaceId === remote.workspaceId &&
         contractEditFields.every(field => cascadedRename && (field === "nif" || field === "applicantId") ||
-          JSON.stringify(base[field] ?? null) === JSON.stringify(remote[field] ?? null));
+          // Older cached records omit the empty alert arrays returned by the server.
+          JSON.stringify(base[field] ?? (field === "documentAlerts" || field === "identifierAlerts" ? [] : null)) ===
+          JSON.stringify(remote[field] ?? (field === "documentAlerts" || field === "identifierAlerts" ? [] : null)));
       if (!unchangedBase) return remote;
       effectiveModifiedAt = new Date(Math.max(Date.now(), editTime(latestEditAt(remote)) + 1)).toISOString();
     }
@@ -1613,10 +1624,87 @@ export function getSupabaseSyncState(workspaceId: string): SupabaseSyncState {
     isSyncing: activeSyncOperations > 0,
     pendingCount: getPendingOutboxCount(workspaceId),
     lastSyncedAt: metadata.lastSyncedAt ?? null,
-    lastError: getLocalStorageError() ?? getPendingOutbox().find(item => item.workspaceId === workspaceId && item.lastError)?.lastError ?? metadata.lastError ?? null,
+    lastError: getLocalStorageError() ?? selectDb(db => db.outbox.find(item => !item.syncedAt && item.workspaceId === workspaceId && item.lastError)?.lastError) ?? metadata.lastError ?? null,
     lastFullSyncedAt: metadata.lastFullSyncedAt ?? null,
     cached: getWorkspaceCacheCounts(workspaceId)
   };
+}
+
+/** Only adjacent identity/creation pairs can bypass the general dependency-aware replay. */
+async function sendImportGroup(first: OutboxItem, queued: OutboxItem[], start: number, blocked: Set<string>,
+  contracts: SupabaseContractRepository): Promise<number | null> {
+  const actor = JSON.parse(localStorage.getItem("contribution_auth") ?? "null");
+  if (!actor?.taskSessionToken || actor.id !== first.actorId || actor.workspaceId !== first.workspaceId || usesLegacySupabaseDrafts()) return null;
+  const workspaceId = first.workspaceId;
+  const live = selectDb(db => {
+    const index = db.outbox.findIndex(item => item.id === first.id);
+    if (index < 0 || db.outbox.some(item => !item.syncedAt && item.type === "reference.change" && item.payload.scope === "ministers")) return [];
+    const window = db.outbox.slice(index, index + 100);
+    const prior = new Set(db.outbox.slice(0, index).filter(item => !item.syncedAt && item.workspaceId === workspaceId &&
+      item.type === "applicant.upsert").flatMap(item => [item.payload.id, item.payload.nif]));
+    const pairs: { person: OutboxItem; creation: OutboxItem }[] = [];
+    for (let offset = 0; offset + 1 < window.length; offset += 2) {
+      const person = window[offset], creation = window[offset + 1];
+      const nif = person.payload.nif;
+      if (person.id !== queued[start + offset]?.id || creation.id !== queued[start + offset + 1]?.id ||
+        person.type !== "applicant.upsert" || creation.type !== "contract.create" ||
+        !nif || prior.has(nif) || (person.payload.id && person.payload.id !== nif) ||
+        !person.payload.importContractId || person.payload.importContractId !== creation.payload.id ||
+        creation.payload.applicantId !== nif || creation.payload.skipFiscalYearDuplicate !== true ||
+        [person, creation].some(op => op.actorId !== actor.id || op.workspaceId !== workspaceId ||
+          op.syncedAt || op.lastError || op.correctionPending || outboxKeys(op).some(key => blocked.has(key)))) break;
+      pairs.push({ person, creation });
+      prior.add(nif);
+    }
+    return pairs;
+  });
+  if (!live.length) return 0;
+  const rows = live.map(({ person, creation }) => {
+    const input = person.payload as unknown as UpsertApplicantInput & { baseApplicant?: Applicant | null };
+    const base = input.baseApplicant;
+    return {
+      applicantOp: person.id, contractOp: creation.id,
+      applicant: { ...buildApplicantInsertPayload(input, formatFirstName(input.firstName), formatLastName(input.lastName)),
+        modified_at: outboxEditTime(person) },
+      base: base ? { updated_at: base.remoteUpdatedAt === null ? null : base.remoteUpdatedAt ?? base.updatedAt,
+        created_at: base.createdAt, changes: applicantChanges(input, base, input.nif!) } : null,
+      contract: contracts.buildInsertPayload({ ...creation.payload as unknown as Contract, modifiedAt: outboxEditTime(creation) })
+    };
+  });
+  const { data, error } = await getSupabaseClient().rpc("sync_import_creations", {
+    p_actor: actor.id, p_workspace_id: workspaceId, p_rows: rows as unknown as Json
+  });
+  if (error) {
+    if (error.code === "PGRST202" || error.code === "42883") return null;
+    const failure = repositoryError("Impossible de synchroniser les créations importées.", error);
+    // A refused batch cannot be attributed to one row. Keep the queue intact and
+    // report it even when only the outbox (not the whole workspace) is syncing.
+    if (!isTransientSyncFailure(error)) {
+      setWorkspaceSyncMetadata(workspaceId, { lastError: syncErrorMessage(failure) });
+      await flushLocalDbWrites();
+      notifySyncState();
+    }
+    throw failure;
+  }
+  // The server stops before the first exceptional pair. The existing single-row path
+  // handles duplicates, concurrent changes and replay of a previously committed UUID.
+  if (!Array.isArray(data) || data.length > rows.length) throw new Error("Réponse de synchronisation incomplète.");
+  const receipts = data.map((value, i) => {
+    const row = value as Record<string, Json>;
+    const applicant = mapApplicant(row.applicant);
+    const contract = mapContract({ ...(row.contract as object), identification: row.applicant, contract_tags: [] });
+    if (row.applicantOp !== rows[i].applicantOp || row.contractOp !== rows[i].contractOp ||
+      contract.id !== rows[i].contract.id_contrat || applicant.id !== rows[i].applicant.nif ||
+      contract.applicantId !== applicant.id || contract.workspaceId !== workspaceId || applicant.workspaceId !== workspaceId) {
+      throw new Error("Référence de synchronisation incorrecte.");
+    }
+    return { applicantOp: rows[i].applicantOp, contractOp: rows[i].contractOp, applicant, contract };
+  });
+  if (receipts.length) {
+    await acknowledgeImportGroup(workspaceId, receipts);
+    notifySyncState();
+  }
+  return 2 * receipts.length;
 }
 
 function syncPendingOutbox() {
@@ -1635,8 +1723,11 @@ function syncPendingOutbox() {
     const tags = new SupabaseTagRepository();
 
     const blockedKeys = new Set<string>();
-    for (const queued of getPendingOutbox()) {
-      const item = getPendingOutbox().find((current) => current.id === queued.id);
+    const queue = getPendingOutbox();
+    let batchesAvailable = true;
+    for (let index = 0; index < queue.length; index++) {
+      const queued = queue[index];
+      const item = selectDb(db => db.outbox.find(current => !current.syncedAt && current.id === queued.id));
       if (!item) continue;
       const modifiedAt = outboxEditTime(item);
       const keys = outboxKeys(item);
@@ -1645,6 +1736,13 @@ function syncPendingOutbox() {
         writes.forEach((key) => blockedKeys.add(key));
         setOutboxError(item.id, "En attente de la résolution d’une action liée à ce contrat.", undefined, "dependency");
         continue;
+      }
+      if (batchesAvailable && item.type === "applicant.upsert" && item.payload.importContractId) {
+        if (typeof navigator !== "undefined" && !navigator.onLine) return;
+        // Failures here leave the entire unacknowledged suffix durable for retry.
+        const sent = await sendImportGroup(item, queue, index, blockedKeys, contracts);
+        if (sent === null) batchesAvailable = false;
+        if (sent) { index += sent - 1; continue; }
       }
       let syncedContract: Contract | undefined;
       const syncedContracts: Contract[] = [];
@@ -2002,20 +2100,50 @@ export function syncSupabaseWorkspace(
     beginSyncOperation();
     try {
       if (typeof navigator !== "undefined" && !navigator.onLine) throw new TypeError("offline");
-      await syncPendingOutbox();
+      if (getPendingOutboxCount() || outboxSyncPromise) await syncPendingOutbox();
 
+      const currentMetadata = getWorkspaceSyncMetadata(workspaceId);
+      const identityRevision = captureIdentityCacheRevision();
       const session = JSON.parse(localStorage.getItem("contribution_auth") ?? "null");
+      const suggestionsRepo = new SupabaseAutocompleteRepository();
       let remoteRevision: string | null = null;
       if (session?.taskSessionToken && session.workspaceId === workspaceId) {
-        const revision = await getSupabaseClient().rpc("get_offline_workspace_revision", {
-          p_session_token: session.taskSessionToken, p_workspace_id: workspaceId
-        });
-        if (revision.error) {
-          // Older deployments can still download complete snapshots.
-          if (!/PGRST202|42883/.test(revision.error.code ?? "")) throw revision.error;
-        } else if (typeof revision.data === "string") remoteRevision = revision.data;
+        const cursor = !options.force && currentMetadata.snapshotVersion === 1 && currentMetadata.lastFullSyncedAt &&
+          currentMetadata.lastTrashSyncedAt && isChangeCursor(currentMetadata.remoteRevision) ? currentMetadata.remoteRevision : null;
+        const delta = await downloadChanges(workspaceId, cursor);
+        if (delta) {
+          remoteRevision = delta.cursor;
+          if (cursor && !delta.reset && cursor !== delta.cursor) {
+            const { patch, suggestions, lists } = delta;
+            if (suggestions.has("address")) cacheSuggestions({ addresses: await suggestionsRepo.getAddresses(workspaceId) }, workspaceId);
+            if (suggestions.has("position")) cacheSuggestions({ positions: await suggestionsRepo.getPositions(workspaceId) }, workspaceId);
+            if (suggestions.has("institution")) cacheSuggestions({ institutions: await suggestionsRepo.getInstitutions(workspaceId) }, workspaceId);
+            // A list embeds the member's name, salary and title even when membership
+            // itself did not change. New, unlisted contracts need no list refresh.
+            const listedMemberChanged = patch.contracts.size > 0 && selectDb(db => db.contractLists.some(list =>
+              list.workspaceId === workspaceId && list.members.some(member => patch.contracts.has(member.id))));
+            if (lists || listedMemberChanged) await downloadContractLists(workspaceId);
+            const db = loadDb();
+            // Reuse the full-download guards for unsent edits, renamed identities, tags and trash.
+            replaceWorkspaceCache(workspaceId, {
+              applicants: mergeChanges(workspaceId, db.applicants, patch.applicants, mapApplicant),
+              contracts: mergeChanges(workspaceId, db.contracts, patch.contracts, mapContract),
+              dossiers: mergeChanges(workspaceId, db.dossiers, patch.dossiers, mapDossier),
+              tags: mergeChanges(workspaceId, db.tags, patch.tags, mapTag)
+            }, identityRevision, { before: cursor, after: delta.cursor });
+            await flushLocalDbWrites();
+            return true;
+          }
+        } else {
+          // Projects without the new RPC keep the previous revision and snapshot protocol.
+          const revision = await getSupabaseClient().rpc("get_offline_workspace_revision", {
+            p_session_token: session.taskSessionToken, p_workspace_id: workspaceId
+          });
+          if (revision.error) {
+            if (!/PGRST202|42883/.test(revision.error.code ?? "")) throw revision.error;
+          } else if (typeof revision.data === "string") remoteRevision = revision.data;
+        }
       }
-      const currentMetadata = getWorkspaceSyncMetadata(workspaceId);
       if (!options.force && currentMetadata.snapshotVersion === 1 && remoteRevision && currentMetadata.lastFullSyncedAt && currentMetadata.lastTrashSyncedAt && currentMetadata.remoteRevision === remoteRevision) {
         setWorkspaceSyncMetadata(workspaceId, { lastSyncedAt: new Date().toISOString(),
           lastError: getPendingOutbox().find(item => item.workspaceId === workspaceId && item.lastError)?.lastError ?? null });
@@ -2027,9 +2155,6 @@ export function syncSupabaseWorkspace(
       const contractsRepo = new SupabaseContractRepository();
       const dossiersRepo = new SupabaseDossierRepository();
       const tagsRepo = new SupabaseTagRepository();
-      const suggestionsRepo = new SupabaseAutocompleteRepository();
-
-      const identityRevision = captureIdentityCacheRevision();
       const [applicants, dossiers, tags] = await Promise.all([
         applicantsRepo.list(workspaceId),
         dossiersRepo.list(workspaceId),
@@ -2043,6 +2168,7 @@ export function syncSupabaseWorkspace(
         ]);
         cacheSuggestions({ addresses, positions, institutions }, workspaceId);
       } catch (error) {
+        if (isChangeCursor(remoteRevision)) remoteRevision = null;
         console.warn("Les suggestions n'ont pas pu être actualisées pour le mode hors ligne.", error);
       }
 
@@ -2066,7 +2192,8 @@ export function syncSupabaseWorkspace(
         lastSyncedAt: syncedAt,
         lastFullSyncedAt: syncedAt,
         lastTrashSyncedAt: syncedAt,
-        remoteRevision,
+        remoteRevision: isChangeCursor(remoteRevision) && (getPendingOutboxCount(workspaceId) ||
+          identityRevision !== captureIdentityCacheRevision()) ? null : remoteRevision,
         lastError: getPendingOutboxCount(workspaceId) > 0 ? getWorkspaceSyncMetadata(workspaceId).lastError : null
       });
       await flushLocalDbWrites();
@@ -2225,6 +2352,7 @@ class OfflineFirstDossierRepository implements DossierRepository {
 }
 
 class OfflineFirstContractRepository implements ContractRepository {
+  readonly importCreations = importCreationsOffline;
   private readonly local = new LocalContractRepository();
   private readonly remote = new SupabaseContractRepository();
 

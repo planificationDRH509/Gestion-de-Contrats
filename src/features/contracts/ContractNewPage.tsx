@@ -15,6 +15,7 @@ import { useApplicantUpsert, useContractsList, useCreateContract, useNifLookupQu
 import {
   clearUnsavedDraft,
   contractFormDraftKey,
+  loadUnsavedDraft,
   loadDraftValue
 } from "./contractUnsavedDrafts";
 import { useAuth } from "../auth/auth";
@@ -487,11 +488,12 @@ export function ContractNewPage() {
     } as const;
 
     if (mode === "preview") {
-      saveDraftContract({
+      saveDraftContract(userId, {
         ...contractPayload,
         applicantId: applicant.id
       });
-      navigate("/app/contrats/preview");
+      const revision = loadUnsavedDraft<{ updatedAt: string }>(unsavedDraftKey)?.updatedAt;
+      navigate("/app/contrats/preview", { replace: true, state: { revision } });
       return;
     }
 

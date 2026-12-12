@@ -1,5 +1,6 @@
+import { useSessionState } from "../../lib/navigationState";
 import { ResultRows } from "../../app/ui/resultMotion";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import type { Contract, ContractStatus } from "../../data/types";
 import { formatCurrency } from "../../lib/format";
@@ -32,7 +33,7 @@ function formatDeletedAt(value?: string | null) {
 export function TrashPage() {
   const { user, can } = useAuth();
   const workspaceId = user?.workspaceId ?? "";
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useSessionState("TrashPage.query", "");
   const deleteContract = usePermanentlyDeleteContract();
   const restoreContract = useRestoreContract();
   const isPending = deleteContract.isPending || restoreContract.isPending;

@@ -1,3 +1,4 @@
+import { outboxKeys } from "./outboxDependencies";
 import { newEditTimestamp } from "../latestEdit";
 import { applicantConflictMessage } from "../applicantConflict";
 import { numberToFrenchWords } from "../../lib/numberToFrenchWords";
@@ -13,7 +14,7 @@ import {
 } from "../types";
 import { createId } from "../../lib/uuid";
 import { formatFirstName, formatLastName } from "../../lib/format";
-import { loadDb, saveDb, selectDb, type LocalDb } from "./localDb";
+import { loadDb, saveDb, selectDb, flushLocalDbWrites, type LocalDb } from "./localDb";
 import { appendOutbox, notifyOutboxQueued, queueOutbox } from "./localOutbox";
 import { updateListedContract } from "./localListRepository";
 
@@ -324,7 +325,7 @@ export function upsertApplicantOffline(input: UpsertApplicantInput): Applicant {
 }
 
 /** Mutate only the supplied snapshot so related contract edits can commit together. */
-export function applyApplicantOffline(db: LocalDb, input: UpsertApplicantInput): Applicant {
+export function applyApplicantOffline(db: LocalDb, input: UpsertApplicantInput, independent = false): Applicant {
   const timestamp = now();
   const normalizedNif = input.nif?.trim() || "";
   if (db.applicants.some(applicant => applicant.workspaceId !== input.workspaceId &&
@@ -372,8 +373,9 @@ export function applyApplicantOffline(db: LocalDb, input: UpsertApplicantInput):
   else db.applicants.push(applicant);
   let actorId: string | undefined;
   try { actorId = JSON.parse(localStorage.getItem("contribution_auth") ?? "null")?.id; } catch { /* no session */ }
-  const pendingIndex = db.outbox.findIndex(item => !item.syncedAt && item.workspaceId === input.workspaceId && item.actorId === actorId &&
-    (item.correctionPending || !db.outbox.some(entry => entry.workspaceId === input.workspaceId && entry.type === "list.operation")) &&
+  const hasList = !independent && db.outbox.some(entry => entry.workspaceId === input.workspaceId && entry.type === "list.operation");
+  const pendingIndex = independent ? -1 : db.outbox.findIndex(item => !item.syncedAt && item.workspaceId === input.workspaceId && item.actorId === actorId &&
+    (item.correctionPending || !hasList) &&
     item.type === "applicant.upsert" && (item.payload.nif === applicant.nif ||
       Boolean(input.id && (item.payload.id === input.id || item.payload.nif === input.id))));
   const pendingIdentity = db.outbox[pendingIndex];
@@ -400,7 +402,7 @@ export function applyApplicantOffline(db: LocalDb, input: UpsertApplicantInput):
     // Sending the retained value also protects callers with a partial identity.
     ninu: applicant.ninu, phone: applicant.phone,
     baseApplicant: pendingIdentity ? pendingIdentity.payload.baseApplicant ?? null : existing ?? null
-  });
+  }, independent);
   return applicant;
 }
 
@@ -469,9 +471,7 @@ export function getPendingContractIds(): Set<string> {
 }
 
 export function getPendingOutboxCount(workspaceId?: string): number {
-  return getPendingOutbox().filter(
-    (item) => !workspaceId || item.workspaceId === workspaceId
-  ).length;
+  return selectDb(db => db.outbox.filter(item => !item.syncedAt && (!workspaceId || item.workspaceId === workspaceId)).length);
 }
 
 export function setWorkspaceSyncMetadata(
@@ -530,7 +530,8 @@ export function replaceWorkspaceCache(
     dossiers: Dossier[];
     tags: Tag[];
   },
-  identityRevision?: number
+  identityRevision?: number,
+  cursor?: { before: string; after: string }
 ) {
   const db = loadDb();
   const pending = db.outbox.filter(
@@ -618,6 +619,14 @@ export function replaceWorkspaceCache(
     }
   }
 
+  if (cursor) {
+    const metadata = db.syncMetadata[workspaceId];
+    if (metadata.remoteRevision !== cursor.before) throw new Error("La copie locale a changé. Nouvelle tentative automatique.");
+    // A skipped, still-pending edit must be revisited once the server has acknowledged it.
+    if (!pending.length && identityRevision === identityCacheRevision) metadata.remoteRevision = cursor.after;
+    metadata.lastSyncedAt = now();
+    metadata.lastError = pending.find(item => item.lastError)?.lastError ?? null;
+  }
   saveDb(db, { cacheOnly: true });
 }
 
@@ -639,4 +648,42 @@ export function matchesWorkspace(params: ContractListParams, contract: Contract)
   if (contract.workspaceId !== params.workspaceId || contract.deletedAt) return false;
   if (params.onlyMine && params.userId && contract.createdBy !== params.userId) return false;
   return true;
+}
+
+/** Acknowledge only the exact operations sent. New edits may have replaced either ID in flight. */
+export async function acknowledgeImportGroup(workspaceId: string, receipts: {
+  applicantOp: string; contractOp: string; applicant: Applicant; contract: Contract;
+}[]) {
+  const db = loadDb();
+  const acknowledged = new Set(receipts.flatMap(row => [row.applicantOp, row.contractOp]));
+  const present = new Set(db.outbox.map(item => item.id));
+  db.outbox = db.outbox.filter(item => !acknowledged.has(item.id));
+  const pending = new Set<string>();
+  for (const item of db.outbox) {
+    if (item.syncedAt || item.workspaceId !== workspaceId) continue;
+    for (const key of outboxKeys(item)) pending.add(key);
+  }
+  const applicants = new Map<string, Applicant>();
+  const contracts = new Map<string, Contract>();
+  for (const row of receipts) {
+    if (!present.has(row.applicantOp) || !present.has(row.contractOp)) continue;
+    if (!hasPendingApplicant(db, row.applicant)) applicants.set(row.applicant.id, row.applicant);
+    if (applicants.has(row.applicant.id) && !pending.has(`${workspaceId}:contract:${row.contract.id}`)) {
+      contracts.set(row.contract.id, row.contract);
+    }
+  }
+  db.applicants = db.applicants.map(a => a.workspaceId === workspaceId ? applicants.get(a.id) ?? a : a);
+  db.contracts = db.contracts.map(c => {
+    if (c.workspaceId !== workspaceId) return c;
+    const synced = contracts.get(c.id);
+    if (synced) return synced;
+    const person = applicants.get(c.applicantId || c.nif || "");
+    return person ? { ...c, firstName: person.firstName, lastName: person.lastName, gender: person.gender,
+      ninu: person.ninu, address: person.address } : c;
+  });
+  db.syncMetadata[workspaceId] = { ...db.syncMetadata[workspaceId], lastSyncedAt: now(),
+    lastError: db.outbox.find(item => item.workspaceId === workspaceId && !item.syncedAt && item.lastError)?.lastError ?? null };
+  saveDb(db);
+  for (const applicant of applicants.values()) recordApplicantIdentityEdit(applicant, applicant, db);
+  await flushLocalDbWrites();
 }

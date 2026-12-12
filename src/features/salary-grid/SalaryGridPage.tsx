@@ -1,3 +1,4 @@
+import { useSessionState } from "../../lib/navigationState";
 import { AnimatedCount, ResultRows } from "../../app/ui/resultMotion";
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../auth/auth';
@@ -40,11 +41,11 @@ function salaryGroups(entries: SalaryGridEntry[], category: string, search: stri
 export function SalaryGridPage() {
   const { can } = useAuth();
   const { entries, isLoading, error, save, saving, remove, deleting, refetch } = useSalaryGrid();
-  const [search, setSearch] = useState('');
-  const [category, setCategory] = useState('');
-  const [editing, setEditing] = useState<SalaryGridEntry | null>(null);
+  const [search, setSearch] = useSessionState("SalaryGridPage.search", '');
+  const [category, setCategory] = useSessionState("SalaryGridPage.category", '');
+  const [editing, setEditing] = useSessionState<SalaryGridEntry | null>("SalaryGridPage.editing", null);
   const [removing, setRemoving] = useState<SalaryGridEntry | null>(null);
-  const [amounts, setAmounts] = useState('');
+  const [amounts, setAmounts] = useSessionState("SalaryGridPage.amounts", '');
   const [failure, setFailure] = useState('');
   const categories = [...new Set(entries.map(e => e.category))].sort((a,b) => a.localeCompare(b,'fr'));
   const groups = useMemo(() => salaryGroups(entries, category, search), [entries, category, search]);
@@ -105,7 +106,7 @@ export function SalaryGridPage() {
       })}
     </ResultRows></table></div>
     {removing && <DeleteTitleDialog entry={removing} pending={deleting} failure={failure} onCancel={() => setRemoving(null)} onConfirm={() => void deleteTitle()} />}
-    {editing && <div className="salary-grid-overlay"><form className="salary-grid-editor" role="dialog" aria-modal="true" aria-labelledby="salary-grid-edit-title" onSubmit={submit} onKeyDown={event => { if(event.key==='Escape' && !saving) setEditing(null); }}>
+    {canManage && editing && <div className="salary-grid-overlay"><form className="salary-grid-editor" role="dialog" aria-modal="true" aria-labelledby="salary-grid-edit-title" onSubmit={submit} onKeyDown={event => { if(event.key==='Escape' && !saving) setEditing(null); }}>
       <h2 id="salary-grid-edit-title">{editing.version ? 'Modifier le titre' : 'Ajouter un titre'}</h2>
       <label>Titre masculin<input autoFocus required className="input" value={editing.masculine} onChange={e => setEditing({...editing,masculine:e.target.value})} /></label>
       <label>Titre féminin<input required className="input" value={editing.feminine} onChange={e => setEditing({...editing,feminine:e.target.value})} /></label>

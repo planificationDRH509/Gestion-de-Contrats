@@ -1,8 +1,20 @@
+var __assign = (this && this.__assign) || function () {
+    __assign = Object.assign || function(t) {
+        for (var s, i = 1, n = arguments.length; i < n; i++) {
+            s = arguments[i];
+            for (var p in s) if (Object.prototype.hasOwnProperty.call(s, p))
+                t[p] = s[p];
+        }
+        return t;
+    };
+    return __assign.apply(this, arguments);
+};
+export var CENTRAL_OFFICE = 'Bureau Central';
 export var INSTITUTION_TYPES = [
     'Centre de Santé', 'Hôpital', 'Hôpital Universitaire',
     'HCR', 'Centre Hospitalier', 'Centre Médico-Social', 'Dispensaire',
     'Clinique', 'Maternité', 'Bureau Administratif', 'Bureau Départemental',
-    'Bureau Communal', 'Bureau Central', 'UAS / UCS', 'Autre'
+    'Bureau Communal', CENTRAL_OFFICE, 'UAS / UCS', 'Autre'
 ];
 export var DEPARTMENTS = ['Artibonite', 'Centre', "Grand’Anse", 'Nippes', 'Nord', 'Nord-Est', 'Nord-Ouest', 'Ouest', 'Sud', 'Sud-Est'];
 export function normalizeInstitution(value) {
@@ -37,12 +49,17 @@ export function inferInstitutionType(label) {
     if (/^bureau (communal|de la commune)\b/.test(name))
         return 'Bureau Communal';
     if (/^bureau central\b/.test(name) || name === 'bureau du ministre')
-        return 'Bureau Central';
+        return CENTRAL_OFFICE;
     return null;
 }
 export function institutionType(entry) {
     var _a;
     return (_a = entry.institutionType) !== null && _a !== void 0 ? _a : inferInstitutionType(entry.label);
+}
+// Older central offices can still have a department in the stored catalogue.
+export function normalizeInstitutionLocation(entry) {
+    return institutionType(entry) === CENTRAL_OFFICE
+        ? __assign(__assign({}, entry), { institutionType: CENTRAL_OFFICE, department: null, commune: null }) : entry;
 }
 export function validateInstitution(entry, entries) {
     var _a, _b;

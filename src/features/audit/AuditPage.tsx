@@ -1,5 +1,6 @@
+import { useSessionState } from "../../lib/navigationState";
 import { AnimatedCount, ResultRows } from "../../app/ui/resultMotion";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import type {
   AuditActor,
@@ -88,9 +89,9 @@ export function AuditPage() {
     sort: "createdAt_desc"
   });
   const { data: users = [] } = useAppUsers();
-  const [query, setQuery] = useState("");
-  const [action, setAction] = useState<ContractAuditAction | "all">("all");
-  const [actorId, setActorId] = useState("all");
+  const [query, setQuery] = useSessionState("AuditPage.query", "");
+  const [action, setAction] = useSessionState<ContractAuditAction | "all">("AuditPage.action", "all");
+  const [actorId, setActorId] = useSessionState("AuditPage.actorId", "all");
 
   const usersById = useMemo(
     () => {

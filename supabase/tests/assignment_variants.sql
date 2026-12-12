@@ -150,4 +150,48 @@ do $$ begin
   assert exists(select from public.contrat where id_contrat='merge-geo-collision' and lieu_affectation='HOPITAL FUSION');
   assert exists(select from public.contrat where id_contrat='merge-contract-f' and lieu_affectation='Hôpital Fusion');
 end $$;
+-- Moving an assignment to the central office is a catalogue edit, even for a sealed lot.
+select set_config('test.sealed_before_central', to_jsonb(c)::text, true)
+  from public.contrat c where c.id_contrat = 'merge-contract-d';
+insert into public.contrat(id_contrat,nif,duree_contrat,annee_fiscale,salaire_en_chiffre,titre,lieu_affectation,workspace_id)
+values ('central-only-contract','merge-nif',6,'2025-2026',100,'Test','Unité sans fiche','workspace_default');
+set local role anon;
+do $$
+declare token text := current_setting('test.merge_admin'); ws text := 'workspace_default';
+  snapshot jsonb; rev text; res jsonb; sources jsonb;
+  central jsonb := '{"institutionType":"Bureau Central","department":null,"commune":null}';
+begin
+  select jsonb_object_agg(v->>'label',v) into snapshot from jsonb_array_elements(public.read_assignment_variants(token,ws)) v;
+  assert snapshot->'Hôpital Fusion'->>'institutionType' = 'Hôpital';
+  rev := snapshot->'Fusion à protéger'->>'revision';
+  begin perform public.correct_assignment_variants(current_setting('test.merge_reader'),ws,'[]','Fusion à protéger',rev,'central-reader',central);
+    raise exception 'Reader wrote central office'; exception when insufficient_privilege then null; end;
+  begin perform public.correct_assignment_variants(token,ws,'[]','Fusion à protéger',rev,'central-invalid',central || '{"department":"Centre"}');
+    raise exception 'Central office with department accepted'; exception when others then if sqlerrm <> 'Localisation invalide.' then raise; end if; end;
+  res := public.correct_assignment_variants(token,ws,'[]','Fusion à protéger',rev,'central-sealed',central);
+  assert res @> central and res @> '{"updatedContracts":0,"locationChanged":true}'::jsonb;
+  assert public.correct_assignment_variants(token,ws,'[]','Fusion à protéger',rev,'central-sealed',central) = res;
+  begin perform public.correct_assignment_variants(token,ws,'[]','Fusion à protéger',rev,'central-stale',central);
+    raise exception 'Stale central correction accepted'; exception when others then if sqlerrm not like 'Les affectations ont changé%' then raise; end if; end;
+  res := public.correct_assignment_variants(token,ws,'[]','Unité sans fiche',snapshot->'Unité sans fiche'->>'revision','central-new',central);
+  assert res @> central and res->>'updatedContracts' = '0';
+  select jsonb_object_agg(v->>'label',v) into snapshot from jsonb_array_elements(public.read_assignment_variants(token,ws)) v;
+  assert snapshot->'Fusion à protéger' @> central and snapshot->'Unité sans fiche' @> central;
+  res := public.correct_assignment_variants(token,ws,'[]','Unité sans fiche',snapshot->'Unité sans fiche'->>'revision',
+    'central-return','{"department":"Centre","commune":"Hinche"}');
+  assert res @> '{"department":"Centre","commune":"Hinche","institutionType":null,"updatedContracts":0}'::jsonb;
+  sources := jsonb_build_array(snapshot->'Fusion isolée finale');
+  res := public.correct_assignment_variants(token,ws,sources,'Hôpital Fusion',snapshot->'Hôpital Fusion'->>'revision','central-merge',central);
+  assert res @> central and res->>'removedReferences' = '1';
+  assert public.correct_assignment_variants(token,ws,sources,'Hôpital Fusion',snapshot->'Hôpital Fusion'->>'revision','central-merge',central) = res;
+end $$;
+reset role;
+do $$ begin
+  assert exists(select from public.autocompletion where id='merge-ref-d' and version=3
+    and institution_type='Bureau Central' and department is null and commune is null);
+  assert exists(select from public.autocompletion where id='merge-ref-a' and institution_type='Bureau Central'
+    and department is null and commune is null and prefix='au' and address_keywords::jsonb='["Fusion"]'::jsonb);
+  assert exists(select from public.contrat c where id_contrat='merge-contract-d'
+    and to_jsonb(c) = current_setting('test.sealed_before_central')::jsonb);
+end $$;
 rollback;

@@ -1,9 +1,10 @@
+import { useSessionState } from "../../lib/navigationState";
 import { AnimatedCount, ResultRows } from "../../app/ui/resultMotion";
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../auth/auth';
 import type { InstitutionSuggestion } from '../../data/local/suggestionsDb';
 import { useInstitutionCatalogue } from './institutionsApi';
-import { DEPARTMENTS, INSTITUTION_TYPES, institutionType, normalizeInstitution } from './institutions';
+import { CENTRAL_OFFICE, DEPARTMENTS, INSTITUTION_TYPES, institutionType, normalizeInstitution } from './institutions';
 import './institutions.css';
 import { INSTITUTION_PREPOSITION_FAMILIES, type InstitutionPrepositionRule } from './institutionPrepositions';
 import { useInstitutionPrepositions } from './institutionPrepositionsApi';
@@ -13,16 +14,17 @@ export function InstitutionsPage() {
   const {entries,save,saving,remove,deleting,isLoading,error,refetch} = useInstitutionCatalogue();
   const prepositions = useInstitutionPrepositions();
   const [prepositionDraft,setPrepositionDraft] = useState<InstitutionPrepositionRule[] | null>(null);
-  const [search,setSearch] = useState('');
-  const [department,setDepartment] = useState('');
-  const [commune,setCommune] = useState('');
-  const [type,setType] = useState('');
+  const [search,setSearch] = useSessionState("InstitutionsPage.search", '');
+  const [department,setDepartment] = useSessionState("InstitutionsPage.department", '');
+  const [commune,setCommune] = useSessionState("InstitutionsPage.commune", '');
+  const [type,setType] = useSessionState("InstitutionsPage.type", '');
   const [editing,setEditing] = useState<InstitutionSuggestion | null>(null);
   const [removing,setRemoving] = useState<InstitutionSuggestion | null>(null);
   const [failure,setFailure] = useState('');
   const editor = useRef<HTMLFormElement>(null);
   const previousFocus = useRef<HTMLElement | null>(null);
   const canEdit = can('settings.manage');
+  const centralOnly = type === CENTRAL_OFFICE;
   const matchesDepartment = (e: InstitutionSuggestion) => !department || normalizeInstitution(e.department ?? '') === normalizeInstitution(department);
   const communes = [...new Set(entries.filter(matchesDepartment).map(e => e.commune).filter((c):c is string => Boolean(c)))].sort((a,b) => a.localeCompare(b,'fr'));
   const rows = entries.filter(e => matchesDepartment(e) && (!commune || e.commune === commune) && (!type || (type === 'unknown' ? !institutionType(e) : institutionType(e) === type)) &&
@@ -67,9 +69,12 @@ export function InstitutionsPage() {
     </div>}</div>
     <div className="institutions-toolbar">
       <input className="input" aria-label="Rechercher une institution" placeholder="Rechercher une institution" value={search} onChange={e => setSearch(e.target.value)} />
-      <select className="input" aria-label="Département" value={department} onChange={e => {setDepartment(e.target.value);setCommune('');}}><option value="">Tous les départements</option>{DEPARTMENTS.map(d => <option key={d}>{d}</option>)}</select>
-      <select className="input" aria-label="Commune" value={commune} onChange={e => setCommune(e.target.value)}><option value="">Toutes les communes</option>{communes.map(c => <option key={c}>{c}</option>)}</select>
-      <select className="input" aria-label="Type d’institution" value={type} onChange={e => setType(e.target.value)}><option value="">Tous les types</option>{INSTITUTION_TYPES.map(t => <option key={t}>{t}</option>)}<option value="unknown">Non renseigné</option></select>
+      <select className="input" aria-label="Département" disabled={centralOnly} value={department} onChange={e => {setDepartment(e.target.value);setCommune('');}}><option value="">Tous les départements</option>{DEPARTMENTS.map(d => <option key={d}>{d}</option>)}</select>
+      <select className="input" aria-label="Commune" disabled={centralOnly} value={commune} onChange={e => setCommune(e.target.value)}><option value="">Toutes les communes</option>{communes.map(c => <option key={c}>{c}</option>)}</select>
+      <select className="input" aria-label="Type d’institution" value={type} onChange={e => {
+        setType(e.target.value);
+        if (e.target.value === CENTRAL_OFFICE) { setDepartment(''); setCommune(''); }
+      }}><option value="">Tous les types</option>{INSTITUTION_TYPES.map(t => <option key={t}>{t}</option>)}<option value="unknown">Non renseigné</option></select>
       <span className="institutions-count"><AnimatedCount value={rows.length} /> {rows.length === 1 ? 'institution' : 'institutions'}</span>
     </div>
     {isLoading && <p role="status">Chargement…</p>}
@@ -90,10 +95,12 @@ export function InstitutionsPage() {
     }}>
       <h2 id="institution-edit-title">{editing.version ? 'Modifier l’institution' : 'Ajouter une institution'}</h2>
       <label>Nom<input autoFocus required maxLength={250} className="input" value={editing.label} onChange={e => setEditing({...editing,label:e.target.value})} /></label>
-      <label>Département<select aria-label="Département" className="input" value={editing.department ? DEPARTMENTS.find(d => normalizeInstitution(d) === normalizeInstitution(editing.department!)) ?? '' : ''} onChange={e => setEditing({...editing,department:e.target.value || null,commune:null})}><option value="">Non renseigné</option>{DEPARTMENTS.map(d => <option key={d}>{d}</option>)}</select></label>
-      <label>Commune<input className="input" maxLength={150} list="institution-communes" disabled={!editing.department} value={editing.commune ?? ''} onChange={e => setEditing({...editing,commune:e.target.value || null})} /></label>
-      <datalist id="institution-communes">{[...new Set(entries.filter(e => normalizeInstitution(e.department ?? '') === normalizeInstitution(editing.department ?? '')).map(e => e.commune).filter(Boolean))].map(c => <option key={c} value={c!} />)}</datalist>
       <label>Type<select aria-label="Type" required className="input" value={editing.institutionType ?? ''} onChange={e => setEditing({...editing,institutionType:e.target.value || null})}><option value="">Choisir</option>{INSTITUTION_TYPES.map(t => <option key={t}>{t}</option>)}</select></label>
+      {editing.institutionType !== CENTRAL_OFFICE && <>
+        <label>Département<select aria-label="Département" className="input" value={editing.department ? DEPARTMENTS.find(d => normalizeInstitution(d) === normalizeInstitution(editing.department!)) ?? '' : ''} onChange={e => setEditing({...editing,department:e.target.value || null,commune:null})}><option value="">Non renseigné</option>{DEPARTMENTS.map(d => <option key={d}>{d}</option>)}</select></label>
+        <label>Commune<input className="input" maxLength={150} list="institution-communes" disabled={!editing.department} value={editing.commune ?? ''} onChange={e => setEditing({...editing,commune:e.target.value || null})} /></label>
+        <datalist id="institution-communes">{[...new Set(entries.filter(e => normalizeInstitution(e.department ?? '') === normalizeInstitution(editing.department ?? '')).map(e => e.commune).filter(Boolean))].map(c => <option key={c} value={c!} />)}</datalist>
+      </>}
       {failure && <p role="alert" className="form-error">{failure}</p>}
       <div className="institutions-actions"><button type="button" className="btn" disabled={saving} onClick={() => setEditing(null)}>Annuler</button><button className="btn btn-primary" disabled={saving}>{saving ? 'Enregistrement…' : 'Enregistrer'}</button></div>
     </form></div>}

@@ -1,3 +1,4 @@
+import { ContractPager } from "./ContractPager";
 import { RestrictionWarning } from "../restrictions/RestrictionRegistry";
 import { useNavigate, useParams } from "react-router-dom";
 import { useContract } from "./contractsApi";
@@ -43,10 +44,11 @@ export function ContractDetailPage() {
           )}
         </div>
         <div className="toolbar">
-          <button className="btn btn-outline" onClick={() => navigate(-1)}>
+          <button className="btn btn-outline" onClick={() => window.history.state?.idx > 0 ? navigate(-1) : navigate("/app/contrats", { replace: true })}>
             <span className="material-symbols-rounded">arrow_back</span>
             Retour
           </button>
+          <ContractPager id={data.id} />
           <div className="nav-divider" style={{ height: '24px', margin: '0 8px' }} />
           <button
             className="btn btn-primary"

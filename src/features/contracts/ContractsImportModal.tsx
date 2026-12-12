@@ -41,7 +41,7 @@ import {
 import {
   loadContractImportDraft,
   saveContractImportDraft,
-  saveContractImportRow,
+  saveContractImportRows,
   saveContractImportDossier,
   loadImportMapping,
   saveImportMapping
@@ -53,6 +53,7 @@ import {
   useUndoContractImport,
   type ContractImportProgress
 } from "./contractsApi";
+import type { ImportRowResult } from "./contractImportRun";
 import { useFiscalYear } from "../settings/settingsApi";
 import { isPastFiscalYear } from "../../lib/contractDateFilters";
 
@@ -668,6 +669,21 @@ ${stored} → ${validEntered}`)) return;
     // Private mutable array for progress; committed rows remain immutable.
     draftRef.current = { ...draftRef.current, editableRows: [...draftRef.current.editableRows] };
     const paint = () => { setEditableRows([...draftRef.current.editableRows]); lastPaint = performance.now(); };
+    const saveResults = async (results: ImportRowResult[]) => {
+      const ignored = readSkippedContractIds(workspaceId);
+      const receipts = results.map(({ contractId, contract, error, skipped }) => {
+        skipped ||= ignored.has(contractId);
+        const index = rowIndexes.get(contractId);
+        if (index === undefined) throw new Error("Ligne d’import introuvable.");
+        const row = draftRef.current.editableRows[index];
+        const updated = { ...row,
+          durationMonths: needsDefaultDuration && contract?.durationMonths ? String(contract.durationMonths) : row.durationMonths,
+          excluded: skipped || row.excluded, importedContractId: skipped ? undefined : contract?.id, importError: skipped ? undefined : error };
+        return { index, row: updated, confirmContractId: contract ? contractId : undefined };
+      });
+      await saveContractImportRows(workspaceId, currentUserId, batchId, receipts, { reportId, revision: draftRevisionRef.current });
+      for (const { index, row } of receipts) draftRef.current.editableRows[index] = row;
+    };
     try {
       if (!await persistDraft()) return;
       await saveImportMapping(workspaceId, currentUserId, table.headers, mapping);
@@ -681,15 +697,8 @@ ${stored} → ${validEntered}`)) return;
           setSelectedDossierId(id);
           await saveContractImportDossier(workspaceId, currentUserId, batchId, id, reportId);
         },
-        onRowResult: async ({ contractId, contract, error, skipped }) => {
-          skipped ||= readSkippedContractIds(workspaceId).has(contractId);
-          const index = rowIndexes.get(contractId);
-          if (index === undefined) throw new Error("Ligne d’import introuvable.");
-          const row = draftRef.current.editableRows[index];
-          const updated = { ...row, durationMonths: needsDefaultDuration && contract?.durationMonths ? String(contract.durationMonths) : row.durationMonths, excluded: skipped || row.excluded, importedContractId: skipped ? undefined : contract?.id, importError: skipped ? undefined : error };
-          draftRef.current.editableRows[index] = updated;
-          await saveContractImportRow(workspaceId, currentUserId, batchId, updated, { reportId, revision: draftRevisionRef.current, confirmContractId: contract ? contractId : undefined });
-        },
+        onRowResult: result => saveResults([result]),
+        onGroupResult: saveResults,
         responsibleUserId,
         fiscalYear: targetFiscalYear,
         rows: selectedValidRows.map((row) => ({ ...row.values!, sourceRowNumber: row.sourceRowNumber, position: genderedTitle(salaryGrid, row.values!.position, row.values!.gender) })),

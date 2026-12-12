@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../auth/auth";
 import { getDataProvider } from "../../data/dataProvider";
+import { normalizeInstitutionLocation, type InstitutionSuggestion } from "../../lib/institutions";
 import {
   getAddresses as readCachedAddresses,
   getInstitutions as readCachedInstitutions,
@@ -38,11 +39,14 @@ export function usePositions(workspaceId: string) {
   });
 }
 
+const institutionLocations = (entries: InstitutionSuggestion[]) => entries.map(normalizeInstitutionLocation);
+
 export function useInstitutions(workspaceId: string) {
   return useQuery({
     networkMode: "always",
     queryKey: ["suggestions", "institutions", workspaceId],
     queryFn: () => repo().getInstitutions(workspaceId),
+    select: institutionLocations,
     enabled: !!workspaceId,
     initialData: usesSupabase ? () => readCachedInstitutions(workspaceId) : undefined,
     initialDataUpdatedAt: 0,

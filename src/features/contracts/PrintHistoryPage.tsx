@@ -1,3 +1,4 @@
+import { useSessionState } from "../../lib/navigationState";
 import { AnimatedCount, ResultRows } from "../../app/ui/resultMotion";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
@@ -11,7 +12,7 @@ export function PrintHistoryPage() {
   const navigate = useNavigate();
   const userId = user?.id ?? "";
   const workspaceId = user?.workspaceId ?? "";
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useSessionState("PrintHistoryPage.search", "");
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const frameRef = useRef<HTMLIFrameElement | null>(null);
   const [printHistory, setPrintHistory] = useState<PrintHistoryEntry[]>(() =>
@@ -24,12 +25,12 @@ export function PrintHistoryPage() {
     label: string;
   } | null>(null);
   const undoTimerRef = useRef<number | null>(null);
-  const [manualEntryOpen, setManualEntryOpen] = useState(false);
-  const [manualFirstName, setManualFirstName] = useState("");
-  const [manualLastName, setManualLastName] = useState("");
-  const [manualNif, setManualNif] = useState("");
-  const [manualNinu, setManualNinu] = useState("");
-  const [manualPosition, setManualPosition] = useState("");
+  const [manualEntryOpen, setManualEntryOpen] = useSessionState("PrintHistoryPage.manualEntryOpen", false);
+  const [manualFirstName, setManualFirstName] = useSessionState("PrintHistoryPage.manualFirstName", "");
+  const [manualLastName, setManualLastName] = useSessionState("PrintHistoryPage.manualLastName", "");
+  const [manualNif, setManualNif] = useSessionState("PrintHistoryPage.manualNif", "");
+  const [manualNinu, setManualNinu] = useSessionState("PrintHistoryPage.manualNinu", "");
+  const [manualPosition, setManualPosition] = useSessionState("PrintHistoryPage.manualPosition", "");
   const [manualError, setManualError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -109,7 +110,7 @@ export function PrintHistoryPage() {
     }
     updatePrintHistory([...printHistory, entry]);
     setManualEntryOpen(false);
-    setManualError(null);
+    resetManualEntryForm();
     setActionMessage("Entrée ajoutée.");
   }
 
@@ -251,7 +252,7 @@ export function PrintHistoryPage() {
     <div className="print-history-page">
       <header className="history-page-heading">
         <div className="history-page-title">
-          <button type="button" className="btn btn-outline" aria-label="Retour aux contrats" title="Retour aux contrats" onClick={() => navigate("/app/contrats")}><ArrowLeft size={18} /></button>
+          <button type="button" className="btn btn-outline" aria-label="Retour aux contrats" title="Retour aux contrats" onClick={() => window.history.state?.idx > 0 ? navigate(-1) : navigate("/app/contrats")}><ArrowLeft size={18} /></button>
           <div><h1>Historique d'Impressions</h1><span><AnimatedCount value={printHistoryGroups.length} /> impression{printHistoryGroups.length !== 1 ? "s" : ""} · <AnimatedCount value={printHistory.length} /> contrat{printHistory.length !== 1 ? "s" : ""}</span></div>
         </div>
         <div className="toolbar">
@@ -356,7 +357,7 @@ export function PrintHistoryPage() {
                   type="button"
                   onClick={() => {
                     setManualEntryOpen(false);
-                    setManualError(null);
+                    resetManualEntryForm();
                   }}
                 >
                   Annuler

@@ -1,3 +1,4 @@
+import { useClearSessionGroup, useSessionState } from "../../lib/navigationState";
 import { useId, useMemo, useState } from "react";
 import { useAuth } from "../auth/auth";
 import { MAX_IMPORT_ROWS, normalizeNif, parsePastedContractTable } from "../contracts/contractImport";
@@ -16,10 +17,17 @@ type Selection = { keys: Set<string>; toggle: (rows: RestrictionEntry[], checked
 export function RestrictionsPage() {
   const { can, user } = useAuth();
   const registry = useRestrictions();
-  const [importing, setImporting] = useState(false);
+  const [importing, setImporting] = useSessionState("RestrictionsPage.importing", false);
   const [message, setMessage] = useState("");
-  const [search, setSearch] = useState("");
-  const [selectedKeys, setSelectedKeys] = useState(new Set<string>());
+  const [search, setSearch] = useSessionState("RestrictionsPage.search", "");
+  const clearImport = useClearSessionGroup("restrictionImport.");
+  const closeImport = () => { clearImport(); setImporting(false); };
+  const resetPage = useClearSessionGroup("RestrictionsPage.page");
+  const [keys, saveKeys] = useSessionState<string[]>("RestrictionsPage.keys", []);
+  const selectedKeys = new Set(keys);
+  function setSelectedKeys(action: React.SetStateAction<Set<string>>) {
+    saveKeys(previous => Array.from(typeof action === "function" ? action(new Set(previous)) : action));
+  }
   const [action, setAction] = useState<{ type: Action; rows: RestrictionEntry[] } | null>(null);
   const admin = user?.role === "admin";
   const rows = useMemo(() => {
@@ -44,7 +52,7 @@ export function RestrictionsPage() {
       </button>}
     </header>
     <label className="lists-search"><ListIcon name="search" /><input type="search" aria-label="Rechercher dans la liste de restriction"
-      placeholder="NIF, nom, prénom ou catégorie" value={search} onChange={event => { setSearch(event.target.value); setSelectedKeys(new Set()); }} /></label>
+      placeholder="NIF, nom, prénom ou catégorie" value={search} onChange={event => { resetPage(); setSearch(event.target.value); setSelectedKeys(new Set()); }} /></label>
     {registry.error && <div className="lists-error" role="alert">{registry.error} <button onClick={registry.refresh}>Réessayer</button></div>}
     {registry.notice && user && <div className="lists-error" role="alert">{registry.notice} <button type="button" onClick={() => void dismissRestrictionNotice(user.id)}>Fermer</button></div>}
     {message && !registry.notice && <div role="status">{message}</div>}
@@ -68,12 +76,12 @@ export function RestrictionsPage() {
         setMessage("");
         setAction(null);
       }} />}
-    {importing && user && can("contracts.import") && <ImportDialog existing={registry.rows} onClose={() => setImporting(false)}
+    {importing && user && can("contracts.import") && <ImportDialog existing={registry.rows} onClose={closeImport}
       onSave={async additions => {
         await queueRestrictions(user.id, additions);
         registry.refresh();
         setMessage(`${additions.length} ligne${additions.length > 1 ? "s ajoutées" : " ajoutée"}.`);
-        setImporting(false);
+        closeImport();
       }} />}
   </section>;
 }
@@ -135,10 +143,10 @@ function ActionDialog({ type, entries, existing, onClose, onSave }: {
 function ImportDialog({ existing, onClose, onSave }: {
   existing: RestrictionEntry[]; onClose: () => void; onSave: (rows: RestrictionEntry[]) => Promise<void>;
 }) {
-  const [source, setSource] = useState("");
-  const [category, setCategory] = useState("");
-  const [columns, setColumns] = useState<RestrictionColumn[]>([]);
-  const [edits, setEdits] = useState<Record<number, Partial<Record<RestrictionField, string>>>>({});
+  const [source, setSource] = useSessionState("restrictionImport.source", "");
+  const [category, setCategory] = useSessionState("restrictionImport.category", "");
+  const [columns, setColumns] = useSessionState<RestrictionColumn[]>("restrictionImport.columns", []);
+  const [edits, setEdits] = useSessionState<Record<number, Partial<Record<RestrictionField, string>>>>("restrictionImport.edits", {});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const table = useMemo(() => parsePastedContractTable(source), [source]);
@@ -193,7 +201,7 @@ function RestrictionTable({ rows, issues, onEdit, selection }: {
   selection?: Selection;
   rows: RestrictionEntry[]; issues?: string[]; onEdit?: (index: number, field: RestrictionField, value: string) => void;
 }) {
-  const [page, setPage] = useState(0);
+  const [page, setPage] = useSessionState(onEdit ? "restrictionImport.page" : "RestrictionsPage.page", 0);
   const pageSize = 50;
   const pages = Math.ceil(rows.length / pageSize);
   const current = Math.min(page, pages - 1);

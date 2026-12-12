@@ -115,6 +115,9 @@ test("ignores a category pasted from Excel and saves the custom batch category",
   await expect(mapping.getByRole("option", { name: "Catégorie" })).toHaveCount(0);
   await expect(dialog.getByRole("button", { name: /^Importer/ })).toBeDisabled();
   await dialog.getByLabel("Catégorie du lot").fill("Vérification en cours");
+  await page.reload();
+  await expect(mapping).toHaveValue("ignore");
+  await expect(dialog.getByLabel("Catégorie du lot")).toHaveValue("Vérification en cours");
   await dialog.getByRole("button", { name: "Importer 1 ligne" }).click();
   await expect.poll(() => rows).toEqual([
     { nif: "012-345-678-9", lastName: "Jean", firstName: "Lise", category: "Vérification en cours" }

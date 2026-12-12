@@ -31,6 +31,11 @@ async function read<T>(key: string): Promise<T | undefined> {
   const value = await get<SealedValue>(key, contractImportStore);
   return value === undefined ? undefined : openLocalValue<T>(value);
 }
+async function readMany<T>(keys: string[]): Promise<(T | undefined)[]> {
+  const values = await contractImportStore("readonly", store =>
+    Promise.all(keys.map(key => promisifyRequest<SealedValue | undefined>(store.get(key)))));
+  return openLocalValues<T | undefined>(values);
+}
 async function listKeys(prefix: string): Promise<string[]> {
   const range = IDBKeyRange.bound(prefix, `${prefix}\uffff`);
   const keys = await contractImportStore("readonly", store => promisifyRequest(store.getAllKeys(range)));
@@ -67,7 +72,7 @@ async function write(records: ImportRecord[], removed: string[], revision: numbe
   });
 }
 
-export type ImportStorage = { read: typeof read; list: typeof list; listKeys: typeof listKeys; write: (records: ImportRecord[], removed?: string[]) => Promise<void> };
+export type ImportStorage = { read: typeof read; readMany: typeof readMany; list: typeof list; listKeys: typeof listKeys; write: (records: ImportRecord[], removed?: string[]) => Promise<void> };
 
 /** One legacy item is migrated atomically, read back and verified before removing its source. */
 async function migrate(storage: ImportStorage) {
@@ -115,7 +120,7 @@ export async function withImportStorage<T>(operation: (store: ImportStorage) => 
   return withBrowserLock("contract-import-storage", async () => {
     try {
       let revision = await get<number>(revisionKey, contractImportStore) ?? 0;
-      const storage: ImportStorage = { read, list, listKeys, write: async (records, removed = []) => {
+      const storage: ImportStorage = { read, readMany, list, listKeys, write: async (records, removed = []) => {
         await write(records, removed, revision);
         revision++;
       } };

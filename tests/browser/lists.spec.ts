@@ -32,9 +32,26 @@ test('desktop list workspace and mobile consultation export the correct departme
     { id: 'c3', firstName: 'Louvens', lastName: 'Louis', nif: '003234567', position: 'Titre sans référence', assignment: 'Institution sans référence', salaryNumber: 25000, durationMonths: 6 }
   ];
   const contracts = [...people, { ...people[0], id: 'unassigned', nif: '004234567', lastName: 'Pierre', durationMonths: 9 }];
+  const names = ['Bernard Luc', 'Charles Léa', 'Dorvil Nadia', 'François Jean', 'Joseph Carine', 'Laurent Samuel',
+    'Michel Rose', 'Noël Pierre', 'Paul André', 'Richard Anne', 'Simon Marc', 'Thomas Alice',
+    'Toussaint Claire', 'Valcin Daniel', 'Vincent Jules', 'Zéphyr Emma',
+    'Gabriel Paul', 'Henry Yves', 'Jacques Sarah', 'Louis Maria', 'Martin Yves', 'Petit Anne',
+    'Renaud Jean', 'Saintil Pierre', 'Valentin Marie', 'Vernet Luc', 'Wolff Guy'];
   const lists = [
     { id: 'list-main', workspaceId: 'workspace_default', durationMonths: 6, visaNumber: 'VISA-2026-042', sealedAt: null, version: 1, createdAt: now, members: people, history: [{at:now,actor:'Marie Jean',action:'create'}] },
-    ...Array.from({length:7}, (_, index) => ({ id:`list-${index}`, workspaceId:'workspace_default',durationMonths: index % 2 ? 9 : 12,visaNumber:index % 2 ? `VISA-2026-0${30 + index}` : null,sealedAt:index % 2 ? now : null,version:1,createdAt:'2026-09-01',members:[{...people[index % 3],id:`other-${index}`,salaryNumber:25000}],history:[] }))
+    ...names.slice(0, 12).map((_, index) => {
+      const durationMonths = [12, 9, 6][index % 3];
+      return {
+        id: `other-list-${String(index).padStart(2, "0")}`, workspaceId: 'workspace_default', durationMonths,
+        visaNumber: `VISA-2026-0${41 - index}`, sealedAt: index % 3 ? now : null, version: 1,
+        createdAt: now, history: [],
+        members: names.slice(index, index + (index === 3 ? 24 : 4 + index % 5)).map((name, n) => {
+          const [lastName, firstName] = name.split(' ');
+          return { ...people[n % 2], id: `other-${index}-${n}`, firstName, lastName, durationMonths,
+            nif: String(101234567 + index * 100 + n) };
+        })
+      };
+    })
   ];
   const salary = [
     {id:'nurse',masculine:'Infirmier de ligne',feminine:'Infirmière de ligne',jobType:'Universitaire',aliases:[],category:'Soins',salaries:[35000],active:true,version:1,source:'',sourceRows:[],notes:''},
@@ -73,9 +90,9 @@ test('desktop list workspace and mobile consultation export the correct departme
   async function expectListToFillAvailableHeight() {
     const gap = await page.locator('.lists-browser-items').evaluate(items => {
       const content = document.querySelector('.app-content')!;
-      const styles = getComputedStyle(content);
-      const bottom = content.getBoundingClientRect().bottom - parseFloat(styles.paddingBottom);
-      return Math.abs(bottom - items.getBoundingClientRect().bottom);
+      const area = content.getBoundingClientRect();
+      const list = items.getBoundingClientRect();
+      return Math.max(Math.abs(area.top - list.top), Math.abs(area.bottom - list.bottom));
     });
     expect(gap).toBeLessThanOrEqual(2);
   }
@@ -85,6 +102,8 @@ test('desktop list workspace and mobile consultation export the correct departme
   await expect(page.locator('.lists-summary')).toHaveCount(1);
   await expectListToFillAvailableHeight();
   await search.fill('');
+  await expect(page.locator('.lists-summary')).toHaveCount(lists.length);
+  await page.locator('.lists-page-heading [data-frame]').waitFor({state:'detached'});
   await page.screenshot({path:'/tmp/contribution-listes-desktop.png',fullPage:true});
   await page.getByRole('button',{name:'Modifier le visa'}).click();
   await expect(page.getByRole('dialog').getByLabel('Numéro de visa')).toBeFocused();
@@ -105,9 +124,58 @@ test('desktop list workspace and mobile consultation export the correct departme
   await page.getByRole('button',{name:'Historique',exact:true}).click();
   await expect(page.getByText('Marie Jean',{exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Contrats 3'}).click();
+  await page.locator('.lists-summary').last().scrollIntoViewIfNeeded();
+  await expect(page.locator('.lists-summary').last()).toBeInViewport({ratio: 1});
+  await expect(page.locator('.lists-page-heading')).not.toBeInViewport();
+  await page.getByRole('button', {name: /LOT-24-FRANÇOIS-Jean/}).click();
+  await expect(page.getByRole('table').getByRole('row')).toHaveCount(25);
+  await expect(page.locator('.lists-summary.is-selected')).toBeInViewport();
+  await expect(page.locator('.lists-browser-controls')).not.toBeInViewport();
+  await page.screenshot({path:'/tmp/contribution-listes-hauteur.png', animations:'disabled'});
+  for (const width of [1280, 1024, 768]) {
+    await page.setViewportSize({width, height: 800});
+    await expectListToFillAvailableHeight();
+    const table = page.locator('.lists-table-scroll');
+    expect(await table.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+    const workspace = page.locator('.lists-workspace');
+    await workspace.evaluate(node => node.scrollTop = 0);
+    if (width === 1280) {
+      await page.screenshot({path:'/tmp/contribution-listes-portable.png', fullPage:true});
+      await expect(table.locator('tbody tr').nth(9)).toBeInViewport({ratio: 1});
+    }
+    await table.locator('tbody tr').last().scrollIntoViewIfNeeded();
+    await expect(page.locator('.lists-detail-heading')).not.toBeInViewport();
+    await expect(table.locator('tbody tr').last()).toBeInViewport({ratio: 1});
+    await expect(table.locator('thead th').first()).toBeInViewport();
+    if (width === 1280) {
+      const namesInView = await table.evaluate(node => {
+        const headerBottom = node.querySelector('thead')!.getBoundingClientRect().bottom;
+        return Array.from(node.querySelectorAll('tbody tr')).filter(row => {
+          const { top, bottom } = row.getBoundingClientRect();
+          return top >= headerBottom && bottom <= window.innerHeight;
+        }).length;
+      });
+      expect(namesInView).toBeGreaterThanOrEqual(15);
+    }
+    await page.screenshot({path:`/tmp/contribution-listes-${width}.png`, fullPage:true});
+    const checkbox = table.locator('tbody tr').last().getByRole('checkbox');
+    await checkbox.check();
+    await expect(checkbox).toBeInViewport();
+    await expect(page.getByRole('button', {name:'Changer de lot'})).toBeInViewport();
+    await expect(table.locator('thead th').first()).toBeInViewport();
+    await page.getByRole('button', {name:'Annuler la sélection'}).click();
+  }
+  await page.setViewportSize({width:1600,height:1000});
+  await page.goBack();
+  await page.locator('.lists-browser-items').evaluate(node => node.scrollTop = 0);
   await page.setViewportSize({width:390,height:844});
   await expect(page.getByRole('heading',{name:'LOT-3-ÉTIENNE-Ana'})).toHaveCount(0);
   await expectListToFillAvailableHeight();
+  await page.getByRole('button', { name: 'Filtres', exact: true }).click();
+  await expect(page.getByRole('dialog').getByLabel('Durée des lots')).toBeVisible();
+  await page.screenshot({path:'/tmp/contribution-listes-filtres.png'});
+  await page.getByRole('button', { name: 'Fermer' }).click();
+  await page.locator('.lists-page-heading [data-frame]').waitFor({state:'detached'});
   await page.screenshot({path:'/tmp/contribution-listes-mobile.png',fullPage:true});
   await page.getByRole('button',{name:/LOT-3-ÉTIENNE-Ana/}).click();
   await expect(page.getByRole('button',{name:/Nouveau lot|Ajouter des contrats|Modifier le visa|Sceller le lot|Retirer|Changer de lot/})).toHaveCount(0);
@@ -130,12 +198,18 @@ test('desktop list workspace and mobile consultation export the correct departme
   expect(mutations).toBe(0);
   await page.getByRole('button',{name:'Tous les lots',exact:true}).click();
   await expect(page.getByRole('button',{name:/LOT-3-ÉTIENNE-Ana/})).toBeVisible();
+  const lastLot = page.locator('.lists-summary').last();
+  await lastLot.click();
+  await page.getByRole('button', {name:'Tous les lots', exact:true}).click();
+  await expect(lastLot).toBeInViewport({ratio: 1});
   for (const width of [390, 1600]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('http://127.0.0.1:5179/app/contrats');
     const rows = page.locator('.contracts-row');
     await expect(rows).toHaveCount(4);
-    await page.getByRole('button', { name: /Filtres/ }).click();
+    const filters = page.locator('[aria-controls="contract-advanced-filters"]');
+    await expect(filters).toHaveAttribute('aria-expanded', String(width === 1600));
+    if (width === 390) await filters.click();
     await page.getByRole('button', { name: 'Lots: Tous les lots' }).click();
     await page.getByRole('searchbox', { name: 'Rechercher dans Lots' }).fill('VISA-2026-042');
     await page.getByRole('checkbox', { name: /LOT-3-ÉTIENNE-Ana/ }).check();
@@ -145,6 +219,64 @@ test('desktop list workspace and mobile consultation export the correct departme
     await page.getByTitle('Retirer le filtre par lot').click();
     await expect(rows).toHaveCount(4);
   }
+});
+
+test('reorders lots while keeping the open lot and the filtered-out positions', async ({page}) => {
+  await signInManager(page);
+  const now = new Date().toISOString();
+  const lists = ['A', 'B', 'C', 'D'].map(id => ({
+    id, workspaceId: 'workspace_default', durationMonths: 6, visaNumber: 'Visa ' + id,
+    sealedAt: id === 'B' ? now : null, version: 1, createdAt: now, members: [], history: []
+  }));
+  await page.route('**/*.supabase.co/**', route => {
+    const path = new URL(route.request().url()).pathname;
+    const json = path.endsWith('/read_contract_lists') ? lists : path.endsWith('/app_users') ? {role:'admin'} : [];
+    return route.fulfill({json});
+  });
+  await page.goto('http://127.0.0.1:5179/app/listes');
+  const rows = page.locator('.lists-summary');
+  const order = page.locator('.lists-summary-reference');
+  await expect(order).toHaveText(['Visa A', 'Visa B', 'Visa C', 'Visa D']);
+  await rows.nth(2).locator('.lists-grip').dragTo(rows.first());
+  await expect(order).toHaveText(['Visa C', 'Visa A', 'Visa B', 'Visa D']);
+  await expect(page.locator('.lists-summary.is-selected')).toContainText('Visa A');
+  await page.reload();
+  await expect(order).toHaveText(['Visa C', 'Visa A', 'Visa B', 'Visa D']);
+  const filters = page.getByRole('button', {name:'Filtres', exact:true});
+  await filters.click();
+  await page.getByRole('dialog').getByRole('button', {name:/En préparation/}).click();
+  await page.getByRole('button', {name:'Voir 3 lots'}).click();
+  await expect(order).toHaveText(['Visa C', 'Visa A', 'Visa D']);
+  await rows.first().dragTo(rows.last());
+  await expect(order).toHaveText(['Visa A', 'Visa D', 'Visa C']);
+  await filters.click();
+  await page.getByRole('button', {name:'Réinitialiser', exact:true}).click();
+  await page.getByRole('button', {name:'Voir 4 lots'}).click();
+  await expect(order).toHaveText(['Visa A', 'Visa D', 'Visa B', 'Visa C']);
+  await rows.nth(1).press('Alt+ArrowUp');
+  await expect(order).toHaveText(['Visa D', 'Visa A', 'Visa B', 'Visa C']);
+  await page.setViewportSize({width:390, height:844});
+  await page.getByRole('button', {name:'Tous les lots', exact:true}).click();
+  const handle = rows.first().locator('.lists-grip');
+  await expect(handle).toHaveCSS('touch-action', 'none');
+  const touch = await page.context().newCDPSession(page);
+  const source = (await handle.boundingBox())!;
+  const target = (await rows.nth(2).boundingBox())!;
+  const x = source.x + source.width / 2;
+  await touch.send('Input.dispatchTouchEvent', {type:'touchStart', touchPoints:[{x, y:source.y + 10}]});
+  await touch.send('Input.dispatchTouchEvent', {type:'touchMove', touchPoints:[{x, y:target.y + 30}]});
+  await touch.send('Input.dispatchTouchEvent', {type:'touchEnd', touchPoints:[]});
+  await expect(order).toHaveText(['Visa A', 'Visa B', 'Visa D', 'Visa C']);
+  await expect(rows.first()).toBeVisible();
+  await page.setViewportSize({width: 1200, height: 360});
+  await handle.hover();
+  const panel = (await page.locator('.lists-browser-items').boundingBox())!;
+  await page.mouse.down();
+  await page.mouse.move(panel.x + panel.width / 2, panel.y + panel.height - 10, {steps: 4});
+  await expect(rows.last()).toBeInViewport({ratio: 1});
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await expect(order).toHaveText(['Visa A', 'Visa B', 'Visa D', 'Visa C']);
 });
 
 test('creates and completes a lot by pasting NIFs from a spreadsheet', async ({ page, context }) => {
@@ -199,6 +331,9 @@ test('creates and completes a lot by pasting NIFs from a spreadsheet', async ({ 
 
   await dialog.getByLabel('Durée commune').selectOption('6');
   await paste('9999999999');
+  await page.reload();
+  await expect(source).toHaveValue('9999999999');
+  await expect(dialog.getByLabel('Durée commune')).toHaveValue('6');
   const create = dialog.getByRole('button', { name: 'Créer le lot' });
   await expect(create).toBeEnabled();
   await paste('NIF\r\n0012345678\r\n002-234-567-8\r\n001-234-567-8\r\n\r\n9999999999\r\n0052345678\r\n0062345678\r\n0072345678');

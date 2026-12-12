@@ -11,8 +11,18 @@
 - Après 15 minutes d'inactivité, le déverrouillage vérifie d'abord l'empreinte locale du mot de passe, même avec Internet, et conserve le jeton de session existant. Le serveur intervient si cette vérification locale n'est pas disponible. La limite d'essais, les suspensions connues et les contrôles de compte en arrière-plan restent actifs.
 - Les opérations de tâches envoyées sont immuables. Les modifications faites pendant l'envoi restent dans la file. Le serveur conserve un reçu par opération pour empêcher les doublons après une réponse perdue.
 - La synchronisation des tâches fonctionne aussi lorsque leur page n'est pas ouverte. L'historique des impressions est mis en attente et envoyé avec un identifiant stable.
-- « Disponible hors ligne » nécessite un téléchargement complet. Une vérification de contenu côté serveur évite les transferts complets lorsque rien n'a changé ; elle tient compte des suppressions et des relations. Lorsqu'il y a des changements, le téléchargement reste un instantané complet.
+- « Disponible hors ligne » nécessite un premier téléchargement complet. Avec la migration de synchronisation incrémentale, les vérifications suivantes récupèrent uniquement les changements, y compris les suppressions et les relations. Une actualisation forcée ou un changement de révision incompatible demande un nouvel instantané complet.
 - Les requêtes Supabase ont un délai maximal de 15 secondes ; les erreurs de programmation ne sont plus toutes assimilées à une panne réseau.
+
+## Import et synchronisation incrémentale
+
+Après le premier téléchargement, la vérification des NIF, des NINU et des contrats du même exercice utilise la base locale, même en ligne. Les créations simples sont enregistrées par groupes de 50 au maximum. Le journal précède l’enregistrement local et chaque ligne conserve son identifiant de reprise et son historique d’annulation. Les arbitrages de doublons restent individuels.
+
+La migration `20261212041251_offline_import_batches_and_changes.sql` active les envois groupés et les téléchargements incrémentaux. Sur un serveur sans cette migration, le client utilise les envois individuels et la vérification de révision précédente. Après activation, la première synchronisation initialise le nouveau repère par un téléchargement complet.
+
+Le serveur confirme les créations dans l’ordre et s’arrête avant la première exception. Le traitement individuel reprend à cette ligne. En cas de coupure, les opérations non confirmées restent en attente. Pour les téléchargements, l’application récupère toutes les pages avant de faire avancer la révision locale. Les lots concernés et les catégories de suggestions modifiées sont relus séparément.
+
+Les tests `src/data/supabase/importBatches.test.ts` et `supabase/tests/offline_import_batches_and_changes.sql` couvrent les deux protocoles et la reprise. Le test SQL s’exécute dans une transaction annulée à la fin.
 
 ## Limites conservées
 

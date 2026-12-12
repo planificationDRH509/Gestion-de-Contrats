@@ -620,6 +620,14 @@ export type Database = {
         Args: { p_session_token: string; p_request_id: string; p_operation: Json }
         Returns: string
       }
+      sync_import_creations: {
+        Args: { p_workspace_id: string; p_actor: string; p_rows: Json }
+        Returns: Json
+      }
+      offline_workspace_changes: {
+        Args: { p_workspace_id: string; p_cursor: string | null }
+        Returns: Json
+      }
       get_offline_workspace_revision: {
         Args: { p_session_token: string; p_workspace_id: string }
         Returns: string

@@ -50,12 +50,14 @@ function createOutboxItem<T extends OutboxItem["type"]>(
 }
 
 /** Add an operation to the same snapshot as its local data mutation. */
-export function appendOutbox(db: LocalDb, workspaceId: string, type: OutboxItem["type"], payload: Record<string, unknown>) {
+export function appendOutbox(db: LocalDb, workspaceId: string, type: OutboxItem["type"], payload: Record<string, unknown>, independent = false) {
   const item = createOutboxItem(workspaceId, type, payload, nextOutboxSequence(db.outbox));
   // A correction replaces the unsent identity at its original position, before
   // dependent contract creations. A new queue ID protects against in-flight ACKs.
-  const previousIndex = type === "applicant.upsert" ? db.outbox.findIndex((pending) =>
-    (pending.correctionPending || !db.outbox.some(entry => entry.workspaceId === workspaceId && entry.type === "list.operation")) &&
+  const checkIdentity = type === "applicant.upsert" && !independent;
+  const hasList = checkIdentity && db.outbox.some(entry => entry.workspaceId === workspaceId && entry.type === "list.operation");
+  const previousIndex = checkIdentity ? db.outbox.findIndex((pending) =>
+    (pending.correctionPending || !hasList) &&
     !pending.syncedAt && pending.workspaceId === workspaceId && pending.actorId === item.actorId && pending.type === type &&
     ((payload.nif && pending.payload.nif === payload.nif) ||
       (payload.id && (pending.payload.id === payload.id || pending.payload.nif === payload.id)))
@@ -72,7 +74,7 @@ export function appendOutbox(db: LocalDb, workspaceId: string, type: OutboxItem[
     db.outbox[previousIndex] = item;
   }
   else {
-    const dependentIndex = type === "applicant.upsert" ? db.outbox.findIndex(pending =>
+    const dependentIndex = checkIdentity ? db.outbox.findIndex(pending =>
       pending.workspaceId === workspaceId && pending.actorId === item.actorId && pending.correctionPending &&
       (pending.type === "contract.create" || pending.type === "contract.update") &&
       (payload.id && pending.payload.applicantId === payload.id || payload.nif && pending.payload.nif === payload.nif)) : -1;

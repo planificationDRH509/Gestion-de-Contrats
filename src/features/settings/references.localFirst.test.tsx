@@ -55,6 +55,20 @@ it('saves all shared references while their remote reads never resolve', async (
   expect(restored.result.current.entries[0].notes).toBe('local');
 });
 
+it('clears both location fields on an offline central office edit and keeps the original snapshot', async () => {
+  Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
+  const before = { ...institution, label: 'Unité juridique', institutionType: 'Autre', department: 'Ouest', commune: 'Delmas' };
+  cacheSuggestions({ institutions: [before] }, 'w');
+  const view = renderHook(() => useInstitutionCatalogue(), {wrapper});
+  await act(async () => { await view.result.current.save({ ...before, institutionType: 'Bureau Central' }); });
+  const after = { ...before, institutionType: 'Bureau Central', department: null, commune: null, version: 2 };
+  expect(getPendingOutbox()[0].payload.patches).toMatchObject([{ id: before.id, before, after }]);
+  view.unmount();
+  client.clear();
+  const restored = renderHook(() => useInstitutionCatalogue(), {wrapper});
+  expect(restored.result.current.entries).toMatchObject([after]);
+});
+
 it('overlays an edit over a delayed server response, including an empty cache', async () => {
   let finish!: (reply: unknown) => void;
   mocks.rpc.mockReturnValue(new Promise(resolve => { finish = resolve; }));

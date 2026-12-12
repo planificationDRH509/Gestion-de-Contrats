@@ -1,5 +1,7 @@
+import { NavigationScope, useSessionState, writeNavigation } from "../../lib/navigationState";
 import { AnimatedCount, useSearchSnapshot } from "../ui/resultMotion";
 import {
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -7,7 +9,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type RefObject
 } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import type { Contract, ContractStatus } from "../../data/types";
 import { useAuth } from "../../features/auth/auth";
 import { useContractsList } from "../../features/contracts/contractsApi";
@@ -33,7 +35,9 @@ function contractIdentity(contract: Contract) {
 }
 
 export function GlobalContractSearch() {
-  const [isOpen, setIsOpen] = useState(false);
+  const location = useLocation();
+  const [origin, setOrigin] = useSessionState<string | null>("globalSearch.origin", null);
+  const isOpen = origin === location.key;
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -42,23 +46,23 @@ export function GlobalContractSearch() {
         return;
       }
       event.preventDefault();
-      setIsOpen(true);
+      setOrigin(location.key);
       window.requestAnimationFrame(() => {
         inputRef.current?.focus();
         inputRef.current?.select();
       });
     };
 
-    const open = () => setIsOpen(true);
+    const open = () => setOrigin(location.key);
     window.addEventListener("contribution-open-search", open);
     window.addEventListener("keydown", handleShortcut);
     return () => {
       window.removeEventListener("keydown", handleShortcut);
       window.removeEventListener("contribution-open-search", open);
     };
-  }, []);
+  }, [location.key, setOrigin]);
 
-  return isOpen ? <ContractSearchDialog inputRef={inputRef} onClose={() => setIsOpen(false)} /> : null;
+  return isOpen ? <ContractSearchDialog inputRef={inputRef} onClose={() => setOrigin(null)} /> : null;
 }
 
 function ContractSearchDialog({ inputRef, onClose }: {
@@ -68,9 +72,9 @@ function ContractSearchDialog({ inputRef, onClose }: {
   const { user } = useAuth();
   const navigate = useNavigate();
   const dialogRef = useRef<HTMLElement>(null);
-  const [query, setQuery] = useState("");
-  const [debouncedQuery, setDebouncedQuery] = useState("");
-  const [activeIndex, setActiveIndex] = useState(0);
+  const [query, setQuery] = useSessionState("globalSearch.query", "");
+  const [debouncedQuery, setDebouncedQuery] = useState(query);
+  const [activeIndex, setActiveIndex] = useSessionState("globalSearch.index", 0);
 
   const normalizedQuery = debouncedQuery.trim();
   const result = useContractsList(
@@ -108,15 +112,16 @@ function ContractSearchDialog({ inputRef, onClose }: {
   }, [query]);
 
   useEffect(() => {
-    setActiveIndex(0);
-  }, [normalizedQuery]);
+    if (!pending && results.length && activeIndex >= results.length) setActiveIndex(0);
+  }, [activeIndex, pending, results.length, setActiveIndex]);
 
   useEffect(() => {
     document.getElementById(`global-contract-result-${results[activeIndex]?.id}`)?.scrollIntoView?.({ block: "nearest" });
   }, [activeIndex, results]);
 
+  const scope = useContext(NavigationScope);
   const openContract = (contract: Contract) => {
-    onClose();
+    if (scope) writeNavigation(scope + "globalSearch.index", results.indexOf(contract));
     navigate(`/app/contrats/${contract.id}`);
   };
 
@@ -166,7 +171,7 @@ function ContractSearchDialog({ inputRef, onClose }: {
             ref={inputRef}
             type="search"
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => { setQuery(event.target.value); setActiveIndex(0); }}
             onKeyDown={handleInputKeyDown}
             placeholder="Nom, NIF, NINU, poste, affectation ou année fiscale…"
             aria-label="Rechercher un contrat"
@@ -206,7 +211,7 @@ function ContractSearchDialog({ inputRef, onClose }: {
                 tabIndex={-1}
                 disabled={pending || isFetching}
                 aria-selected={index === activeIndex}
-                onMouseEnter={() => setActiveIndex(index)}
+                onMouseMove={() => setActiveIndex(index)}
                 onClick={() => openContract(contract)}
               >
                 <span className="global-contract-search-result-icon material-symbols-rounded" aria-hidden="true">description</span>

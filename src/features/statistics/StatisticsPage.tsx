@@ -1,9 +1,11 @@
+import { useSessionState } from "../../lib/navigationState";
 import { AnimatedCount, useReducedMotion } from "../../app/ui/resultMotion";
 import { useEffect, useMemo, useState } from "react";
 import { getWorkspaceSyncMetadata } from "../../data/local/offlineStore";
 import { useAuth } from "../auth/auth";
 import { useAppUsers } from "../auth/usersApi";
 import { useContractsList } from "../contracts/contractsApi";
+import { useContractLists } from "../lists/listsApi";
 import {
   BarChart, 
   Bar, 
@@ -13,15 +15,13 @@ import {
   Tooltip, 
   ResponsiveContainer, 
   Cell,
-  PieChart, 
-  Pie, 
-  Legend,
   AreaChart,
   Area
 } from "recharts";
 import { MultiSelectDropdown } from "../../app/components/MultiSelectDropdown";
 import { ChartTooltipOverlay } from "../../app/ui/ChartTooltipOverlay";
 import { calculateFinancialStatistics } from "./financialStatistics";
+import { activityForPeriod, assignmentStatistics, contributorStatistics, statisticsDay, type FilterType } from "./statisticsData";
 import { getStoredFiscalYear } from "../settings/settingsApi";
 import { getContractFiscalYear } from "../../lib/contractDateFilters";
 import { useInstitutions } from "../settings/suggestionsApi";
@@ -30,6 +30,7 @@ import {
   getInstitutionCommuneOptions,
   getInstitutionDepartmentOptions
 } from "../contracts/institutionLocationFilters";
+import "./statistics.css";
 
 const COLORS = ['#6366f1', '#ec4899', '#f59e0b', '#10b981', '#3b82f6', '#8b5cf6', '#14b8a6', '#f43f5e'];
 const HTG_FORMATTER = new Intl.NumberFormat("fr-FR", {
@@ -72,8 +73,6 @@ const countAxis = {
   tickLine: false,
   axisLine: false,
 } as const;
-
-type FilterType = 'all' | 'today' | 'week' | 'month' | 'quarter' | 'custom';
 
 interface PremiumCardProps {
   staggerClass?: string;
@@ -160,20 +159,20 @@ export function StatisticsPage() {
   }, []);
   const lastFullSync = getWorkspaceSyncMetadata(workspaceId).lastFullSyncedAt;
 
-  const [fiscalYear, setFiscalYear] = useState<string>(() => {
+  const [fiscalYear, setFiscalYear] = useSessionState<string>("StatisticsPage.fiscalYear", () => {
     return getStoredFiscalYear();
   });
 
   // 1. FILTER STATE
-  const [filterType, setFilterType] = useState<FilterType>('all');
-  const [startDate, setStartDate] = useState(new Date().toISOString().split('T')[0]);
-  const [endDate, setEndDate] = useState(new Date().toISOString().split('T')[0]);
-  const [statusFilter, setStatusFilter] = useState<string>('all');
-  const [selectedAssignments, setSelectedAssignments] = useState<string[]>([]);
-  const [selectedPositions, setSelectedPositions] = useState<string[]>([]);
-  const [selectedDepartments, setSelectedDepartments] = useState<string[]>([]);
-  const [selectedCommunes, setSelectedCommunes] = useState<string[]>([]);
-  const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
+  const [filterType, setFilterType] = useSessionState<FilterType>("StatisticsPage.filterType", 'all');
+  const [startDate, setStartDate] = useSessionState("StatisticsPage.startDate", () => statisticsDay(new Date()));
+  const [endDate, setEndDate] = useSessionState("StatisticsPage.endDate", () => statisticsDay(new Date()));
+  const [statusFilter, setStatusFilter] = useSessionState<string>("StatisticsPage.statusFilter", 'all');
+  const [selectedAssignments, setSelectedAssignments] = useSessionState<string[]>("StatisticsPage.selectedAssignments", []);
+  const [selectedPositions, setSelectedPositions] = useSessionState<string[]>("StatisticsPage.selectedPositions", []);
+  const [selectedDepartments, setSelectedDepartments] = useSessionState<string[]>("StatisticsPage.selectedDepartments", []);
+  const [selectedCommunes, setSelectedCommunes] = useSessionState<string[]>("StatisticsPage.selectedCommunes", []);
+  const [showAdvancedFilters, setShowAdvancedFilters] = useSessionState("StatisticsPage.showAdvancedFilters", false);
 
   // Statistics must use the complete dataset in both connectivity modes.
   const { data, isLoading, isError } = useContractsList({
@@ -181,6 +180,7 @@ export function StatisticsPage() {
     all: true
   });
   const { data: institutionsData = [] } = useInstitutions(workspaceId);
+  const { data: lots } = useContractLists();
 
   const rawContracts = data?.items ?? [];
 
@@ -225,49 +225,14 @@ export function StatisticsPage() {
   }, [usersData]);
 
   // 2. FILTERING LOGIC
-  const filteredContracts = useMemo(() => {
-    const now = new Date();
-    let start: Date;
-    let end = new Date();
-    
-    switch (filterType) {
-      case 'today':
-        start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-        break;
-      case 'week':
-        start = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-        break;
-      case 'month':
-        start = new Date(now.getFullYear(), now.getMonth() - 1, now.getDate());
-        break;
-      case 'custom':
-        start = new Date(startDate);
-        start.setHours(0, 0, 0, 0);
-        end = new Date(endDate);
-        end.setHours(23, 59, 59, 999);
-        break;
-      case 'quarter':
-        start = new Date(now.getFullYear(), now.getMonth() - 3, now.getDate());
-        break;
-      default:
-        start = new Date(0); // far past
-        end = new Date(); // now
-        break;
-    }
-
-    return rawContracts.filter(c => {
+  const { contracts, evolutionData } = useMemo(() => {
+    const candidates = rawContracts.filter(c => {
       // The fiscal year is an explicit contract attribute. createdAt is only
       // a fallback for legacy records that predate this field.
       if (getContractFiscalYear(c) !== fiscalYear) {
         return false;
       }
 
-      const contractDate = new Date(c.createdAt);
-
-      let dateMatch = true;
-      if (filterType !== 'all') {
-        dateMatch = contractDate >= start && contractDate <= end;
-      }
       const statusMatch = statusFilter === 'all' ? true : c.status === statusFilter;
       
       // Multi-select assignment filter (cumulative)
@@ -282,8 +247,9 @@ export function StatisticsPage() {
 
       const locationMatch = matchesInstitutionLocation(c.assignment);
       
-      return dateMatch && statusMatch && assignmentMatch && positionMatch && locationMatch;
+      return statusMatch && assignmentMatch && positionMatch && locationMatch;
     });
+    return activityForPeriod(candidates, filterType, startDate, endDate);
   }, [
     rawContracts,
     filterType,
@@ -296,22 +262,16 @@ export function StatisticsPage() {
     fiscalYear
   ]);
 
-  const contracts = filteredContracts;
   const financialStats = useMemo(
     () => calculateFinancialStatistics(contracts, fiscalYear),
     [contracts, fiscalYear]
   );
 
   // 3. STATS DATA & CALCULATIONS
-  const genderData = useMemo(() => {
-    const counts = contracts.reduce((acc: any, curr) => {
-      const g = curr.gender || "Inconnu";
-      acc[g] = (acc[g] || 0) + 1;
-      return acc;
-    }, {});
-
-    return Object.entries(counts).map(([name, value]) => ({ name, value }));
-  }, [contracts]);
+  const { total: assignmentCount, departments } = useMemo(
+    () => assignmentStatistics(contracts, institutionsData),
+    [contracts, institutionsData]
+  );
 
   const statusLabels: Record<string, string> = {
     draft: "Brouillon",
@@ -377,65 +337,35 @@ export function StatisticsPage() {
       .sort((a, b) => b.count - a.count);
   }, [contracts]);
 
-  const createdByData = useMemo(() => {
-    const counts = contracts.reduce((acc: any, curr) => {
-      const creatorId = curr.createdBy || "Inconnu";
-      const creatorName = usersMap[creatorId] || creatorId;
-      acc[creatorName] = (acc[creatorName] || 0) + 1;
-      return acc;
-    }, {});
-
-    return Object.entries(counts)
-      .map(([name, count]) => ({ name, count: count as number }))
-      .sort((a, b) => b.count - a.count)
-      .slice(0, 8); // Top 8 employees
-  }, [contracts, usersMap]);
-
-  const evolutionData = useMemo(() => {
-    const counts: Record<string, number> = {};
-    
-    // Choose granularity based on filter
-    const isShortPeriod = filterType === 'today' || filterType === 'week' || filterType === 'month';
-    
-    contracts.forEach(c => {
-      const date = new Date(c.createdAt);
-      
-      const key = isShortPeriod 
-        ? `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
-        : `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
-      
-      counts[key] = (counts[key] || 0) + 1;
-    });
-
-    let result = Object.entries(counts)
-      .map(([date, count]) => ({ date, count: count as number }))
-      .sort((a, b) => a.date.localeCompare(b.date));
-
-    // Si échelle journalière (filtre jour/semaine/mois), exclure dynamiquement les journées 
-    // d'activité résiduelle négligeable (week-ends, jours fériés, ponts avec 1 seul contrat).
-    if (isShortPeriod && result.length > 0) {
-      const totalCount = result.reduce((sum, item) => sum + item.count, 0);
-      const avgPerDay = totalCount / result.length;
-
-      // Si l'activité moyenne par jour est significative (> 4 contrats/jour en moyenne),
-      // on écarte les jours d'activité isolée (<= 1 contrat) pour lisser les jours OFF.
-      if (avgPerDay > 4) {
-        result = result.filter(item => item.count >= 2);
-      }
-    }
-
-    return result;
-  }, [contracts, filterType]);
+  const { total: contributorCount, ranking: createdByData } = useMemo(
+    () => contributorStatistics(contracts, usersMap),
+    [contracts, usersMap]
+  );
 
   // 4. MAIN RENDER & SMART CALCULATIONS
   const totalContracts = contracts.length;
+  const lotSummary = useMemo(() => {
+    if (!lots) return null;
+    const filteredIds = new Set(contracts.map(contract => contract.id));
+    const memberIds = new Set<string>();
+    const lotIds = new Set<string>();
+    for (const lot of lots) {
+      for (const member of lot.members) {
+        if (!filteredIds.has(member.id)) continue;
+        memberIds.add(member.id);
+        lotIds.add(lot.id);
+      }
+    }
+    return { contracts: memberIds.size, lots: lotIds.size };
+  }, [contracts, lots]);
+  const awaitingSignature = contracts.filter(c => c.status === "imprime").length;
 
   // Gender Calculations
-  const totalGenders = contracts.filter(c => c.gender === 'Homme' || c.gender === 'Femme').length || 1;
   const hommeCount = contracts.filter(c => c.gender === 'Homme').length;
   const femmeCount = contracts.filter(c => c.gender === 'Femme').length;
-  const hommePct = Math.round((hommeCount / totalGenders) * 100);
-  const femmePct = 100 - hommePct;
+  const totalGenders = hommeCount + femmeCount;
+  const hommePct = totalGenders ? Math.round((hommeCount / totalGenders) * 100) : 0;
+  const femmePct = totalGenders ? 100 - hommePct : 0;
 
   // Parity Status
   const { parityLabel, parityColor, parityBg } = useMemo(() => {
@@ -460,7 +390,7 @@ export function StatisticsPage() {
     // 1. Top Employee
     if (createdByData.length > 0) {
       insights.push({
-        title: "Collaborateur Vedette",
+        title: "Plus grand nombre de saisies",
         value: createdByData[0].name,
         sub: `${createdByData[0].count} contrats saisis`,
         icon: "workspace_premium",
@@ -485,12 +415,8 @@ export function StatisticsPage() {
 
     // 3. Peak Period
     if (evolutionData.length > 0) {
-      const sortedEvolution = [...evolutionData].sort((a, b) => b.count - a.count);
-      const peak = sortedEvolution[0];
-      let dateStr = peak.date;
-      if (filterType !== 'all' && filterType !== 'custom') {
-        dateStr = peak.date.split('-').slice(1).reverse().join('/');
-      }
+      const peak = evolutionData.reduce((max, day) => day.count > max.count ? day : max);
+      const dateStr = peak.date.split("-").reverse().join("/");
       insights.push({
         title: "Pic d'Activité",
         value: dateStr,
@@ -516,14 +442,12 @@ export function StatisticsPage() {
     }
 
     return insights;
-  }, [contracts, createdByData, assignmentData, evolutionData, durationData, filterType]);
+  }, [contracts, createdByData, assignmentData, evolutionData, durationData]);
 
   // Premium Custom Tooltip
   const CustomTooltip = ({ active, payload, label, coordinate }: any) => {
     if (active && payload && payload.length) {
-      const isPie = label === undefined || label === null || label === '';
-      const displayLabel = isPie ? payload[0].name : label;
-      const displayName = isPie ? "Contrats" : (payload[0].name === 'count' ? 'Contrats' : payload[0].name);
+      const displayName = payload[0].name === "count" ? "Contrats" : payload[0].name;
       return (
         <ChartTooltipOverlay coordinate={coordinate}><div style={{
           background: 'var(--panel)',
@@ -537,7 +461,7 @@ export function StatisticsPage() {
           flexDirection: 'column',
           gap: '4px'
         }}>
-          <span style={{ fontSize: '12px', color: 'var(--ink)', fontWeight: '600', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{displayLabel}</span>
+          <span style={{ fontSize: '12px', color: 'var(--ink)', fontWeight: '600', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{label}</span>
           <span style={{ fontSize: '15px', color: 'var(--ink)', fontWeight: '800' }}>
             {displayName} : <span style={{ color: payload[0].color || 'var(--accent)' }}>{payload[0].value}</span>
           </span>
@@ -876,6 +800,14 @@ export function StatisticsPage() {
           </div>
         </div>
 
+        {filterType === "custom" && (
+          <div className="statistics-custom-range">
+            <input type="date" aria-label="Date de début" value={startDate} onChange={e => setStartDate(e.target.value)} />
+            <span aria-hidden="true">→</span>
+            <input type="date" aria-label="Date de fin" value={endDate} onChange={e => setEndDate(e.target.value)} />
+          </div>
+        )}
+
         {/* 2. ADVANCED FILTERS PANEL */}
         {showAdvancedFilters && (
           <div className="statistics-advanced-panel" style={{
@@ -944,24 +876,6 @@ export function StatisticsPage() {
               placeholder="Toutes les fonctions"
               searchable
             />
-
-            {filterType === 'custom' && (
-              <div className="statistics-custom-range" style={{ display: 'flex', gap: '10px', alignItems: 'center', marginLeft: 'auto', background: 'var(--surface-card)', padding: '6px 12px', borderRadius: '12px', border: '1px solid var(--border)' }}>
-                <input 
-                  type="date" 
-                  value={startDate} 
-                  onChange={e => setStartDate(e.target.value)}
-                  style={{ border: 'none', background: 'transparent', color: 'var(--ink)', fontSize: '13px', fontWeight: 600, outline: 'none' }}
-                />
-                <span style={{ color: 'var(--border)', fontWeight: 800 }}>→</span>
-                <input 
-                  type="date" 
-                  value={endDate} 
-                  onChange={e => setEndDate(e.target.value)}
-                  style={{ border: 'none', background: 'transparent', color: 'var(--ink)', fontSize: '13px', fontWeight: 600, outline: 'none' }}
-                />
-              </div>
-            )}
           </div>
         )}
       </header>
@@ -988,12 +902,7 @@ export function StatisticsPage() {
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '32px' }}>
           {/* 3. HERO STATS GRID */}
-          <div style={{ 
-            display: "grid", 
-            gridTemplateColumns: "repeat(auto-fit, minmax(250px, 1fr))", 
-            gap: "24px"
-          }}>
-            
+          <div className="statistics-summary">
             <PremiumCard 
               staggerClass="stagger-1" 
               glowColor="rgba(59, 130, 246, 0.12)"
@@ -1016,8 +925,37 @@ export function StatisticsPage() {
                 <div style={{ fontSize: '11px', color: 'var(--ink-muted)', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '2px' }}>Total Contrats</div>
                 <div style={{ fontSize: '26px', fontWeight: '900', color: 'var(--ink)', fontFamily: 'var(--font-heading)', letterSpacing: '-0.02em', lineHeight: 1.1 }}><AnimatedCount value={totalContracts} /></div>
                 <div style={{ fontSize: '11.5px', color: 'var(--success)', fontWeight: '600', marginTop: '4px' }}>
-                  <AnimatedCount value={contracts.filter(c => c.status === 'signe').length} /> validés & signés
+                  {lotSummary ? (
+                    <>
+                      <AnimatedCount value={lotSummary.contracts} /> déjà en lot ·{" "}
+                      <AnimatedCount value={lotSummary.lots} />&nbsp;{lotSummary.lots > 1 ? "lots" : "lot"}
+                    </>
+                  ) : "—"}
                 </div>
+              </div>
+            </PremiumCard>
+
+            <PremiumCard staggerClass="stagger-1">
+              <div className="statistics-summary-icon" style={{ background: "var(--success-soft)", color: "var(--success)" }}>
+                <span className="material-symbols-rounded" aria-hidden="true">account_balance_wallet</span>
+              </div>
+              <div>
+                <div className="statistics-summary-title">Masse salariale</div>
+                <div className="statistics-summary-number" title={formatHtg(financialStats.fiscalYearProjectedBudget)}>
+                  <AnimatedCount value={financialStats.fiscalYearProjectedBudget} format={formatCompactHtg} />
+                </div>
+                <div className="statistics-summary-detail">{formatHtg(financialStats.fiscalYearProjectedBudget)}</div>
+              </div>
+            </PremiumCard>
+
+            <PremiumCard staggerClass="stagger-2">
+              <div className="statistics-summary-icon" style={{ background: "var(--info-soft)", color: "var(--info)" }}>
+                <span className="material-symbols-rounded" aria-hidden="true">draw</span>
+              </div>
+              <div>
+                <div className="statistics-summary-title">Imprimés</div>
+                <div className="statistics-summary-number"><AnimatedCount value={awaitingSignature} /></div>
+                <div className="statistics-summary-detail">En attente de signature</div>
               </div>
             </PremiumCard>
 
@@ -1040,11 +978,8 @@ export function StatisticsPage() {
                 <span className="material-symbols-rounded" style={{ fontSize: '28px' }}>lan</span>
               </div>
               <div>
-                <div style={{ fontSize: '11px', color: 'var(--ink-muted)', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '2px' }}>Affectations</div>
-                <div style={{ fontSize: '26px', fontWeight: '900', color: 'var(--ink)', fontFamily: 'var(--font-heading)', letterSpacing: '-0.02em', lineHeight: 1.1 }}><AnimatedCount value={uniqueAssignments.length} /></div>
-                <div style={{ fontSize: '11.5px', color: 'var(--ink-muted)', fontWeight: '600', marginTop: '4px' }}>
-                  Départements distincts
-                </div>
+                <div className="statistics-summary-title">Affectations distinctes</div>
+                <div style={{ fontSize: '26px', fontWeight: '900', color: 'var(--ink)', fontFamily: 'var(--font-heading)', letterSpacing: '-0.02em', lineHeight: 1.1 }}><AnimatedCount value={assignmentCount} /></div>
               </div>
             </PremiumCard>
 
@@ -1068,7 +1003,7 @@ export function StatisticsPage() {
               </div>
               <div>
                 <div style={{ fontSize: '11px', color: 'var(--ink-muted)', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '2px' }}>Collaborateurs</div>
-                <div style={{ fontSize: '26px', fontWeight: '900', color: 'var(--ink)', fontFamily: 'var(--font-heading)', letterSpacing: '-0.02em', lineHeight: 1.1 }}><AnimatedCount value={createdByData.length} /></div>
+                <div style={{ fontSize: '26px', fontWeight: '900', color: 'var(--ink)', fontFamily: 'var(--font-heading)', letterSpacing: '-0.02em', lineHeight: 1.1 }}><AnimatedCount value={contributorCount} /></div>
                 <div style={{ fontSize: '11.5px', color: 'var(--warning)', fontWeight: '600', marginTop: '4px' }}>
                   Opérateurs actifs
                 </div>
@@ -1094,19 +1029,23 @@ export function StatisticsPage() {
               }}>
                 <span className="material-symbols-rounded" style={{ fontSize: '28px' }}>wc</span>
               </div>
-              <div style={{ flex: 1 }}>
-                <div style={{ fontSize: '11px', color: 'var(--ink-muted)', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '4px' }}>Mixité H/F</div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div className="statistics-parity-values">
+                  <span className="statistics-summary-title">Mixité H/F</span>
+                  {totalGenders > 0 && (
+                    <span style={{ fontSize: '10px', background: parityBg, color: parityColor, padding: '2px 8px', borderRadius: '8px', fontWeight: '700' }}>
+                      {parityLabel}
+                    </span>
+                  )}
+                </div>
+                <div className="statistics-parity-values">
                   <span style={{ fontSize: '14px', fontWeight: '800', color: '#3b82f6' }}><AnimatedCount value={hommePct} />% <span style={{ fontSize: '11px', fontWeight: 500 }}>H (<AnimatedCount value={hommeCount} />)</span></span>
-                  <span style={{ fontSize: '10px', background: parityBg, color: parityColor, padding: '2px 8px', borderRadius: '8px', fontWeight: '700' }}>
-                    {parityLabel}
-                  </span>
                   <span style={{ fontSize: '14px', fontWeight: '800', color: '#ec4899' }}><AnimatedCount value={femmePct} />% <span style={{ fontSize: '11px', fontWeight: 500 }}>F (<AnimatedCount value={femmeCount} />)</span></span>
                 </div>
                 {/* Custom glowing progress bar */}
                 <div className="parity-progress-bar">
-                  <div className="gender-fill-male" style={{ width: `$<AnimatedCount value={hommePct} />%` }} />
-                  <div className="gender-fill-female" style={{ width: `$<AnimatedCount value={femmePct} />%` }} />
+                  <div className="gender-fill-male" style={{ width: `${hommePct}%` }} />
+                  <div className="gender-fill-female" style={{ width: `${femmePct}%` }} />
                 </div>
               </div>
             </PremiumCard>
@@ -1125,7 +1064,7 @@ export function StatisticsPage() {
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
                 <div>
                   <h3 style={{ fontSize: '18px', fontWeight: '900', color: 'var(--ink)', margin: 0, fontFamily: 'var(--font-heading)', letterSpacing: '-0.02em' }}>Dynamique Temporelle</h3>
-                  <span style={{ fontSize: '12px', color: 'var(--ink-muted)', fontWeight: 500 }}>Évolution du volume mensuel des saisies de contrats</span>
+                  <span style={{ fontSize: '12px', color: 'var(--ink-muted)', fontWeight: 500 }}>Évolution du volume quotidien des saisies de contrats</span>
                 </div>
                 <span style={{ fontSize: '11px', background: 'var(--accent-soft)', padding: '6px 12px', borderRadius: '10px', color: 'var(--accent)', fontWeight: '800', letterSpacing: '0.05em' }}>FRÉQUENCE</span>
               </div>
@@ -1143,13 +1082,7 @@ export function StatisticsPage() {
                       fontWeight={600}
                       tickLine={false}
                       axisLine={false}
-                      tickFormatter={(val) => {
-                        const isShortPeriod = filterType === 'today' || filterType === 'week' || filterType === 'month';
-                        if (isShortPeriod) {
-                          return val.split('-').slice(1).reverse().join('/');
-                        }
-                        return val;
-                      }}
+                      tickFormatter={val => val.split("-").slice(1).reverse().join("/")}
                       dy={10}
                     />
                     <YAxis {...countAxis} width={56} />
@@ -1179,7 +1112,6 @@ export function StatisticsPage() {
             >
               <div style={{ marginBottom: "24px" }}>
                 <h3 style={{ fontSize: '18px', fontWeight: '900', color: 'var(--ink)', margin: 0, fontFamily: 'var(--font-heading)', letterSpacing: '-0.02em' }}>Analyses & Tendances</h3>
-                <span style={{ fontSize: '12px', color: 'var(--ink-muted)', fontWeight: 500 }}>Fins calculs issus de vos filtres actifs</span>
               </div>
 
               <div className="insights-grid" style={{ flex: 1, justifyContent: 'center' }}>
@@ -1496,60 +1428,27 @@ export function StatisticsPage() {
               </div>
             </PremiumCard>
 
-            {/* Mixité Générale (3 Columns - Donut Chart) */}
-            <PremiumCard 
-              staggerClass="stagger-6" 
-              glowColor="rgba(236, 72, 153, 0.06)"
-              style={{ gridColumn: "span 6", display: 'flex', flexDirection: 'column' }}
-            >
-              <div style={{ marginBottom: "24px" }}>
-                <h3 style={{ fontSize: '17px', fontWeight: '900', color: 'var(--ink)', margin: 0, fontFamily: 'var(--font-heading)' }}>Mixité Générale</h3>
-                <span style={{ fontSize: '12px', color: 'var(--ink-muted)', fontWeight: 500 }}>Part par genre (Donut interactif)</span>
-              </div>
-              <div style={{ height: "300px", position: "relative" }}>
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Pie {...chartMotion}
-                      data={genderData}
-                      cx="50%"
-                      cy="45%"
-                      innerRadius={60}
-                      outerRadius={85}
-                      paddingAngle={4}
-                      dataKey="value"
-                    >
-                      {genderData.map((entry, index) => (
-                        <Cell 
-                          key={`cell-${index}`} 
-                          fill={entry.name === 'Homme' ? '#3b82f6' : entry.name === 'Femme' ? '#ec4899' : '#a0aec0'} 
-                        />
+            <PremiumCard staggerClass="stagger-6" style={{ gridColumn: "span 6" }}>
+              <h3 className="statistics-locations-title" id="statistics-locations">Départements et communes</h3>
+              <div className="statistics-locations" role="region" aria-labelledby="statistics-locations" tabIndex={0}>
+                {departments.map(department => (
+                  <section key={department.name}>
+                    <h4>
+                      <span>{department.name}</span>
+                      <span>{department.count}</span>
+                    </h4>
+                    <dl>
+                      {department.communes.map(commune => (
+                        <div key={commune.name}>
+                          <dt>{commune.name}</dt>
+                          <dd>{commune.count}</dd>
+                        </div>
                       ))}
-                    </Pie>
-                    <Tooltip content={<CustomTooltip />} />
-                    <Legend 
-                      verticalAlign="bottom" 
-                      height={36} 
-                      iconType="circle"
-                      iconSize={10}
-                      formatter={(value) => <span style={{ color: 'var(--ink)', fontSize: '11px', fontWeight: 600 }}>{value}</span>}
-                    />
-                  </PieChart>
-                </ResponsiveContainer>
-                {/* Total text in center of donut */}
-                <div style={{
-                  position: 'absolute',
-                  top: '45%',
-                  left: '50%',
-                  transform: 'translate(-50%, -60%)',
-                  textAlign: 'center',
-                  pointerEvents: 'none'
-                }}>
-                  <div style={{ fontSize: '24px', fontWeight: '950', color: 'var(--ink)', fontFamily: 'var(--font-heading)', lineHeight: '1' }}><AnimatedCount value={totalContracts} /></div>
-                  <div style={{ fontSize: '9px', color: 'var(--ink-muted)', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.05em', marginTop: '2px' }}>Total</div>
-                </div>
+                    </dl>
+                  </section>
+                ))}
               </div>
             </PremiumCard>
-
           </div>
         </div>
       )}

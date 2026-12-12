@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useSessionState } from "../../lib/navigationState";
+import { useEffect, useMemo } from "react";
 import { useQueries } from "@tanstack/react-query";
 import type { Contract, ContractListParams, ContractListResult } from "../../data/types";
 import { fetchContractsList } from "./contractsApi";
@@ -9,7 +10,7 @@ export function useWiderContractSearch(
   searchText: string
 ) {
   const key = JSON.stringify({ ...params, page: undefined, query: searchText.trim() });
-  const [expansion, setExpansion] = useState<{ key: string; page?: number } | null>(null);
+  const [expansion, setExpansion] = useSessionState<{ key: string; page?: number } | null>("useWiderContractSearch.expansion", null);
   const expanded = expansion?.key === key;
   useEffect(() => {
     if (expansion && !expanded) setExpansion(null);

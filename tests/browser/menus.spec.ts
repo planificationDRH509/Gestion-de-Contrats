@@ -55,6 +55,24 @@ for (const touch of [false, true]) {
       await checkToggle(button(/filter_list Étape/));
       await checkToggle(button(/event Date/));
       await checkToggle(button(/Tous les utilisateurs/), page.getByRole('searchbox', { name: 'Rechercher dans Utilisateurs' }));
+      await activate(button(/Toutes les durées/));
+      const panel = page.locator('.multi-select-menu');
+      const list = panel.locator('.multi-select-options');
+      await expect(panel).toBeInViewport({ ratio: 1 });
+      await activate(list.getByText('1 mois', { exact: true }));
+      await list.evaluate(el => { el.scrollTop = el.scrollHeight; });
+      await expect.poll(() => list.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+      const offset = await list.evaluate(el => el.scrollTop);
+      await activate(list.getByText('12 mois', { exact: true }));
+      await expect(list.getByRole('checkbox', { checked: true })).toHaveCount(2);
+      await expect.poll(() => list.evaluate(el => el.scrollTop)).toBe(offset);
+      const chosen = panel.getByRole('button', { name: 'Afficher la sélection' });
+      await activate(chosen);
+      await expect(list.getByRole('checkbox')).toHaveCount(2);
+      await activate(chosen);
+      await expect.poll(() => list.evaluate(el => el.scrollTop)).toBe(offset);
+      await activate(panel.getByRole('button', { name: 'Aucun' }));
+      await page.keyboard.press('Escape');
       await activate(filters);
 
       const card = page.locator('.contracts-row').filter({ hasText: 'Marie' });

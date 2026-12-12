@@ -43,19 +43,31 @@ export async function loadImportEntry(workspaceId: string, userId: string, batch
   return withImportStorage(store => store.read<ImportBatchEntry>(importRowKey(key(workspaceId, userId, batchId), rowId)));
 }
 export async function recordImportEntry(workspaceId: string, userId: string, batchId: string, rowId: string, values: Partial<ImportBatchEntry>, additional: ImportRecord[] = []) {
+  return recordImportEntries(workspaceId, userId, batchId, [{ rowId, values }], additional);
+}
+
+/** Journal the whole group before saving any of its contracts. On replay the first snapshots win. */
+export async function recordImportEntries(workspaceId: string, userId: string, batchId: string,
+  rows: { rowId: string; values: Partial<ImportBatchEntry> }[], additional: ImportRecord[] = []) {
   const batchKey = key(workspaceId, userId, batchId);
   await withImportStorage(async store => {
-    const entryKey = importRowKey(batchKey, rowId);
-    const entry = await store.read<ImportBatchEntry>(entryKey);
-    const next = { ...values };
-    if (entry) {
-      // The original snapshot must survive retries, including lost acknowledgements.
-      delete next.before;
-      delete next.beforeApplicant;
-    }
-    const metadata = !entry ? await store.read<BatchMetadata>(batchKey) ?? { id: batchId, workspaceId, userId, createdAt: new Date().toISOString(), recordType: "batch", nextSequence: 0 } : undefined;
-    const records: ImportRecord[] = [...additional, { key: entryKey, value: entry ? { ...entry, ...next, sequence: entry.sequence } : { rowId, before: null, ...next, sequence: metadata!.nextSequence } }];
-    if (metadata) records.push({ key: batchKey, value: { ...metadata, nextSequence: metadata.nextSequence + 1 } });
+    const keys = rows.map(row => importRowKey(batchKey, row.rowId));
+    const entries = keys.length === 1 ? [await store.read<ImportBatchEntry>(keys[0])] : await store.readMany<ImportBatchEntry>(keys);
+    const records = [...additional];
+    const metadata = entries.some(entry => !entry)
+      ? await store.read<BatchMetadata>(batchKey) ?? { id: batchId, workspaceId, userId, createdAt: new Date().toISOString(), recordType: "batch", nextSequence: 0 }
+      : undefined;
+    rows.forEach(({ rowId, values }, index) => {
+      const entry = entries[index];
+      const next = { ...values };
+      if (entry) {
+        delete next.before;
+        delete next.beforeApplicant;
+      }
+      records.push({ key: keys[index], value: entry ? { ...entry, ...next, sequence: entry.sequence }
+        : { rowId, before: null, ...next, sequence: metadata!.nextSequence++ } });
+    });
+    if (metadata) records.push({ key: batchKey, value: metadata });
     await store.write(records);
   });
 }

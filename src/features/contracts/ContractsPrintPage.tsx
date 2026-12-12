@@ -1,3 +1,4 @@
+import { useSessionState } from "../../lib/navigationState";
 import { useDrafts } from "../settings/draftsApi";
 import { useSalaryGrid } from "../salary-grid/salaryGridApi";
 import { resolveContractDraft, salaryGridForDocuments, usesSalaryGridDraft } from "./contractDraftSelection";
@@ -33,10 +34,12 @@ export function ContractsPrintPage() {
   const listPrintCleanupRef = useRef<(() => void) | null>(null);
   const [addingContracts, setAddingContracts] = useState(false);
   const addedBatchRef = useRef<string | null>(null);
-  const [indexVisible, setIndexVisible] = useState(true);
+  const [indexVisible, setIndexVisible] = useSessionState("print.index", true);
   const documentsRef = useRef<HTMLDivElement>(null);
   const indexRef = useRef<HTMLElement>(null);
-  const [pageSelection, setPageSelection] = useState<ContractPageSelection>(CONTRACT_PAGES);
+  const [pageSelection, setPageSelection] = useSessionState<ContractPageSelection>(
+    "print.pages:" + (searchParams.get("ids") ?? ""), CONTRACT_PAGES
+  );
   const [forceLegacyDraft, setForceLegacyDraft] = useState(false);
   const [excludedIds, setExcludedIds] = useState<Set<string>>(() => new Set());
   const [activeContractId, setActiveContractId] = useState<string | null>(null);
@@ -235,7 +238,7 @@ export function ContractsPrintPage() {
           </div>
         </div>
         <div className="toolbar">
-          <button className="btn btn-outline" onClick={() => navigate(-1)}>
+          <button className="btn btn-outline" onClick={() => window.history.state?.idx > 0 ? navigate(-1) : navigate("/app/contrats", { replace: true })}>
             Retour
           </button>
           {orderedContracts.some(usesSalaryGridDraft) && (

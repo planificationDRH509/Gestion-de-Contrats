@@ -1,3 +1,4 @@
+import { useSessionState } from "../../lib/navigationState";
 import { AnimatedCount, ResultRows } from "../../app/ui/resultMotion";
 import { PersonAttachmentsDialog } from '../attachments/PersonAttachmentsDialog';
 import { PersonAttachmentsButton } from '../attachments/PersonAttachmentsButton';
@@ -240,7 +241,7 @@ export function IdentificationSpreadsheetView({
   );
   const [savingRows, setSavingRows] = useState<Record<string, boolean>>({});
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
-  const [currentPage, setCurrentPage] = useState(1);
+  const [currentPage, setCurrentPage] = useSessionState("IdentificationSpreadsheetView.currentPage", 1);
   const [attachmentIdentity, setAttachmentIdentity] = useState<IdentificationRow | null>(null);
   const [editingRowId, setEditingRowId] = useState<string | null>(null);
   const pageSize = 50;
@@ -256,12 +257,13 @@ export function IdentificationSpreadsheetView({
     }, searchQuery));
   }, [identities, searchQuery]);
 
-  // Reset page when search changes
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [searchQuery]);
-
   const totalPages = Math.ceil(filteredIdentities.length / pageSize) || 1;
+  const previousSearch = useRef(searchQuery);
+  useEffect(() => {
+    if (previousSearch.current !== searchQuery) setCurrentPage(1);
+    else if (!isLoading && currentPage > totalPages) setCurrentPage(totalPages);
+    previousSearch.current = searchQuery;
+  }, [currentPage, isLoading, searchQuery, setCurrentPage, totalPages]);
   const paginatedIdentities = useMemo(() => {
     const start = (currentPage - 1) * pageSize;
     return filteredIdentities.slice(start, start + pageSize);

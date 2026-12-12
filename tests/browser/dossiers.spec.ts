@@ -22,6 +22,8 @@ test('Dossiers stays usable on desktop and mobile with accessible dialogs', asyn
   });
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto('http://127.0.0.1:5179/app/contrats');
+  const search = page.getByRole('searchbox', { name: 'Rechercher par nom, NIF ou NINU' });
+  await search.fill('Camille');
   await page.getByRole('button', { name: 'Dossiers', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Dossiers', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: /Mes dossiers/ })).toHaveAttribute('aria-pressed', 'true');
@@ -65,4 +67,8 @@ test('Dossiers stays usable on desktop and mobile with accessible dialogs', asyn
   await expect(page.locator('.dossiers-workspace')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Tous les contrats', exact: true })).toBeVisible();
   await expect(page.getByText('Dossier: Campagne de recrutement — Santé')).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole('button', { name: /Autres dossiers/ })).toHaveAttribute('aria-pressed', 'true');
+  await page.goBack();
+  await expect(search).toHaveValue('Camille');
 });

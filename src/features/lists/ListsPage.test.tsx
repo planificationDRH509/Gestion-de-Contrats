@@ -45,9 +45,11 @@ describe('ListsPage', () => {
     expect(screen.getByRole('heading',{name:'LOT-2-ÉTIENNE-Ana'})).toBeInTheDocument();
     expect(screen.queryByRole('button',{name:/LOT-0/})).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button',{name:'Effacer la recherche'}));
+    await userEvent.click(screen.getByRole('button',{name:'Filtres'}));
     await userEvent.selectOptions(screen.getByLabelText('Durée des lots'),'9');
     expect(screen.getByRole('heading',{name:'LOT-0'})).toBeInTheDocument();
     await userEvent.click(within(screen.getByRole('group',{name:'Étapes des lots'})).getByRole('button',{name:/En préparation/}));
+    await userEvent.click(screen.getByRole('button',{name:'Voir 0 lot'}));
     expect(screen.getByText('Aucun résultat')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button',{name:'Réinitialiser les filtres'}));
     expect(screen.getAllByRole('button',{name:/LOT-/})).toHaveLength(2);

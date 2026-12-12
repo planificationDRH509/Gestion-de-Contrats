@@ -1,4 +1,5 @@
 import {
+  Applicant, UpsertApplicantInput,
   Contract,
   ContractListParams,
   ContractListResult,
@@ -7,7 +8,12 @@ import {
   UpdateContractInput
 } from "../types";
 
+export type ImportCreation = { contract: CreateContractInput; applicant: UpsertApplicantInput };
+export type ImportedCreation = { contract: Contract; applicant: Applicant };
+
 export interface ContractRepository {
+  /** Null means preflight failed before any write. Retry with individual error handling. */
+  importCreations?(inputs: ImportCreation[]): Promise<ImportedCreation[] | null>;
   list(params: ContractListParams): Promise<ContractListResult>;
   getById(id: string): Promise<Contract | null>;
   getByIds(ids: string[], workspaceId: string): Promise<Contract[]>;

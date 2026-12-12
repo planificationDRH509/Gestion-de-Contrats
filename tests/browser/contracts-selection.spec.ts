@@ -121,3 +121,95 @@ test('moves only the confirmed selection across pages to the trash', async ({ pa
   await page.getByPlaceholder('Rechercher par nom, NIF, poste ou affectation…').fill('Marie Jean');
   await expect(page.getByRole('button', { name: /Restaurer le contrat de Marie Jean/ })).toBeVisible();
 });
+
+test('restores search, controls, selection and scroll after both kinds of return and reload', async ({ page }) => {
+  const search = page.getByRole('searchbox', { name: 'Rechercher par nom, NIF ou NINU' });
+  const filters = page.locator('[aria-controls="contract-advanced-filters"]');
+  const rows = page.locator('.contracts-row');
+  const main = page.locator('.main');
+  const checked = rows.nth(14).getByRole('checkbox');
+  await search.fill('Camille');
+  await expect(rows.first()).toContainText('Exemple-3');
+  await filters.click();
+  await page.getByRole('button', { name: 'Suivant', exact: true }).click();
+  await expect(rows.first()).toContainText('Exemple-28');
+  await checked.check();
+  await rows.nth(14).scrollIntoViewIfNeeded();
+  await expect(checked).toBeChecked();
+  const top = await main.evaluate(el => el.scrollTop);
+  expect(top).toBeGreaterThan(500);
+  for (const action of ['browser', 'button', 'reload']) {
+    if (action === 'reload') await page.reload();
+    else {
+      await rows.nth(14).getByLabel('Voir le contrat').click();
+      await expect(page).toHaveURL(/contract-42$/);
+      if (action === 'browser') await page.goBack();
+      else await page.getByRole('button', { name: /Retour/ }).click();
+    }
+    await expect(search).toHaveValue('Camille');
+    await expect(filters).toHaveAttribute('aria-expanded', 'true');
+    await expect(rows.first()).toContainText('Exemple-28');
+    await expect(checked).toBeChecked();
+    await expect.poll(() => main.evaluate(el => el.scrollTop)).toBe(top);
+  }
+  await search.fill('Marie');
+  await expect(rows).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Supprimer la sélection' })).toHaveCount(0);
+});
+
+test('moves across result pages and returns directly to the last contract', async ({ page }) => {
+  const rows = page.locator('.contracts-row');
+  await rows.nth(24).getByLabel('Voir le contrat').click();
+  await page.getByRole('button', { name: 'Contrat suivant' }).click();
+  await expect(page).toHaveURL(/contract-25$/);
+  await page.getByRole('button', { name: 'Contrat précédent' }).click();
+  await expect(page).toHaveURL(/contract-24$/);
+  await page.getByRole('button', { name: 'Contrat suivant' }).click();
+  await page.goBack();
+  await expect(rows.first()).toContainText('Exemple-25');
+  await expect(rows.first()).toBeInViewport();
+});
+
+test('reopens global results on return and respects explicit dismissal', async ({ page }) => {
+  await page.locator('.contracts-row').first().waitFor();
+  await page.keyboard.press('Control+k');
+  const dialog = page.locator('.global-contract-search-layer');
+  await dialog.locator('input').fill('Camille');
+  await dialog.getByRole('option').nth(2).click();
+  await expect(dialog).toBeHidden();
+  await page.goBack();
+  await expect(dialog.locator('input')).toHaveValue('Camille');
+  await expect(dialog.getByRole('option').nth(2)).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+});
+
+test('revalidates checks after a contract leaves the search and isolates tabs', async ({ page, context }) => {
+  const search = page.getByRole('searchbox', { name: 'Rechercher par nom, NIF ou NINU' });
+  await search.fill('Camille');
+  const rows = page.locator('.contracts-row');
+  await expect(rows.first()).toContainText('Exemple-3');
+  await rows.first().getByRole('checkbox').check();
+  await rows.nth(1).getByRole('checkbox').check();
+  await rows.first().getByLabel('Voir le contrat').click();
+  await expect(page).toHaveURL(/contract-3$/);
+  const other = await context.newPage();
+  await other.addInitScript(() => Object.defineProperty(navigator, 'onLine', { get: () => false }));
+  await other.route('**/*.supabase.co/**', route => route.abort('internetdisconnected'));
+  await other.goto('http://127.0.0.1:5179/app/contrats');
+  const otherSearch = other.getByRole('searchbox', { name: 'Rechercher par nom, NIF ou NINU' });
+  await expect(otherSearch).toHaveValue('');
+  await otherSearch.fill('Exemple-3');
+  await other.getByRole('checkbox', { name: 'Sélectionner Camille Exemple-3', exact: true }).check();
+  other.once('dialog', dialog => dialog.accept());
+  await other.getByRole('button', { name: 'Supprimer la sélection', exact: true }).click();
+  await expect(other.getByRole('checkbox', { name: 'Sélectionner Camille Exemple-3', exact: true })).toHaveCount(0);
+  await otherSearch.fill('Marie');
+  await other.close();
+  await page.reload();
+  await page.goBack();
+  await expect(page.locator('.selection-actions-head')).toContainText('1 sélectionné');
+  await expect(rows.first()).toContainText('Exemple-4');
+  await expect(rows.first().getByRole('checkbox')).toBeChecked();
+  await expect(search).toHaveValue('Camille');
+});

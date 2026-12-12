@@ -1,3 +1,4 @@
+import { useSessionState } from "../../lib/navigationState";
 import { AnimatedCount, ResultRows } from "../../app/ui/resultMotion";
 import {
   useEffect,
@@ -101,22 +102,31 @@ export function TasksPage() {
   const setStatus = useSetTaskStatus();
   const deleteTask = useDeletePrivateTask();
   const editTask = useEditPrivateTask();
-  const [editingTask, setEditingTask] = useState<PersonalTask | null>(null);
-  const [editContent, setEditContent] = useState("");
-  const [editNotes, setEditNotes] = useState("");
-  const [editItems, setEditItems] = useState<ChecklistItem[]>([]);
-  const [draftItems, setDraftItems] = useState<ChecklistItem[]>([]);
-  const [draftDueDate, setDraftDueDate] = useState("");
-  const [editDueDate, setEditDueDate] = useState("");
-  const [draftContracts, setDraftContracts] = useState<TaskContractRef[]>([]);
+  const [editingTask, setEditingTask] = useSessionState<PersonalTask | null>("TasksPage.editingTask", null);
+  const [editContent, setEditContent] = useSessionState("TasksPage.editContent", "");
+  const [editNotes, setEditNotes] = useSessionState("TasksPage.editNotes", "");
+  const [editItems, setEditItems] = useSessionState<ChecklistItem[]>("TasksPage.editItems", []);
+  const [draftItems, setDraftItems] = useSessionState<ChecklistItem[]>("TasksPage.draftItems", []);
+  const [draftDueDate, setDraftDueDate] = useSessionState("TasksPage.draftDueDate", "");
+  const [editDueDate, setEditDueDate] = useSessionState("TasksPage.editDueDate", "");
+  const [draftContracts, setDraftContracts] = useSessionState<TaskContractRef[]>("TasksPage.draftContracts", []);
   const [pendingCheck, setPendingCheck] = useState<(ChecklistChange & { taskId: string }) | null>(null);
-  const [search, setSearch] = useState("");
-  const [noteSearch, setNoteSearch] = useState("");
-  const [newNote, setNewNote] = useState(false);
+  const [search, setSearch] = useSessionState("TasksPage.search", "");
+  const [noteSearch, setNoteSearch] = useSessionState("TasksPage.noteSearch", "");
+  const [newNote, setNewNote] = useSessionState("TasksPage.newNote", false);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const composerRef = useRef<HTMLDialogElement>(null);
-  const [section, setSection] = useState(sectionFromHash);
+  const [section, setSection] = useSessionState("TasksPage.section", sectionFromHash);
+  const [composing, setComposing] = useSessionState("TasksPage.composing", false);
+  useEffect(() => {
+    if (window.location.hash) setSection(sectionFromHash());
+    if (composing && user?.taskSessionToken && !composerRef.current?.open) composerRef.current?.showModal();
+  }, [composing, setSection, user?.taskSessionToken]);
   const [editorError, setEditorError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (user?.taskSessionToken && (editingTask || newNote) && !dialogRef.current?.open) dialogRef.current?.showModal();
+  }, [editingTask, newNote, user?.taskSessionToken]);
 
   const isNoteEditor = newNote || editingTask?.kind === "note";
   const editorText = isNoteEditor ? editNotes : editContent;
@@ -130,6 +140,7 @@ export function TasksPage() {
       || (!isNoteEditor && editDueDate !== readTaskDetails(editingTask?.notes).dueDate);
     if (changed && !window.confirm("Abandonner les modifications ?")) return;
     dialogRef.current?.close();
+    setNewNote(false);
     setEditingTask(null);
   }
 
@@ -149,6 +160,7 @@ export function TasksPage() {
   function openCreate() {
     setEditorError(null);
     if (section === "tasks") {
+      setComposing(true);
       composerRef.current?.showModal();
       textareaRef.current?.focus();
     } else {
@@ -179,21 +191,22 @@ export function TasksPage() {
         await editTask.mutateAsync({ taskId: editingTask.id, content, notes });
       }
       dialogRef.current?.close();
+      setNewNote(false);
       setEditingTask(null);
     } catch (error) { setEditorError(getTaskErrorMessage(error)); }
   }
 
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useSessionState("TasksPage.draft", "");
   const canCreateTask = Boolean(draft.trim() || draftItems.some(item => item.label.trim()));
-  const [recipient, setRecipient] = useState<TaskRecipient | null>(null);
+  const [recipient, setRecipient] = useSessionState<TaskRecipient | null>("TasksPage.recipient", null);
   const [activeMention, setActiveMention] = useState<ActiveMention | null>(null);
   const [activeContractTag, setActiveContractTag] = useState<ActiveContractTag | null>(null);
-  const [selectedContract, setSelectedContract] = useState<TaskContractSuggestion | null>(null);
+  const [selectedContract, setSelectedContract] = useSessionState<TaskContractSuggestion | null>("TasksPage.selectedContract", null);
   const [highlightedIndex, setHighlightedIndex] = useState(0);
-  const [filter, setFilter] = useState<TaskFilter>("all");
-  const [dueOnly, setDueOnly] = useState(false);
+  const [filter, setFilter] = useSessionState<TaskFilter>("TasksPage.filter", "all");
+  const [dueOnly, setDueOnly] = useSessionState("TasksPage.dueOnly", false);
   const [today, setToday] = useState(() => getTodayDateInputValue());
-  const [view, setView] = useState<TaskView>("kanban");
+  const [view, setView] = useSessionState<TaskView>("TasksPage.view", "kanban");
   const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
   const [dragTargetStatus, setDragTargetStatus] = useState<TaskStatus | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -629,7 +642,7 @@ export function TasksPage() {
       </nav>}
       <dialog ref={composerRef} className="task-editor-dialog task-create-dialog" aria-labelledby="task-create-title"
         onCancel={event => { if (createTask.isPending) event.preventDefault(); }}
-        onClose={() => { setActiveMention(null); setActiveContractTag(null); }}>
+        onClose={() => { setComposing(false); setActiveMention(null); setActiveContractTag(null); }}>
         <form onSubmit={handleSubmit} className="task-editor-form">
           <div className="task-dialog-heading">
             <h2 id="task-create-title">Nouvelle tâche</h2>

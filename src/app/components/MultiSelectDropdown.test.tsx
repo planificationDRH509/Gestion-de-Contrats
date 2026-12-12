@@ -44,4 +44,34 @@ describe("searchable multiselect filters", () => {
     render(<Filter initial={["Ancien A", "Ancien B", "Ancien C"]} />);
     expect(screen.getByRole("button")).toHaveTextContent("3 sélectionné(s)");
   });
+
+  it("keeps the menu open on label clicks and lets users review only checked rows", async () => {
+    render(<Filter />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /Toutes les institutions/ }));
+    await user.click(screen.getByText("Centre de Delmas"));
+    await user.click(screen.getByText("Hôpital du Cap", { selector: "label span" }));
+    await user.click(screen.getByRole("button", { name: "Afficher la sélection" }));
+    expect(screen.getAllByRole("checkbox")).toHaveLength(2);
+    await user.click(screen.getByText("Centre de Delmas"));
+    expect(screen.getAllByRole("checkbox")).toHaveLength(1);
+    await user.click(screen.getByText("Hôpital du Cap", { selector: "label span" }));
+    expect(screen.getAllByRole("checkbox")).toHaveLength(3);
+    expect(screen.getByTestId("selection")).toBeEmptyDOMElement();
+  });
+
+  it("selects a single match with Enter and moves between checkboxes with arrows", async () => {
+    render(<Filter />);
+    const user = userEvent.setup();
+    const trigger = screen.getByRole("button", { name: /Toutes les institutions/ });
+    await user.click(trigger);
+    await user.type(screen.getByRole("searchbox"), "cap{Enter}");
+    expect(screen.getByTestId("selection")).toHaveTextContent("Hôpital du Cap");
+    await user.clear(screen.getByRole("searchbox"));
+    await user.keyboard("{ArrowDown}{ArrowDown}");
+    expect(screen.getAllByRole("checkbox")[1]).toHaveFocus();
+    await user.keyboard(" {Escape}");
+    expect(screen.getByTestId("selection")).toBeEmptyDOMElement();
+    expect(trigger).toHaveFocus();
+  });
 });

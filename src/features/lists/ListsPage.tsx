@@ -1,5 +1,6 @@
 import { AnimatedCount, ResultRows } from "../../app/ui/resultMotion";
-import { useState } from "react";
+import { useContext, useRef } from "react";
+import { NavigationScope, usePageScroll, useClearSessionGroup, useSessionState } from "../../lib/navigationState";
 import { getFiscalYearForDate } from "../../lib/contractDateFilters";
 import { useFiscalYearFilter } from "../../lib/useFiscalYearFilter";
 import { useSearchParams } from "react-router-dom";
@@ -11,6 +12,8 @@ import { listError, listName, listTotals, normalizeListSearch, type ContractList
 import { ListDialog, ListIcon } from "./ListDialog";
 import { ListDetail } from "./ListDetail";
 import { ListNifColumn, useListContractSelection } from "./ListNifColumn";
+import { useListOrder } from "./useListOrder";
+import { useListDrag } from "./useListDrag";
 import "./lists.css";
 
 export function ListsPage() {
@@ -20,71 +23,166 @@ export function ListsPage() {
   const canManage = can("contracts.edit") && !isMobile;
   const query = useContractLists();
   const [params, setParams] = useSearchParams();
-  const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState<"all" | "open" | "sealed">("all");
-  const [duration, setDuration] = useState("");
-  const [creating, setCreating] = useState(false);
+  const browser = useRef<HTMLDivElement>(null);
+  usePageScroll(browser, useContext(NavigationScope), "lists.browser");
+  const [search, setSearch] = useSessionState("ListsPage.search", "");
+  const [filter, setFilter] = useSessionState<"all" | "open" | "sealed">("ListsPage.filter", "all");
+  const [duration, setDuration] = useSessionState("ListsPage.duration", "");
+  const [filtersOpen, setFiltersOpen] = useSessionState("ListsPage.filtersOpen", false);
+  const [creating, setCreating] = useSessionState("ListsPage.creating", false);
+  const clearLot = useClearSessionGroup("newLot.");
+  const closeCreation = () => { clearLot(); setCreating(false); };
   const lists = (query.data ?? []).filter(list => getFiscalYearForDate(new Date(list.createdAt)) === fiscalYear);
   const selectedId = params.get("liste");
-  const filtered = lists.filter(list => (filter === "all" || Boolean(list.sealedAt) === (filter === "sealed"))
+  const { ordered, move } = useListOrder(lists, user?.workspaceId ?? "", user?.id ?? "", fiscalYear);
+  const filtered = ordered.filter(list => (filter === "all" || Boolean(list.sealedAt) === (filter === "sealed"))
     && (!duration || list.durationMonths === Number(duration))
     && normalizeListSearch(`${listName(list)} ${list.id} ${list.visaNumber ?? ""} ${list.pendingNifs?.join(" ") ?? ""} ${list.members.map(member => `${member.lastName} ${member.firstName} ${member.nif}`).join(" ")}`)
-      .includes(normalizeListSearch(search.trim())))
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id));
+      .includes(normalizeListSearch(search.trim())));
   const selected = selectedId ? lists.find(list => list.id === selectedId) : !isMobile ? filtered[0] : undefined;
-  function selectList(id?: string) {
-    setParams(previous => { const next = new URLSearchParams(previous); if (id) next.set("liste", id); else next.delete("liste"); return next; });
+  function selectList(id?: string, replace = false) {
+    setParams(previous => {
+      const next = new URLSearchParams(previous);
+      if (id) next.set("liste", id);
+      else next.delete("liste");
+      return next;
+    }, { replace });
   }
+
+  function reorder(source: string, target: string) {
+    if (!selectedId && selected && (selected.id === source || selected.id === target)) {
+      selectList(selected.id, true);
+    }
+    move(filtered, source, target);
+  }
+  const drag = useListDrag(reorder);
+
   function resetFilters() { setSearch(""); setFilter("all"); setDuration(""); selectList(); }
   const showBrowser = !isMobile || !selectedId;
 
+  const errorNotice = query.error && <div className="lists-error" role="alert">{listError(query.error)} <button onClick={() => void query.refetch()}>Réessayer</button></div>;
+  const activeFilters = Number(filter !== "all") + Number(Boolean(duration));
+  const openCount = lists.filter(list => !list.sealedAt).length;
+  const stages = [
+    { value: "all", label: "Tous", count: lists.length },
+    { value: "open", label: "En préparation", count: openCount },
+    { value: "sealed", label: "Scellés", count: lists.length - openCount }
+  ] as const;
+
   return <div className="page-container lists-hub">
-    <header className="lists-page-heading"><div><h1>Lots</h1><span>{lists.length}</span></div>
-      {canManage && <button className="btn btn-primary" onClick={() => setCreating(true)}><ListIcon name="add" />Nouveau lot</button>}
-    </header>
-    {query.error && <div className="lists-error" role="alert">{listError(query.error)} <button onClick={() => void query.refetch()}>Réessayer</button></div>}
-    <div className={`lists-layout${!showBrowser ? " lists-layout-detail" : ""}`}>
-      {showBrowser && <aside className="lists-browser" aria-label="Tous les lots">
-        <div className="lists-browser-controls">
-          <div className="lists-search"><ListIcon name="search" /><input type="search" aria-label="Rechercher un lot" placeholder="Nom, visa, personne, NIF…" value={search} onChange={event => { setSearch(event.target.value); selectList(); }} />
-            {search && <button className="lists-icon-button" aria-label="Effacer la recherche" onClick={() => { setSearch(""); selectList(); }}><ListIcon name="close" /></button>}
+    <div className="lists-layout">
+      <aside className="lists-browser" aria-label="Tous les lots" hidden={!showBrowser}>
+        <div ref={browser} className="lists-browser-items" aria-busy={query.isPending}>
+          <header className="lists-page-heading">
+            <div><h1>Lots</h1><AnimatedCount value={filtered.length} /></div>
+            {canManage && <button className="btn btn-primary" onClick={() => setCreating(true)}>
+              <ListIcon name="add" />Nouveau lot
+            </button>}
+          </header>
+          <div className="lists-browser-controls">
+            <div className="lists-search">
+              <ListIcon name="search" />
+              <input type="search" aria-label="Rechercher un lot" placeholder="Rechercher un lot…" value={search}
+                onChange={event => { setSearch(event.target.value); if (selectedId) selectList(); }} />
+              {search && <button className="lists-icon-button" aria-label="Effacer la recherche" onClick={() => { setSearch(""); selectList(); }}><ListIcon name="close" /></button>}
+            </div>
+            <button className="lists-filter-toggle" aria-label="Filtres" title="Filtres" aria-haspopup="dialog" onClick={() => setFiltersOpen(true)}>
+              <ListIcon name="tune" />
+              {activeFilters > 0 && <span className="lists-filter-count">{activeFilters}</span>}
+            </button>
           </div>
-          <div className="lists-status-tabs" role="group" aria-label="Étapes des lots">
-            {([{ value: "all", label: "Tous", count: lists.length }, { value: "open", label: "En préparation", count: lists.filter(list => !list.sealedAt).length }, { value: "sealed", label: "Scellés", count: lists.filter(list => list.sealedAt).length }] as const).map(item =>
-              <button key={item.value} aria-pressed={filter === item.value} onClick={() => { setFilter(item.value); selectList(); }}>{item.label}<span>{item.count}</span></button>)}
-          </div>
-          <div className="lists-browser-filter"><span><AnimatedCount value={filtered.length} /> lot{filtered.length > 1 ? "s" : ""}</span>
-            <select className="select" aria-label="Durée des lots" value={duration} onChange={event => { setDuration(event.target.value); selectList(); }}>
-              <option value="">Toutes les durées</option>{Array.from({ length: 12 }, (_, index) => <option key={index + 1} value={index + 1}>{index + 1} mois</option>)}
-            </select>
-          </div>
+          {errorNotice}
+          {query.isPending ? <p className="lists-empty" role="status">Chargement des lots…</p> :
+            <ResultRows empty={<div className="lists-empty">
+              <ListIcon name="inventory_2" /><h2>{lists.length ? "Aucun résultat" : "Aucun lot"}</h2>
+              {lists.length > 0 && <button className="btn btn-outline" onClick={resetFilters}>Réinitialiser les filtres</button>}
+            </div>}>
+              {filtered.map((list, index) => <ListSummary
+                key={list.id}
+                list={list}
+                active={selected?.id === list.id}
+                onClick={() => selectList(list.id)}
+                drag={filtered.length > 1 ? drag : undefined}
+                onShift={direction => {
+                  const neighbor = filtered[index + direction];
+                  if (neighbor) reorder(list.id, neighbor.id);
+                }}
+              />)}
+            </ResultRows>}
         </div>
-        <div className="lists-browser-items" aria-busy={query.isPending}>
-          {query.isPending ? <p className="lists-empty" role="status">Chargement des lots…</p> : <ResultRows empty={<div className="lists-empty"><ListIcon name="inventory_2" /><h2>{lists.length ? "Aucun résultat" : "Aucun lot"}</h2>
-            {lists.length > 0 && <button className="btn btn-outline" onClick={resetFilters}>Réinitialiser les filtres</button>}
-          </div>}>{filtered.map(list => <ListSummary key={list.id} list={list} active={selected?.id === list.id} onClick={() => selectList(list.id)} />)}</ResultRows>}
-        </div>
-      </aside>}
-      {selected ? <ListDetail key={selected.id} list={selected} onBack={() => selectList()} onDeleted={() => selectList()} />
-        : (!isMobile || selectedId) && <section className="lists-detail-empty"><ListIcon name="format_list_bulleted" /><h2>{selectedId && !query.isPending ? "Lot introuvable" : query.isPending ? "Chargement…" : "Aucun lot sélectionné"}</h2>
-          {selectedId && <button className="btn btn-outline" onClick={() => selectList()}>Retour aux lots</button>}
-        </section>}
+      </aside>
+      {(!isMobile || selectedId) && <div className="lists-workspace" key={selected?.id}>
+        {isMobile && errorNotice}
+        {selected ? <ListDetail list={selected} onBack={() => selectList()} onDeleted={() => selectList()} />
+          : <section className="lists-detail-empty">
+            <ListIcon name="format_list_bulleted" />
+            <h2>{query.isPending ? "Chargement…" : selectedId ? "Lot introuvable" : "Aucun lot sélectionné"}</h2>
+            {selectedId && <button className="btn btn-outline" onClick={() => selectList()}>Retour aux lots</button>}
+          </section>}
+      </div>}
     </div>
-    {creating && canManage && <CreateListDialog onClose={() => setCreating(false)} onCreated={(id, year) => {
+    {filtersOpen && showBrowser && <ListDialog title="Filtres des lots" onClose={() => setFiltersOpen(false)}>
+      <div className="lists-dialog-body">
+        <div className="lists-status-tabs" role="group" aria-label="Étapes des lots">
+          {stages.map(item => <button key={item.value} aria-pressed={filter === item.value}
+            onClick={() => { setFilter(item.value); selectList(); }}>
+            {item.label}<span>{item.count}</span>
+          </button>)}
+        </div>
+        <label className="lists-field">Durée des lots
+          <select className="select" value={duration} onChange={event => { setDuration(event.target.value); selectList(); }}>
+            <option value="">Toutes les durées</option>
+            {Array.from({ length: 12 }, (_, index) => <option key={index + 1} value={index + 1}>{index + 1} mois</option>)}
+          </select>
+        </label>
+      </div>
+      <footer className="lists-dialog-footer">
+        <button className="btn btn-outline" onClick={resetFilters}>Réinitialiser</button>
+        <button className="btn btn-primary" onClick={() => setFiltersOpen(false)}>Voir {filtered.length} lot{filtered.length > 1 ? "s" : ""}</button>
+      </footer>
+    </ListDialog>}
+    {creating && canManage && <CreateListDialog onClose={closeCreation} onCreated={(id, year) => {
       if (year !== fiscalYear) setFiscalYear(year);
-      resetFilters(); selectList(id); setCreating(false);
+      resetFilters(); selectList(id); closeCreation();
     }} />}
   </div>;
 }
 
-function ListSummary({ list, active, onClick }: { list: ContractList; active: boolean; onClick: () => void }) {
+function ListSummary({ list, active, onClick, drag, onShift }: {
+  list: ContractList;
+  active: boolean;
+  onClick: () => void;
+  drag?: ReturnType<typeof useListDrag>;
+  onShift: (direction: -1 | 1) => void;
+}) {
   const waiting = list.pendingNifs?.length ?? 0;
-  return <button className={`lists-summary${active ? " is-selected" : ""}`} aria-current={active ? "true" : undefined} onClick={onClick}>
-    <div className="lists-summary-top"><span className="lists-summary-symbol"><ListIcon name={list.sealedAt ? "lock" : "inventory_2"} /></span>
-      <strong>{listName(list)}</strong>{list.sealedAt && <span className="lists-sealed-dot" title="Scellé" aria-label="Scellé" />}
-    </div>
-    <div className="lists-summary-meta"><span>{list.members.length} contrat{list.members.length > 1 ? "s" : ""}</span>{waiting > 0 && <span>{waiting} NIF en attente</span>}<span>{list.durationMonths} mois</span><strong>{formatCurrency(listTotals(list).total)} HTG</strong></div>
-    <div className="lists-summary-reference"><span>{list.visaNumber ? `Visa ${list.visaNumber}` : `Réf. ${list.id.slice(0, 8)}`}</span><ListIcon name="chevron_right" /></div>
+  const status = list.sealedAt ? "Scellé" : "En préparation";
+  return <button
+    className={`lists-summary${active ? " is-selected" : ""}`}
+    data-lot-id={list.id}
+    aria-current={active ? "true" : undefined}
+    aria-keyshortcuts={drag && "Alt+ArrowUp Alt+ArrowDown"}
+    onClick={onClick}
+    onKeyDown={event => {
+      if (!drag || !event.altKey || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
+      event.preventDefault();
+      onShift(event.key === "ArrowUp" ? -1 : 1);
+    }}
+    {...drag}
+  >
+    <span className="lists-summary-top">
+      {drag && <span className="lists-grip" title="Déplacer le lot" aria-hidden="true"><ListIcon name="drag_indicator" /></span>}
+      <strong>{listName(list)}</strong>
+      <span className={list.sealedAt ? "lists-state is-sealed" : "lists-state"} role="img" aria-label={status} title={status}>
+        <ListIcon name={list.sealedAt ? "lock" : "edit_note"} />
+      </span>
+    </span>
+    <span className="lists-summary-reference">{list.visaNumber || `Réf. ${list.id.slice(0, 8)}`}</span>
+    <span className="lists-summary-meta">
+      <span>{list.members.length} contrat{list.members.length > 1 ? "s" : ""} · {list.durationMonths} mois</span>
+      <strong>{formatCurrency(listTotals(list).total)} HTG</strong>
+    </span>
+    {waiting > 0 && <span className="lists-pending-count">{waiting} NIF en attente</span>}
   </button>;
 }
 
@@ -92,8 +190,8 @@ function CreateListDialog({ onClose, onCreated }: { onClose: () => void; onCreat
   const operation = useListOperation();
   const { can } = useAuth();
   const isMobile = useIsMobileViewport();
-  const [duration, setDuration] = useState(12);
-  const [visa, setVisa] = useState("");
+  const [duration, setDuration] = useSessionState("newLot.duration", 12);
+  const [visa, setVisa] = useSessionState("newLot.visa", "");
   const fiscalYear = getFiscalYearForDate(new Date());
   const selection = useListContractSelection(duration, fiscalYear, "create");
   const canCreate = !operation.isPending && (!selection.hasColumn || (selection.ready && (selection.selected.size > 0 || selection.pendingNifs.length > 0)));

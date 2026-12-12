@@ -18,7 +18,8 @@ export function buildContractListHtml(contracts: Contract[]) {
     table { width: 100%; border-collapse: collapse; table-layout: fixed; }
     thead { display: table-header-group; }
     tr { break-inside: avoid; page-break-inside: avoid; }
-    th, td { padding: 8px 6px; border-bottom: 1px solid #d4d4d4; text-align: left; vertical-align: top; overflow-wrap: anywhere; line-height: 1.4; }
+    th, td { padding: 8px 6px; border-bottom: 1px solid #d4d4d4; text-align: left; vertical-align: top; line-height: 1.4; }
+    td, .contract-name > span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     th { border-top: 1px solid #171717; border-bottom: 2px solid #171717; font-size: 8pt; }
     .contract-name { display: flex; align-items: flex-start; gap: 7px; }
     .receipt-checkbox { display: inline-block; flex: 0 0 3.5mm; width: 3.5mm; height: 3.5mm; margin-top: 1px; border: 1px solid #171717; background: white; }

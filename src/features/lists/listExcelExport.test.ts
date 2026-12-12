@@ -58,6 +58,13 @@ describe("Excel des lots", () => {
     expect(result.value("H14")).toBe(""); expect(result.value("I14")).toBe("");
     expect(result.sheet.querySelector('c[r="N15"] f')?.textContent).toBe("SUM(N12:N14)");
   });
+  it("keeps the institution name and leaves the department blank for a central office", async () => {
+    const contracts = [contract("a")];
+    const institutions = [{ id: "i", label: "Direction générale", institutionType: "Bureau Central", department: "Ouest", order: 0, addressKeywords: [] }];
+    const result = await parts(createListExcelWorkbook(list(contracts), contracts, institutions, emblem));
+    expect(result.value("G12")).toBe("Direction générale");
+    expect(result.value("H12")).toBe("");
+  });
   it("supports registered aliases and historical titles without inferring missing or ambiguous training", () => {
     expect(listContractFormation("infirmiere", [gridEntry()])).toBe("Universitaire");
     expect(listContractFormation("Infirmier de ligne", [gridEntry({active:false})])).toBe("Universitaire");

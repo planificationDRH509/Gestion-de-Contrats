@@ -206,3 +206,23 @@ test('contract tags open the selected fiscal year and resolve older links on des
   await bound.getByRole('link').click();
   await expect(page.getByText('2024-2025', { exact: true })).toBeVisible();
 });
+
+test('restores an unfinished task with its due date and checklist', async ({ page }) => {
+  await signIn(page);
+  await page.route('**/*.supabase.co/**', route => route.fulfill({
+    json: new URL(route.request().url()).pathname.endsWith('/app_users') ? { role: 'admin' } : []
+  }));
+  await page.goto('http://127.0.0.1:5179/app/taches');
+  await page.getByRole('button', { name: 'Nouvelle tâche', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Description de la tâche' }).fill('Relire le courrier');
+  await page.getByRole('dialog').getByLabel('Échéance', { exact: true }).fill('2001-02-03');
+  await page.getByRole('button', { name: 'Liste à cocher', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Élément 1' }).fill('Vérifier la date');
+  await page.getByRole('textbox', { name: 'Élément 1' }).press('Enter');
+  await expect(page.getByRole('textbox', { name: 'Élément 2' })).toBeFocused();
+  await page.getByRole('textbox', { name: 'Élément 2' }).fill('Joindre les pièces');
+  await page.reload();
+  await expect(page.getByRole('textbox', { name: 'Description de la tâche' })).toHaveValue('Relire le courrier');
+  await expect(page.getByRole('dialog').getByLabel('Échéance', { exact: true })).toHaveValue('2001-02-03');
+  await expect(page.getByRole('textbox', { name: 'Élément 2' })).toHaveValue('Joindre les pièces');
+});

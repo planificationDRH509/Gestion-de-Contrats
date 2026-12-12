@@ -55,6 +55,8 @@ test('appends a comment to each checked contract across pages and preserves earl
   const both = 'Premier passage\n***\nSecond passage';
   await readComment(25, both);
   await page.reload();
+  await expect(card(25)).toBeVisible();
+  await page.getByRole('button', { name: 'Première page' }).click();
   await readComment(0, 'Note originale\n***\n' + both);
   await readComment(1, 'Note originale');
   await readComment(2, both);

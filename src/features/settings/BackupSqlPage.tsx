@@ -1,11 +1,10 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { useAuth } from "../auth/auth";
+import { exportSupabaseSql } from "./exportSupabaseSql";
 
-function inferFilename(disposition: string | null): string {
-  if (!disposition) {
-    return `contribution-backup-${new Date().toISOString().replace(/[:.]/g, "-")}.sql`;
-  }
+const remote = import.meta.env.VITE_DATA_PROVIDER === "supabase";
 
+function inferFilename(disposition = ""): string {
   const utf8Match = disposition.match(/filename\*=UTF-8''([^;]+)/i);
   if (utf8Match?.[1]) {
     try {
@@ -23,13 +22,25 @@ function inferFilename(disposition: string | null): string {
   return `contribution-backup-${new Date().toISOString().replace(/[:.]/g, "-")}.sql`;
 }
 
+async function exportLocalSql() {
+  const response = await fetch("/api/local/backup/sql", { cache: "no-store" });
+  if (!response.ok) {
+    const payload = await response.json().catch(() => null);
+    throw new Error(payload?.error || "Impossible de générer le backup SQL.");
+  }
+  if (!/^application\/sql(?:;|$)/i.test(response.headers.get("Content-Type") ?? "")) {
+    throw new Error("Le serveur SQLite local est indisponible.");
+  }
+  const blob = await response.blob();
+  if (!blob.size) throw new Error("Le fichier SQL est vide.");
+  return { blob, filename: inferFilename(response.headers.get("Content-Disposition") ?? "") };
+}
+
 export function BackupSqlPage() {
   const { user } = useAuth();
   const [isExporting, setIsExporting] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-
-  const operatorName = useMemo(() => user?.name?.trim() || "Administrateur", [user?.name]);
 
   async function handleExportSqlBackup() {
     setIsExporting(true);
@@ -37,37 +48,21 @@ export function BackupSqlPage() {
     setErrorMessage(null);
 
     try {
-      const response = await fetch("/api/local/backup/sql", {
-        method: "GET",
-        headers: {
-          "x-operator-name": operatorName
-        }
-      });
-
-      if (!response.ok) {
-        let message = "Impossible de générer le backup SQL.";
-        try {
-          const payload = (await response.json()) as { error?: string };
-          if (payload?.error) {
-            message = payload.error;
-          }
-        } catch {
-          // Fallback message already set.
-        }
-        throw new Error(message);
-      }
-
-      const blob = await response.blob();
-      const filename = inferFilename(response.headers.get("Content-Disposition"));
+      const { blob, filename } = remote
+        ? { blob: await exportSupabaseSql(user), filename: inferFilename() }
+        : await exportLocalSql();
       const downloadUrl = URL.createObjectURL(blob);
 
       const anchor = document.createElement("a");
       anchor.href = downloadUrl;
       anchor.download = filename;
       document.body.appendChild(anchor);
-      anchor.click();
-      document.body.removeChild(anchor);
-      URL.revokeObjectURL(downloadUrl);
+      try {
+        anchor.click();
+      } finally {
+        anchor.remove();
+        window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 1_000);
+      }
 
       setSuccessMessage(`Backup SQL exporté: ${filename}`);
     } catch (error) {
@@ -85,7 +80,9 @@ export function BackupSqlPage() {
           <span className="page-eyebrow">Paramètres</span>
           <h1 className="section-title">Backup SQL</h1>
           <p className="section-subtitle">
-            Téléchargez un export SQL complet de la base locale SQLite pour sauvegarde.
+            {remote
+              ? "Téléchargez les données synchronisées avec Supabase au format SQL."
+              : "Téléchargez un export SQL complet de la base locale SQLite pour sauvegarde."}
           </p>
         </div>
       </div>
@@ -94,7 +91,9 @@ export function BackupSqlPage() {
         <div style={{ display: "grid", gap: "10px" }}>
           <div style={{ fontWeight: 700, color: "var(--ink)" }}>Contenu de l'export</div>
           <div className="helper-text">
-            Le fichier inclut la structure SQL et les données des tables locales (`identification`, `contrat`, `dossiers`, etc.).
+            {remote
+              ? "Fiches d’identification, contrats, dossiers, lots, tags, impressions et référentiels."
+              : "Le fichier inclut la structure SQL et les données des tables locales (`identification`, `contrat`, `dossiers`, etc.)."}
           </div>
           <div className="helper-text">
             Format: `.sql` compatible SQLite pour restauration ultérieure.
@@ -115,7 +114,7 @@ export function BackupSqlPage() {
           </button>
 
           <span className="badge" style={{ fontSize: "12px" }}>
-            Source: SQLite local
+            Source: {remote ? "Supabase" : "SQLite local"}
           </span>
         </div>
 

@@ -1,3 +1,4 @@
+import { clearNavigation, navigationScope } from "../../lib/navigationState";
 import React, { createContext, useContext, useEffect, useMemo, useState, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { getDefaultWorkspace, listLocalWorkspaces } from "../../data/local/workspaces";
@@ -541,6 +542,7 @@ export function AuthProvider({ children, database, storageReady = true }: {
         queryClient.removeQueries({ queryKey: ["task_recipients"] });
         if (user?.id) {
           clearOfflineUnlockCredential(user.id);
+          clearNavigation(navigationScope(user.workspaceId, user.id));
         }
         setUser(null);
         saveSession(null);

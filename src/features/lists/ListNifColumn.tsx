@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { useSessionState } from "../../lib/navigationState";
+import { useMemo } from "react";
 import { listNifKey } from "../../lib/listPendingNif";
 import { getContractFiscalYear } from "../../lib/contractDateFilters";
 import { useAuth } from "../auth/auth";
@@ -9,8 +10,8 @@ import { matchListNifs } from "./listNifSelection";
 
 export function useListContractSelection(duration: number, fiscalYear: string, mode: "create" | "add", listId?: string) {
   const { user } = useAuth();
-  const [column, setColumn] = useState("");
-  const [choices, setChoices] = useState(() => new Map<string, boolean>());
+  const [column, setColumn] = useSessionState(mode === "create" ? "newLot.column" : "", "");
+  const [choices, setChoices] = useSessionState<[string, boolean][]>(mode === "create" ? "newLot.choices" : "", []);
   const hasColumn = Boolean(column.trim());
   const lists = useContractLists();
   const contracts = useContractsList({ workspaceId: user?.workspaceId ?? "", all: true, sort: "name_asc" },
@@ -31,9 +32,10 @@ export function useListContractSelection(duration: number, fiscalYear: string, m
     else if (!alreadyInLot.has(nif)) pendingNifs.push(nif);
   }
   const selected = useMemo(() => {
+    const checked = new Map(choices);
     const ids = new Set(matches.ids);
     for (const contract of available) {
-      const choice = choices.get(contract.id);
+      const choice = checked.get(contract.id);
       if (choice === false) ids.delete(contract.id);
       if (choice) ids.add(contract.id);
     }
@@ -44,14 +46,14 @@ export function useListContractSelection(duration: number, fiscalYear: string, m
     setChoices(previous => {
       const next = new Map(previous);
       ids.forEach(id => next.set(id, checked));
-      return next;
+      return [...next];
     });
   }
   function updateColumn(value: string) {
     setColumn(value);
     setChoices(previous => {
-      if (!previous.size) return previous;
-      return new Map([...previous].filter(([, checked]) => checked));
+      if (!previous.length) return previous;
+      return previous.filter(([, checked]) => checked);
     });
   }
   const ready = !contracts.isPending && !contracts.isError && !contracts.isPlaceholderData && !lists.isPending && !lists.isError;

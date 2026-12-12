@@ -3,12 +3,13 @@ import { withBrowserLock } from "../../lib/browserLock";
 import { migrateLegacyDraft } from "../../lib/drafts";
 import { creationDraftId, readDraftsCache } from "../settings/draftsCache";
 import { readSalaryGridCache } from "../salary-grid/salaryGridCache";
-import { loadImportEntry, recordImportEntry } from "./contractImportBatch";
+import { loadImportEntry, recordImportEntries, recordImportEntry } from "./contractImportBatch";
 import type { DataProvider } from "../../data/dataProvider";
 import type { Contract, CreateContractInput, UpdateContractInput, UpsertApplicantInput } from "../../data/types";
 import { identityDigits, FiscalYearDuplicateError } from "../../data/contractIdentity";
 import { readSkippedContractIds } from "../../data/local/skipDuplicateContract";
 import { getContractFiscalYear } from "../../lib/contractDateFilters";
+import { formatFirstName, formatLastName } from "../../lib/format";
 import { createId } from "../../lib/uuid";
 import { migrateLegacyContract, readMinistersCache } from "../settings/ministersCache";
 import { getContractImportIdentityIssues, indexImportDuplicates, type ContractImportDraft } from "./contractImport";
@@ -25,6 +26,7 @@ export type ImportRunInput = {
   rows: ContractImportDraft[];
   onProgress?: (progress: ContractImportProgress) => void;
   onDossierCreated?: (dossierId: string) => void | Promise<void>;
+  onGroupResult?: (results: ImportRowResult[]) => Promise<void>;
   onRowResult?: (result: ImportRowResult) => void | Promise<void>;
 };
 
@@ -99,8 +101,19 @@ async function runImport(provider: ImportProvider, input: ImportRunInput) {
     }
   };
   const receipt = async (rowId: string, contract: Contract) => {
-    const prepared = preparedIds.has(rowId) || (input.batchId && input.userId && (await loadImportEntry(workspaceId, input.userId, input.batchId, rowId)));
-    if (prepared) await record(rowId, { after: contract });
+    const previous = !preparedIds.has(rowId) && input.batchId && input.userId
+      ? await loadImportEntry(workspaceId, input.userId, input.batchId, rowId) : undefined;
+    if (preparedIds.has(rowId) || previous) {
+      // On recovery do not turn an intervening edit into our own undo snapshot.
+      const person = requests.get(rowId)?.applicantUpdate;
+      const before = previous?.beforeApplicant;
+      const expected = before && person && !previous?.afterApplicant ? {
+        ...before, ...person, id: person.nif || before.id, firstName: formatFirstName(person.firstName),
+        lastName: formatLastName(person.lastName), phone: person.phone?.trim() || null,
+        ninu: person.ninu?.trim() || null, deletedAt: null
+      } : undefined;
+      await record(rowId, { after: previous?.after ?? contract, ...(expected ? { afterApplicant: expected } : {}) });
+    }
     await onRowResult?.({ contractId: rowId, contract });
     onProgress?.({ phase: "contracts", completed: contracts.length + skipped.length, total: rows.length });
   };
@@ -177,11 +190,35 @@ async function runImport(provider: ImportProvider, input: ImportRunInput) {
   const dossierJournalKey = `contract_import_dossier:${workspaceId}:${rows[0].contractId}`;
   let uncertainOutcome = false;
   let interrupted: string | undefined;
-  for (const row of pending.filter(row => !blockedIds.has(row.contractId))) {
+  const ready = pending.filter(row => !blockedIds.has(row.contractId));
+  type Row = typeof ready[number];
+  const buildRequest = (row: Row): CreateContractInput => {
+    const draftId = creationDraftId({ ...row, annee_fiscale: fiscalYear }, drafts, salaryGrid);
+    return {
+      ...(draftId ? { draftId } : {}),
+      ...(minister ? { ministerId: minister.id, minister } : {}),
+      id: row.contractId, workspaceId, annee_fiscale: fiscalYear, applicantId: row.nif, dossierId,
+      status: "saisie", gender: row.gender, firstName: row.firstName, lastName: row.lastName,
+      nif: row.nif, ninu: row.ninu, address: row.address, position: row.position, assignment: row.assignment,
+      salaryNumber: row.salaryNumber, salaryText: row.salaryText, durationMonths: row.durationMonths,
+      commentaire: row.commentaire, createdBy: responsibleUserId
+    };
+  };
+  const buildApplicant = (row: Row): UpsertApplicantInput | undefined => {
+    if (row.duplicateResolution?.action === "keep") return;
+    const existing = applicantsByNif.get(identityDigits(row.nif));
+    return {
+      id: existing?.id, workspaceId, gender: row.gender, firstName: row.firstName, lastName: row.lastName,
+      nif: row.nif, ninu: row.ninu, address: row.address, phone: row.phone,
+      createdBy: existing ? existing.createdBy : responsibleUserId
+    };
+  };
+  for (let index = 0; index < ready.length; index++) {
+    const row = ready[index];
     let request = requests.get(row.contractId);
     try {
       // Recover a lost acknowledgement before writing anything again.
-      if (request) {
+      if (request && !preparedIds.has(row.contractId)) {
         let saved: Contract | null;
         try { saved = await provider.contracts.getById(request.duplicateUpdate?.id ?? row.contractId); }
         catch (error) { uncertainOutcome = true; throw error; }
@@ -216,16 +253,57 @@ async function runImport(provider: ImportProvider, input: ImportRunInput) {
           if (dossier.id === requestedId) createdDossierId = dossier.id;
           await input.onDossierCreated?.(dossier.id);
         }
-        const draftId = creationDraftId({ ...row, annee_fiscale: fiscalYear }, drafts, salaryGrid);
-        request = {
-          ...(draftId ? { draftId } : {}),
-          ...(minister ? { ministerId: minister.id, minister } : {}),
-          id: row.contractId, workspaceId, annee_fiscale: fiscalYear, applicantId: row.nif, dossierId,
-          status: "saisie", gender: row.gender, firstName: row.firstName, lastName: row.lastName,
-          nif: row.nif, ninu: row.ninu, address: row.address, position: row.position, assignment: row.assignment,
-          salaryNumber: row.salaryNumber, salaryText: row.salaryText, durationMonths: row.durationMonths,
-          commentaire: row.commentaire, createdBy: responsibleUserId
-        };
+        if (!duplicate && input.batchId && input.userId && provider.contracts.importCreations) {
+          const group: Row[] = [];
+          for (const next of ready.slice(index, index + 50)) {
+            if (next.duplicateResolution || requests.has(next.contractId)) break;
+            group.push(next);
+          }
+          if (group.length) {
+            const creations = group.map(next => ({ contract: buildRequest(next), applicant: buildApplicant(next)! }));
+            await recordImportEntries(workspaceId, input.userId, input.batchId, group.map(next => ({
+              rowId: next.contractId, values: { before: null, beforeApplicant: applicantsByNif.get(identityDigits(next.nif)) }
+            })), creations.map(({ contract, applicant }) => ({
+              key: journalKey(workspaceId, contract.id!), value: { ...contract, applicantUpdate: applicant }
+            })));
+            let saved;
+            try {
+              saved = await provider.contracts.importCreations(creations.map(({ contract, applicant }) => ({
+                contract: { ...contract, skipFiscalYearDuplicate: true }, applicant: { ...applicant, importContractId: contract.id }
+              })));
+            } catch (error) {
+              // A failed commit has an unknown outcome. Retain every request for recovery.
+              throw new ImportStorageError(error);
+            }
+            if (saved) {
+              await recordImportEntries(workspaceId, input.userId, input.batchId, saved.map(({ applicant, contract }) => ({
+                rowId: contract.id, values: { after: contract, afterApplicant: applicant }
+              })));
+              const ignored = readSkippedContractIds(workspaceId);
+              const results: ImportRowResult[] = [];
+              for (const { contract } of saved) {
+                if (ignored.has(contract.id)) await ignore(contract.id);
+                else {
+                  contracts.push(contract);
+                  results.push({ contractId: contract.id, contract });
+                }
+              }
+              if (input.onGroupResult && results.length) await input.onGroupResult(results);
+              else for (const result of results) await onRowResult?.(result);
+              index += group.length - 1;
+              onProgress?.({ phase: "contracts", completed: contracts.length + skipped.length, total: rows.length });
+              continue;
+            }
+            // Preflight rejected the snapshot. Reuse the exact journal for the individual retries.
+            for (const { contract, applicant } of creations) {
+              requests.set(contract.id!, { ...contract, applicantUpdate: applicant });
+              preparedIds.add(contract.id!);
+            }
+            index--;
+            continue;
+          }
+        }
+        request = buildRequest(row);
         if (duplicate) {
           const refreshedAt = new Date().toISOString();
           request.duplicateUpdate = row.duplicateResolution?.action === "keep"
@@ -238,11 +316,7 @@ async function runImport(provider: ImportProvider, input: ImportRunInput) {
                 commentaire: [row.commentaire, oldNote].filter(Boolean).join("\n\n")
               };
         }
-        if (row.duplicateResolution?.action !== "keep") request.applicantUpdate = {
-          id: existing?.id, workspaceId, gender: row.gender, firstName: row.firstName, lastName: row.lastName,
-          nif: row.nif, ninu: row.ninu, address: row.address, phone: row.phone,
-          createdBy: existing ? existing.createdBy : responsibleUserId
-        };
+        request.applicantUpdate = buildApplicant(row);
         if (input.batchId && input.userId) {
           await record(row.contractId, { before: duplicate ?? null, beforeApplicant: request.applicantUpdate ? existing : undefined }, [{ key: journalKey(workspaceId, row.contractId), value: request }]);
         } else await saveRequest(request);

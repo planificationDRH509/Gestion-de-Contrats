@@ -4,7 +4,7 @@ import { useAuth } from '../auth/auth';
 import { useInstitutions } from '../settings/suggestionsApi';
 import { sqliteApiRequest } from '../../data/local/sqliteApiClient';
 import { cacheSuggestions, getInstitutions, type InstitutionSuggestion } from '../../data/local/suggestionsDb';
-import { DEPARTMENTS, normalizeInstitution, validateInstitution } from './institutions';
+import { DEPARTMENTS, normalizeInstitution, normalizeInstitutionLocation, validateInstitution } from './institutions';
 
 export function useInstitutionCatalogue() {
   const { user, can } = useAuth();
@@ -13,8 +13,9 @@ export function useInstitutionCatalogue() {
   const client = useQueryClient();
   const mutation = useMutation({
     networkMode: 'always',
-    mutationFn: async (entry: InstitutionSuggestion) => {
+    mutationFn: async (draft: InstitutionSuggestion) => {
       if (!can('settings.manage')) throw new Error('Modification réservée aux administrateurs.');
+      const entry = normalizeInstitutionLocation(draft);
       validateInstitution(entry, query.data ?? []);
       const payload = {...entry, label: entry.label.trim(), prefix: entry.prefix?.trim() || null, department: entry.department ? DEPARTMENTS.find(d => normalizeInstitution(d) === normalizeInstitution(entry.department!)) ?? null : null, commune: entry.commune?.trim() || null, source: entry.source?.trim() || null};
       if ((import.meta.env.VITE_DATA_PROVIDER ?? 'local') !== 'supabase') {

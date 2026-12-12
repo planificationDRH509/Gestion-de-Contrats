@@ -1,3 +1,6 @@
+import type { ContractCursor, ReturnRow } from "./ContractPager";
+import { useContractSelection } from "./useContractSelection";
+import { NavigationScope, useSessionState } from "../../lib/navigationState";
 import { AnimatedCount, ResultRows, useSearchSnapshot } from "../../app/ui/resultMotion";
 import { X } from "lucide-react";
 import { restrictionWarning, useRestrictions } from "../restrictions/RestrictionRegistry";
@@ -11,8 +14,8 @@ import { salaryOutsideGrid, genderedTitle, gridPositions, type SalaryGridEntry }
 import { CONTRACT_DRAFT_IDS_2026 } from "../../lib/contractDrafts2026";
 import { LEGACY_DRAFT } from "../../lib/drafts";
 import { resolveContractDraft } from "./contractDraftSelection";
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { memo, useContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useNavigate, useLocation } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../auth/auth";
 import {
@@ -153,6 +156,16 @@ const ContractSalary = memo(function ContractSalary({ contract, grid }: {
 });
 
 export function ContractsListPage() {
+  const scope = useContext(NavigationScope);
+  const dossier = useLocation().state?.dossierView as string | undefined;
+  const prefix = scope && dossier ? scope + "folder:" + dossier + ":" : scope;
+  return <NavigationScope.Provider value={prefix} key={dossier ?? "list"}>
+    <ContractResults dossier={dossier} owner={scope} />
+  </NavigationScope.Provider>;
+}
+
+function ContractResults({ dossier, owner }: { dossier?: string; owner: string }) {
+  const [returnRow, setReturnRow] = useSessionState<ReturnRow | null>("contracts.return", null);
   const { user, can } = useAuth();
   const { entries: salaryGrid, data: salaryGridData } = useSalaryGrid();
   const navigate = useNavigate();
@@ -170,42 +183,47 @@ export function ContractsListPage() {
   const fiscalYearIsPast = isPastFiscalYear(fiscalYear);
   const currentFiscalYear = getFiscalYearForDate(new Date());
 
-  const [activeView, setActiveView] = useState<ContractsView>("contracts");
-  const [showAll, setShowAll] = useState(() => localStorage.getItem("contracts_view_all") === "true");
-  const [statusFilter, setStatusFilter] = useState<ContractStatus | "all">("all");
-  const [dossierFilterId, setDossierFilterId] = useState<string | null>(null);
-  const [selectedLotIds, setSelectedLotIds] = useState<string[]>([]);
-  const [fiscalYearFilter, setFiscalYearFilter] = useFiscalYearFilter(workspaceId, userId);
-  const [dateFilterMode, setDateFilterMode] = useState<ContractDateFilterMode>("all");
-  const [dateFilterDate, setDateFilterDate] = useState(() => getTodayDateInputValue());
-  const [dateFilterStart, setDateFilterStart] = useState(() => getTodayDateInputValue());
-  const [dateFilterEnd, setDateFilterEnd] = useState(() => getTodayDateInputValue());
-  const [tagFilterId, setTagFilterId] = useState<string | null>(null);
-  const [selectedAssignments, setSelectedAssignments] = useState<string[]>([]);
-  const [selectedPositions, setSelectedPositions] = useState<string[]>([]);
-  const [selectedDurations, setSelectedDurations] = useState<string[]>([]);
-  const [selectedUserIds, setSelectedUserIds] = useState<string[]>([]);
-  const [selectedDepartments, setSelectedDepartments] = useState<string[]>([]);
-  const [selectedCommunes, setSelectedCommunes] = useState<string[]>([]);
-  const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
-  const [query, setQuery] = useState("");
-  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const location = useLocation();
+  const activeView: ContractsView = location.state?.dossiersPanel ? "dossiers" : "contracts";
+  function setActiveView(view: ContractsView) {
+    if (view === activeView) return;
+    navigate("/app/contrats", { state: { dossierView: dossier, dossiersPanel: view === "dossiers" } });
+  }
+  const [showAll, setShowAll] = useSessionState("ContractsListPage.showAll", () => Boolean(dossier) || localStorage.getItem("contracts_view_all") === "true");
+  const [statusFilter, setStatusFilter] = useSessionState<ContractStatus | "all">("ContractsListPage.statusFilter", "all");
+  const [dossierFilterId, setDossierFilterId] = useSessionState<string | null>("ContractsListPage.dossierFilterId", dossier ?? null);
+  const [selectedLotIds, setSelectedLotIds] = useSessionState<string[]>("ContractsListPage.selectedLotIds", []);
+  const homeYear = useFiscalYearFilter(workspaceId, userId);
+  const folderYear = useSessionState("ContractsListPage.folderYear", currentFiscalYear);
+  const [fiscalYearFilter, setFiscalYearFilter] = dossier ? folderYear : homeYear;
+  const [dateFilterMode, setDateFilterMode] = useSessionState<ContractDateFilterMode>("ContractsListPage.dateFilterMode", "all");
+  const [dateFilterDate, setDateFilterDate] = useSessionState("ContractsListPage.dateFilterDate", () => getTodayDateInputValue());
+  const [dateFilterStart, setDateFilterStart] = useSessionState("ContractsListPage.dateFilterStart", () => getTodayDateInputValue());
+  const [dateFilterEnd, setDateFilterEnd] = useSessionState("ContractsListPage.dateFilterEnd", () => getTodayDateInputValue());
+  const [tagFilterId, setTagFilterId] = useSessionState<string | null>("ContractsListPage.tagFilterId", null);
+  const [selectedAssignments, setSelectedAssignments] = useSessionState<string[]>("ContractsListPage.selectedAssignments", []);
+  const [selectedPositions, setSelectedPositions] = useSessionState<string[]>("ContractsListPage.selectedPositions", []);
+  const [selectedDurations, setSelectedDurations] = useSessionState<string[]>("ContractsListPage.selectedDurations", []);
+  const [selectedUserIds, setSelectedUserIds] = useSessionState<string[]>("ContractsListPage.selectedUserIds", []);
+  const [selectedDepartments, setSelectedDepartments] = useSessionState<string[]>("ContractsListPage.selectedDepartments", []);
+  const [selectedCommunes, setSelectedCommunes] = useSessionState<string[]>("ContractsListPage.selectedCommunes", []);
+  const [showAdvancedFilters, setShowAdvancedFilters] = useSessionState("ContractsListPage.showAdvancedFilters", false);
+  const [query, setQuery] = useSessionState("ContractsListPage.query", "");
+  const [debouncedQuery, setDebouncedQuery] = useState(query);
   useEffect(() => {
     if (!query.trim()) { setDebouncedQuery(""); return; }
     const timer = window.setTimeout(() => setDebouncedQuery(query), 140);
     return () => window.clearTimeout(timer);
   }, [query]);
   const search = query.trim() ? debouncedQuery : "";
-  const [sort, setSort] = useState<ContractSort>("createdAt_desc");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(readContractsPageSize);
-  const [selected, setSelected] = useState<string[]>([]);
-  const [resultSelection, setResultSelection] = useState<{ scope: string; ids: string[] } | null>(null);
+  const [sort, setSort] = useSessionState<ContractSort>("ContractsListPage.sort", "createdAt_desc");
+  const [page, setPage] = useSessionState("ContractsListPage.page", 1);
+  const [pageSize, setPageSize] = useSessionState("ContractsListPage.pageSize", readContractsPageSize);
   const [selectingResults, setSelectingResults] = useState(false);
   const resultSelectionRequest = useRef<AbortController | null>(null);
   const selectPageCheckbox = useRef<HTMLInputElement>(null);
   const listPrintRequest = useRef<AbortController | null>(null);
-  useEffect(() => () => listPrintRequest.current?.abort(), [selected, workspaceId]);
+
   const [exportWithPrepositions, setExportWithPrepositions] = useState(true);
   const [contextMenu, setContextMenu] = useState<ContractMenu | null>(null);
   const [bulkDuration, setBulkDuration] = useState<number | "">("");
@@ -218,10 +236,10 @@ export function ContractsListPage() {
   const [dossierSubmenu, setDossierSubmenu] = useState<"others" | "archived" | "classified" | null>(null);
   const [menuMode, setMenuMode] = useState<"main" | "status">("main");
   const [tagSearch, setTagSearch] = useState("");
-  const [expandedIds, setExpandedIds] = useState<string[]>([]);
-  const [commentDraft, setCommentDraft] = useState<Record<string, string>>({});
+  const [expandedIds, setExpandedIds] = useSessionState<string[]>("ContractsListPage.expandedIds", []);
+  const [commentDraft, setCommentDraft] = useSessionState<Record<string, string>>("ContractsListPage.commentDraft", {});
   const [alertsContract, setAlertsContract] = useState<Contract | null>(null);
-  const [commentOpen, setCommentOpen] = useState<string | null>(null);
+  const [commentOpen, setCommentOpen] = useSessionState<string | null>("ContractsListPage.commentOpen", null);
   const [importOpen, setImportOpen] = useState(false);
   const contextMenuRef = useRef<HTMLDivElement>(null);
 
@@ -282,9 +300,9 @@ export function ContractsListPage() {
   const selectContractsScope = (nextShowAll: boolean) => {
     setShowAll(nextShowAll);
     if (!nextShowAll) setSelectedUserIds([]);
-    localStorage.setItem("contracts_view_all", String(nextShowAll));
+    if (!dossier) localStorage.setItem("contracts_view_all", String(nextShowAll));
     setActiveView("contracts");
-    setPage(1);
+    if (showAll !== nextShowAll) setPage(1);
   };
 
   function handlePageSizeChange(nextPageSize: number) {
@@ -294,7 +312,7 @@ export function ContractsListPage() {
   }
 
   const positionsData = useMemo(() => gridPositions(salaryGrid), [salaryGrid]);
-  const { data: institutionsData = [] } = useInstitutions(workspaceId);
+  const { data: institutionsData = [], isLoading: loadingInstitutions } = useInstitutions(workspaceId);
   const { rules: institutionPrepositions } = useInstitutionPrepositions();
   const { data: addressesData = [] } = useAddresses(workspaceId);
 
@@ -389,30 +407,24 @@ export function ContractsListPage() {
   const result = useContractsList(queryParams);
   const { isLoading, isFetching } = result;
   const filteredData = result.isPlaceholderData ? undefined : result.data;
-  const wider = useWiderContractSearch(queryParams, filteredData, activeView === "contracts" ? query : "");
+  const wider = useWiderContractSearch(queryParams, filteredData, query);
   const selectionScope = JSON.stringify({
-    ...queryParams,
-    page: undefined,
-    pageSize: undefined,
-    sort: undefined,
-    pinnedIds: undefined,
-    query: query.trim(),
-    activeView,
-    expanded: Boolean(wider.allItems)
+    query: query.trim(), showAll, selectedUserIds, statusFilter, dossierFilterId, selectedLotIds,
+    fiscalYearFilter, dateFilterMode, day: queryParams.dateFilterDate, start: queryParams.dateFilterStart,
+    end: queryParams.dateFilterEnd, tagFilterId, selectedAssignments, selectedDepartments, selectedCommunes,
+    selectedPositions, selectedDurations, expanded: wider.expanded
   });
+  const filtersLoading = (selectedLotIds.length && !listsQuery.data) ||
+    ((selectedCommunes.length || selectedDepartments.length) && loadingInstitutions);
+  const [selected, setSelected, verifyingSelection] = useContractSelection(selectionScope, queryParams, wider.expanded,
+    wider.allItems, Boolean(filteredData && !isFetching && !filtersLoading
+      && query.trim() === search.trim()), result.dataUpdatedAt);
+  useEffect(() => () => listPrintRequest.current?.abort(), [selected, workspaceId]);
   useLayoutEffect(() => {
     setSelectingResults(false);
     return () => { resultSelectionRequest.current?.abort(); };
   }, [selectionScope, selected]);
-  useLayoutEffect(() => {
-    if (!resultSelection) return;
-    if (selected.length > 0 && resultSelection.scope === selectionScope) return;
-    setResultSelection(null);
-    if (selected.length > 0) {
-      setSelected([]);
-      setContextMenu(null);
-    }
-  }, [resultSelection, selected, selectionScope]);
+  useLayoutEffect(() => { setContextMenu(null); }, [selectionScope]);
   const { data, pending } = useSearchSnapshot(
     { data: wider.data, isFetching, isPlaceholderData: result.isPlaceholderData, isError: result.isError },
     JSON.stringify(queryParams), workspaceId + "/" + userId, query.trim() !== search.trim()
@@ -443,10 +455,10 @@ export function ContractsListPage() {
     await queryClient.invalidateQueries({ queryKey: ["contracts"] });
   };
   useEffect(() => {
-    if (!filteredData || isFetching || wider.expanded) return;
+    if (!filteredData || isFetching || wider.expanded || filtersLoading) return;
     const lastPage = Math.max(1, Math.ceil(filteredData.total / pageSize));
     if (page > lastPage) setPage(lastPage);
-  }, [filteredData, isFetching, page, pageSize, wider.expanded]);
+  }, [filteredData, isFetching, page, pageSize, wider.expanded, filtersLoading]);
   useEffect(() => {
     // Prioritize refreshing the visible cached page before using the network
     // for speculative work.
@@ -494,6 +506,36 @@ export function ContractsListPage() {
   [userFilterOptions]);
 
   const items = data?.items ?? [];
+  const rowRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!returnRow || !data || pending || wider.loading || isFetching) return;
+    if (returnRow.moved && returnRow.page !== data.page && returnRow.page <= Math.ceil(data.total / pageSize)) {
+      if (wider.expanded && !wider.failed) wider.setPage(returnRow.page);
+      else setPage(returnRow.page);
+      return;
+    }
+    const frame = requestAnimationFrame(() => {
+      const row = rowRef.current;
+      if (row) {
+        if (returnRow.moved) row.scrollIntoView({ block: "nearest" });
+        const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        row.animate?.([{ outline: "2px solid #3275ca", outlineOffset: "-2px" },
+          { outline: "2px solid transparent", outlineOffset: "-2px" }], reduced ? 0 : 1800);
+      }
+      setReturnRow(null);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [returnRow, data, pending, wider.loading, wider.expanded, isFetching, pageSize, setPage, setReturnRow]);
+
+  function openResult(id: string, edit = false) {
+    if (!data) return;
+    const cursor: ContractCursor = {
+      params: queryParams, ids: (wider.allItems ?? items).map(item => item.id),
+      page: data.page, total: data.total, expanded: Boolean(wider.allItems), dossier
+    };
+    setReturnRow({ id, page: data.page, moved: false });
+    navigate(`/app/contrats/${id}${edit ? "/modifier" : ""}`, { state: { cursor, owner } });
+  }
 
   const openComment = useCallback((contractId: string, currentComment: string | null) => {
     setCommentOpen(contractId);
@@ -564,8 +606,7 @@ export function ContractsListPage() {
   const hasSelection = selected.length > 0;
   const selectedIds = useMemo(() => new Set(selected), [selected]);
   const pageSelected = items.length > 0 && items.every(contract => selectedIds.has(contract.id));
-  const resultsSelected = resultSelection?.scope === selectionScope &&
-    resultSelection.ids.length === data?.total && resultSelection.ids.every(id => selectedIds.has(id));
+  const resultsSelected = selected.length === data?.total;
   const canSelectResults = Boolean(data && data.total > items.length && pageSelected && !resultsSelected && !wider.loading && !deleteContracts.isPending);
   const dossiersById = useMemo(
     () => new Map(dossiers.map((dossier) => [dossier.id, dossier])),
@@ -660,7 +701,6 @@ export function ContractsListPage() {
         throw new Error("Le nombre de résultats a changé.");
       }
       if (document.activeElement === button) selectPageCheckbox.current?.focus();
-      setResultSelection({ scope: selectionScope, ids });
       setSelected(ids);
       setContextMenu(null);
     } catch {
@@ -1650,14 +1690,7 @@ export function ContractsListPage() {
           workspaceId={workspaceId}
           canManage={can("dossiers.manage")}
           onDossierCreated={(dossierId) => void handleDossierCreated(dossierId)}
-          onViewDossier={(dossierId) => {
-            clearFilters();
-            setShowAll(true);
-            setSelected([]);
-            setDossierFilterId(dossierId);
-            setActiveView("contracts");
-            setPage(1);
-          }}
+          onViewDossier={id => navigate("/app/contrats", { state: { dossierView: id } })}
         />
       ) : (
         <div className="card" style={{ padding: "0", border: "none", background: "transparent", boxShadow: "none" }}>
@@ -1695,6 +1728,7 @@ export function ContractsListPage() {
                           type="checkbox"
                           className="checkbox"
                           checked={pageSelected}
+                          disabled={pending || verifyingSelection}
                           onChange={toggleSelectPage}
                         />
                         <span>Sélectionner cette page</span>
@@ -1751,6 +1785,7 @@ export function ContractsListPage() {
                       : [];
                     return (
                       <div
+                        ref={contract.id === returnRow?.id ? rowRef : undefined}
                         className={`contracts-row ${isExpanded(contract.id) ? "expanded" : ""}`}
                         key={contract.id}
                         onContextMenu={(event) => handleContextMenu(event, contract.id)}
@@ -1761,6 +1796,7 @@ export function ContractsListPage() {
                             type="checkbox"
                             className="checkbox"
                             checked={selectedIds.has(contract.id)}
+                            disabled={pending || verifyingSelection}
                             onChange={() => toggleSelection(contract.id)}
                             aria-label={`Sélectionner ${contract.firstName} ${contract.lastName}`}
                           />
@@ -1963,7 +1999,7 @@ export function ContractsListPage() {
                           {!isMobile ? (
                             <button
                               className="icon-btn"
-                              onClick={() => navigate(`/app/contrats/${contract.id}`)}
+                              onClick={() => openResult(contract.id)}
                               aria-label="Voir le contrat"
                               title="Voir"
                             >
@@ -1973,7 +2009,7 @@ export function ContractsListPage() {
                           {can("contracts.edit") ? (
                             <button
                               className="icon-btn"
-                              onClick={() => navigate(`/app/contrats/${contract.id}/modifier`)}
+                              onClick={() => openResult(contract.id, true)}
                               aria-label="Modifier le contrat"
                               title="Modifier"
                             >
@@ -2739,7 +2775,7 @@ export function ContractsListPage() {
               <button
                 className="icon-btn selection-clear-button"
                 type="button"
-                onClick={() => { setSelected([]); setResultSelection(null); setContextMenu(null); }}
+                onClick={() => { setSelected([]); setContextMenu(null); }}
                 title="Tout désélectionner"
                 aria-label="Tout désélectionner"
               >

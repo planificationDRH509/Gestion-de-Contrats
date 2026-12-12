@@ -1,5 +1,7 @@
+import { useAuth } from "../auth/auth";
+import { clearUnsavedDraft, contractFormDraftKey, loadUnsavedDraft } from "./contractUnsavedDrafts";
 import { RestrictionWarning } from "../restrictions/RestrictionRegistry";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useCreateContract } from "./contractsApi";
 import { ContractDocument } from "./ContractDocument";
 import { clearDraftContract, loadDraftContract } from "./contractDraft";
@@ -8,13 +10,15 @@ import { isPastFiscalYear } from "../../lib/contractDateFilters";
 
 export function ContractPreviewPage() {
   const navigate = useNavigate();
-  const draft = loadDraftContract();
+  const { user } = useAuth();
+  const { state } = useLocation();
+  const draft = user ? loadDraftContract(user.workspaceId, user.id) : null;
   const createContract = useCreateContract();
   const fiscalYear = draft?.annee_fiscale || getStoredFiscalYear();
   const fiscalYearIsPast = isPastFiscalYear(fiscalYear);
 
   async function handleSave(mode: "save" | "print") {
-    if (!draft) return;
+    if (!draft || !user) return;
     const contract = await createContract.mutateAsync({
       workspaceId: draft.workspaceId,
       draftId: draft.draftId,
@@ -38,12 +42,16 @@ export function ContractPreviewPage() {
       identifierAlerts: draft.identifierAlerts,
       annee_fiscale: fiscalYear
     });
-    clearDraftContract();
+    clearDraftContract(user.workspaceId, user.id);
+    const key = contractFormDraftKey("new", user.workspaceId, user.id);
+    if (state?.revision && state.revision === loadUnsavedDraft<{ updatedAt: string }>(key)?.updatedAt) {
+      clearUnsavedDraft(key);
+    }
     if (mode === "print") {
-      navigate(`/app/contrats/print?ids=${contract.id}`);
+      navigate(`/app/contrats/print?ids=${contract.id}`, { replace: true });
       return;
     }
-    navigate(`/app/contrats/${contract.id}`);
+    navigate(`/app/contrats/${contract.id}`, { replace: true });
   }
 
   if (!draft) {
@@ -67,7 +75,7 @@ export function ContractPreviewPage() {
           </div>
         </div>
         <div className="toolbar">
-          <button className="btn btn-outline" onClick={() => navigate("/app/contrats/nouveau")}>
+          <button className="btn btn-outline" onClick={() => navigate("/app/contrats/nouveau", { replace: true })}>
             <span className="material-symbols-rounded">arrow_back</span>
             Modifier
           </button>

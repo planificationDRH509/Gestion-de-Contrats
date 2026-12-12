@@ -60,6 +60,8 @@ test('removes a shared tag across pages only from selected contracts that carry 
   await expect(menu.getByRole('button', { name: 'Ajouter Archives' })).toHaveCount(0);
   await expect(menu.getByRole('button', { name: 'Retirer Archives' })).toBeVisible();
   await page.reload();
+  await expect(card(25)).toBeVisible();
+  await page.getByRole('button', { name: 'Première page' }).click();
   await expect(card(0)).toContainText('Archives');
   await expect(card(0)).not.toContainText('Urgent');
   await expect(card(1)).toContainText('Urgent');

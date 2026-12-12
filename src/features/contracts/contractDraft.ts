@@ -4,11 +4,15 @@ import { Contract } from "../../data/types";
 import { createId } from "../../lib/uuid";
 import { bindContractMinister } from "../settings/ministersCache";
 
-const DRAFT_KEY = "contribution_contract_draft";
+import { navigationScope } from "../../lib/navigationState";
+
+function previewKey(workspaceId: string, userId: string) {
+  return navigationScope(workspaceId, userId) + "contract.preview";
+}
 
 export type DraftContract = Contract & { isDraft: true };
 
-export function saveDraftContract(contract: Omit<Contract, "id" | "createdAt" | "updatedAt">) {
+export function saveDraftContract(userId: string, contract: Omit<Contract, "id" | "createdAt" | "updatedAt">) {
   const now = new Date().toISOString();
   const draft: DraftContract = {
     ...bindContractDraft(bindContractMinister(contract)),
@@ -17,16 +21,16 @@ export function saveDraftContract(contract: Omit<Contract, "id" | "createdAt" | 
     updatedAt: now,
     isDraft: true
   };
-  localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+  sessionStorage.setItem(previewKey(contract.workspaceId, userId), JSON.stringify(draft));
   return draft;
 }
 
-export function loadDraftContract(): DraftContract | null {
-  const raw = localStorage.getItem(DRAFT_KEY);
+export function loadDraftContract(workspaceId: string, userId: string): DraftContract | null {
+  const raw = sessionStorage.getItem(previewKey(workspaceId, userId));
   if (!raw) return null;
   return migrateLegacyDraft(JSON.parse(raw) as DraftContract);
 }
 
-export function clearDraftContract() {
-  localStorage.removeItem(DRAFT_KEY);
+export function clearDraftContract(workspaceId: string, userId: string) {
+  sessionStorage.removeItem(previewKey(workspaceId, userId));
 }

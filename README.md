@@ -17,7 +17,7 @@ URL attendue :
 - `https://planificationDRH509.github.io/Gestion-de-Contrats/`
 
 Note importante :
-- GitHub Pages heberge uniquement le front-end statique. Les routes locales `/api/local/*` (SQLite local + backup SQL + verif MSPP) ne sont pas disponibles en ligne.
+- GitHub Pages héberge uniquement le front-end statique. Les routes `/api/local/*` ne sont pas disponibles en ligne. Avec Supabase, le navigateur produit directement le fichier SQL.
 
 Identifiants par defaut (mode local) :
 - utilisateur : `admin`
@@ -88,7 +88,10 @@ Appliquer `supabase/migrations/20261105022323_contract_drafts.sql` avant de dép
 
 ## Backup SQL
 
-Dans l'application, ouvrez **Parametres -> Backup SQL** pour telecharger un export complet de la base locale SQLite (`.sql`).
+Dans **Paramètres → Backup SQL**, un administrateur peut télécharger un fichier `.sql` à restaurer dans une base SQLite vide.
+
+- En mode local, le fichier contient la base SQLite complète.
+- Avec Supabase, il contient les données synchronisées de l’espace actif, y compris les contrats en corbeille, les fiches, les dossiers, les lots, les tags, les impressions et les référentiels partagés. Les comptes, sessions, données privées, pièces jointes et modifications en attente sur l’appareil sont exclus. Pour restaurer le projet PostgreSQL lui-même, utilisez une sauvegarde du serveur.
 
 ## Ministres
 

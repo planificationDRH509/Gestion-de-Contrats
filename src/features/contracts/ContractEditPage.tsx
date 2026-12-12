@@ -6,7 +6,7 @@ import { approvedSalaries, genderedTitle, gridPositions, salaryOutsideGrid } fro
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useForm, Watch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useNavigate, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { contractFormSchema, ContractFormSchema } from "./contractSchema";
 import { useContract, useUpdateContract } from "./contractsApi";
 import {
@@ -45,6 +45,7 @@ export function ContractEditPage() {
   const { user, can } = useAuth();
   const { contractId } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const isMobile = useIsMobileViewport();
   const { data, isLoading } = useContract(contractId);
   const updateContract = useUpdateContract();
@@ -350,7 +351,8 @@ export function ContractEditPage() {
       });
 
       clearUnsavedDraft(unsavedDraftKey);
-      navigate(isMobile ? "/app/contrats" : `/app/contrats/${data.id}`);
+      if (isMobile && location.state?.cursor) navigate(-1);
+      else navigate(isMobile ? "/app/contrats" : `/app/contrats/${data.id}`, { replace: true, state: location.state });
     } catch (error) {
       console.error(error);
       setServerError(
@@ -681,7 +683,7 @@ export function ContractEditPage() {
             <span className="material-symbols-rounded icon">save</span>
             Enregistrer
           </button>
-          <button className="btn btn-outline" type="button" onClick={() => navigate(-1)}>
+          <button className="btn btn-outline" type="button" onClick={() => window.history.state?.idx > 0 ? navigate(-1) : navigate("/app/contrats", { replace: true })}>
             <span className="material-symbols-rounded icon">arrow_back</span>
             Retour
           </button>

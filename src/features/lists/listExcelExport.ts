@@ -3,6 +3,7 @@ import type { Contract } from "../../data/types";
 import type { InstitutionSuggestion } from "../../data/local/suggestionsDb";
 import { createExcelPackageBlob, escapeExcelXml as xml } from "../../lib/excelExport";
 import { getContractFiscalYear } from "../../lib/contractDateFilters";
+import { normalizeInstitutionLocation } from "../../lib/institutions";
 import { formatFirstName, formatLastName } from "../../lib/format";
 import { normalizeSuggestionGrammarValue, stripSuggestionPrefix } from "../../lib/suggestionPrefixes";
 import { getContractPeriod } from "../contracts/contractPeriod";
@@ -95,9 +96,10 @@ export function createListExcelWorkbook(list: ContractList, contracts: Contract[
   ordered.forEach((contract, index) => {
     const number = index + 12;
     const institution = institutions.find(item => [item.label, item.labelFeminine].some(label => label && institutionKey(label) === institutionKey(contract.assignment)));
+    const department = institution && normalizeInstitutionLocation(institution).department;
     const [start, end] = listContractDates(contract);
     const values = [index + 1, formatLastName(contract.lastName), formatFirstName(contract.firstName), contract.nif ?? "", contract.ninu ?? "",
-      stripSuggestionPrefix(contract.position, "position"), stripSuggestionPrefix(contract.assignment, "institution"), institution?.department ?? "",
+      stripSuggestionPrefix(contract.position, "position"), stripSuggestionPrefix(contract.assignment, "institution"), department ?? "",
       listContractFormation(contract.position, salaryGrid), "", "", start, end, Math.round(contract.salaryNumber * 100) / 100, ""];
     const height = Math.max(38.25, ...values.map((value, col) => typeof value === "string" ? Math.ceil(value.length / Math.max(1, widths[col] - 3)) * 14 : 0));
     row(number, height, values.map((value, col) => cell(`${letters[col]}${number}`, value,

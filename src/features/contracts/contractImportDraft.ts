@@ -78,15 +78,29 @@ export async function saveContractImportDraft(workspaceId: string, userId: strin
 
 // Import progress changes one row; it never rewrites the pasted source or the other rows.
 export async function saveContractImportRow(workspaceId: string, userId: string, batchId: string, row: ContractImportEditableRow, options: { revision?: string | null; confirmContractId?: string; reportId?: string } = {}) {
+  return saveContractImportRows(workspaceId, userId, batchId, [{ row, confirmContractId: options.confirmContractId }], options);
+}
+
+export async function saveContractImportRows(workspaceId: string, userId: string, batchId: string,
+  receipts: { row: ContractImportEditableRow; confirmContractId?: string }[],
+  options: { revision?: string | null; reportId?: string } = {}) {
   const key = importDraftKey(workspaceId, userId, options.reportId);
   await withImportStorage(async store => {
+    const keys = receipts.map(({ row }) => importRowKey(key, row.id));
     const [identity, previous] = await Promise.all([
-      store.read<{ batchId: string; revision?: string }>(importDraftIdentityKey(key)), store.read<ContractImportEditableRow>(importRowKey(key, row.id))
+      store.read<{ batchId: string; revision?: string }>(importDraftIdentityKey(key)),
+      store.readMany<ContractImportEditableRow>(keys)
     ]);
-    if (identity?.batchId !== batchId || !previous || previous.contractId !== row.contractId || (options.revision !== undefined && (identity.revision ?? null) !== options.revision)) throw new ImportStorageConflictError();
-    const records: ImportRecord[] = [{ key: importRowKey(key, row.id), value: row }];
+    if (identity?.batchId !== batchId || (options.revision !== undefined && (identity.revision ?? null) !== options.revision)) {
+      throw new ImportStorageConflictError();
+    }
+    const records: ImportRecord[] = receipts.map(({ row }, i) => {
+      if (!previous[i] || previous[i]?.contractId !== row.contractId) throw new ImportStorageConflictError();
+      return { key: keys[i], value: row };
+    });
     if (options.reportId) records.push({ key: `${key}:change`, value: createId() });
-    await store.write(records, options.confirmContractId ? [`contract_import_request:${workspaceId}:${options.confirmContractId}`] : []);
+    await store.write(records, receipts.flatMap(({ confirmContractId }) =>
+      confirmContractId ? [`contract_import_request:${workspaceId}:${confirmContractId}`] : []));
   });
   if (options.reportId) notifyReportChange();
 }

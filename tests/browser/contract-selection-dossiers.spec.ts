@@ -51,6 +51,8 @@ test('removes a dossier only from its selected contracts across pages', async ({
   await expect(menu.getByRole('button', { name: 'Retirer du dossier Campagne' })).toHaveCount(0);
   await expect(menu.getByRole('button', { name: 'Retirer du dossier Archives' })).toBeEnabled();
   await page.reload();
+  await expect(card(25)).toBeVisible();
+  await page.getByRole('button', { name: 'Première page' }).click();
   await expect(card(0)).not.toContainText('Campagne');
   await expect(card(1)).toContainText('Campagne');
   await expect(card(2)).toContainText('Archives');

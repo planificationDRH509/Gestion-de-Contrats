@@ -4,7 +4,7 @@ import { overlayReferences, referenceWorkspace } from './referenceOverlay';
  * Stores addresses, positions (with default salaries), and institutions (per address area).
  */
 import { sqliteApiRequest } from "./sqliteApiClient";
-import { normalizeInstitution } from "../../lib/institutions";
+import { CENTRAL_OFFICE, normalizeInstitution } from "../../lib/institutions";
 import { getDataProvider } from "../dataProvider";
 
 const SUGGESTIONS_KEY = "contribution_suggestions_db";
@@ -413,10 +413,10 @@ function locationTermMatches(address: string, rawTerm: string): boolean {
  * values such as "Pétion Ville" and "petion-ville" still match.
  */
 export function getInstitutionAddressRankingBoost(
-  institution: Pick<InstitutionSuggestion, "addressKeywords"> &
-    Partial<Pick<InstitutionSuggestion, "department" | "commune">>,
+  institution: Pick<InstitutionSuggestion, "addressKeywords" | "department" | "commune" | "institutionType">,
   addressValue: string
 ): number {
+  if (institution.institutionType === CENTRAL_OFFICE) return 0;
   const address = normalizeLocation(addressValue);
   if (!address) return 0;
 
@@ -442,8 +442,11 @@ export function getInstitutionAddressRankingBoost(
 
 /** Build the location shown below an institution in autocomplete menus. */
 export function formatInstitutionLocation(
-  institution: Partial<Pick<InstitutionSuggestion, "department" | "commune">>
+  institution: Partial<Pick<InstitutionSuggestion, "label" | "department" | "commune" | "institutionType">>
 ): string | undefined {
+  if (institution.institutionType === CENTRAL_OFFICE) {
+    return normalizeInstitution(institution.label ?? "") === normalizeInstitution(CENTRAL_OFFICE) ? undefined : CENTRAL_OFFICE;
+  }
   const parts = [institution.commune?.trim(), institution.department?.trim()].filter(
     (part): part is string => Boolean(part)
   );

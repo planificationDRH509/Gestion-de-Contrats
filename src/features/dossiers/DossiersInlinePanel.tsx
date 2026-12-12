@@ -1,3 +1,4 @@
+import { useSessionState } from "../../lib/navigationState";
 import { AnimatedCount, ResultRows } from "../../app/ui/resultMotion";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -52,11 +53,11 @@ export function DossiersInlinePanel({ workspaceId, canManage, onDossierCreated, 
   const metrics = metricsQuery.data ?? {};
   const update = useUpdateDossier();
   const remove = useDeleteDossier();
-  const [view, setView] = useState<View>("active");
-  const [scope, setScope] = useState<Scope>("mine");
-  const [query, setQuery] = useState("");
-  const [sort, setSort] = useState<Sort>("recent");
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [view, setView] = useSessionState<View>("DossiersInlinePanel.view", "active");
+  const [scope, setScope] = useSessionState<Scope>("DossiersInlinePanel.scope", "mine");
+  const [query, setQuery] = useSessionState("DossiersInlinePanel.query", "");
+  const [sort, setSort] = useSessionState<Sort>("DossiersInlinePanel.sort", "recent");
+  const [selectedId, setSelectedId] = useSessionState<string | null>("DossiersInlinePanel.selectedId", null);
   const [form, setForm] = useState<Dossier | "create" | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState("");

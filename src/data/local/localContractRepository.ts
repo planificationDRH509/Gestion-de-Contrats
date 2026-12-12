@@ -10,7 +10,7 @@ import { bindContractMinister, migrateLegacyContract, readMinistersCache } from 
 import { numberToFrenchWords } from "../../lib/numberToFrenchWords";
 import { assertNoFiscalYearDuplicate } from "../contractIdentity";
 import { getStoredFiscalYear } from "../../features/settings/settingsApi";
-import { ContractRepository } from "../repositories/ContractRepository";
+import { ContractRepository, type ImportCreation, type ImportedCreation } from "../repositories/ContractRepository";
 import {
   Contract,
   ContractListParams,
@@ -242,6 +242,63 @@ export async function updateContractWithApplicantOffline(input: UpdateContractIn
   return updated;
 }
 
+function applyContractCreation(db: LocalDb, input: CreateContractInput): Contract {
+  const { skipFiscalYearDuplicate, ...values } = input;
+  input = values;
+  assertContractDuration(input.durationMonths);
+  input = readMinistersCache() || input.ministerId ? bindContractMinister(input) : migrateLegacyContract(input);
+  input = readDraftsCache() || input.draftId ? bindContractDraft(input) : migrateLegacyDraft(input);
+  input = { ...input, annee_fiscale: input.annee_fiscale || getStoredFiscalYear() };
+  assertNoFiscalYearDuplicate(input, db.contracts);
+  const timestamp = now();
+  const contract: Contract = {
+    ...input,
+    salaryText: numberToFrenchWords(input.salaryNumber),
+    firstName: formatFirstName(input.firstName),
+    lastName: formatLastName(input.lastName),
+    dossierId: resolveDossierId(db, input.workspaceId, input.dossierId),
+    id: input.id ?? createId(),
+    createdAt: timestamp,
+    modifiedAt: timestamp, updatedAt: timestamp,
+    auditHistory:
+      input.auditHistory ?? createContractAuditHistory(undefined, timestamp)
+  };
+  assertListStatus(db, contract, contract.status);
+  db.contracts.push(contract);
+  appendOutbox(db, input.workspaceId, "contract.create", { ...contract, ...(skipFiscalYearDuplicate ? { skipFiscalYearDuplicate: true } : {}) });
+  return contract;
+}
+
+/** Build on a private snapshot. A validation failure never publishes a partial group. */
+export async function importCreationsOffline(inputs: ImportCreation[]): Promise<ImportedCreation[] | null> {
+  const db = loadDb();
+  const queued = new Set<unknown>();
+  for (const item of db.outbox) {
+    if (item.syncedAt || (item.type !== "applicant.upsert" && !item.correctionPending)) continue;
+    queued.add(item.payload.nif);
+    queued.add(item.payload.id);
+    queued.add(item.payload.applicantId);
+  }
+  const saved: ImportedCreation[] = [];
+  try {
+    for (const { applicant: input, contract } of inputs) {
+      const independent = Boolean(input.nif && !queued.has(input.nif) && (!input.id || !queued.has(input.id)));
+      const applicant = applyApplicantOffline(db, input, independent);
+      queued.add(applicant.id);
+      queued.add(applicant.nif);
+      saved.push({ applicant, contract: applyContractCreation(db, bindContractDraft(bindContractMinister(contract))) });
+    }
+  } catch {
+    // The ordinary row path identifies the exact conflict and keeps the other rows.
+    return null;
+  }
+  saveDb(db);
+  saved.forEach(({ applicant }, i) => recordApplicantIdentityEdit(inputs[i].applicant, applicant, db));
+  await flushLocalDbWrites();
+  notifyOutboxQueued();
+  return saved;
+}
+
 export class LocalContractRepository implements ContractRepository {
   async list(params: ContractListParams): Promise<ContractListResult> {
     return readCachedContracts(params);
@@ -256,31 +313,10 @@ export class LocalContractRepository implements ContractRepository {
   }
 
   async create(input: CreateContractInput): Promise<Contract> {
-    const { skipFiscalYearDuplicate, ...values } = input;
-    input = values;
-    assertContractDuration(input.durationMonths);
-    input = readMinistersCache() || input.ministerId ? bindContractMinister(input) : migrateLegacyContract(input);
-    input = readDraftsCache() || input.draftId ? bindContractDraft(input) : migrateLegacyDraft(input);
-    input = { ...input, annee_fiscale: input.annee_fiscale || getStoredFiscalYear() };
     const db = loadDb();
-    assertNoFiscalYearDuplicate(input, db.contracts);
-    const timestamp = now();
-    const contract: Contract = {
-      ...input,
-      salaryText: numberToFrenchWords(input.salaryNumber),
-      firstName: formatFirstName(input.firstName),
-      lastName: formatLastName(input.lastName),
-      dossierId: resolveDossierId(db, input.workspaceId, input.dossierId),
-      id: input.id ?? createId(),
-      createdAt: timestamp,
-      modifiedAt: timestamp, updatedAt: timestamp,
-      auditHistory:
-        input.auditHistory ?? createContractAuditHistory(undefined, timestamp)
-    };
-    assertListStatus(db, contract, contract.status);
-    db.contracts.push(contract);
+    const contract = applyContractCreation(db, input);
     saveDb(db);
-    queueOutbox(input.workspaceId, "contract.create", { ...contract, ...(skipFiscalYearDuplicate ? { skipFiscalYearDuplicate: true } : {}) });
+    notifyOutboxQueued();
     await flushLocalDbWrites();
     return contract;
   }

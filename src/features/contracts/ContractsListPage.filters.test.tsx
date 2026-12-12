@@ -70,7 +70,7 @@ describe("contract list filters", () => {
     await userEvent.type(screen.getByRole("searchbox", { name: "Rechercher dans Utilisateurs" }), "marie");
     expect(screen.getAllByRole("checkbox")).toHaveLength(2);
     await userEvent.click(screen.getByRole("checkbox", { name: "Marie Jean (@marie)" }));
-    expectParams({ createdByIds: ["marie"], onlyMine: false, query: "Louis", durations: [6], dateFilterMode: "day", page: 1 });
+    await waitFor(() => expectParams({ createdByIds: ["marie"], onlyMine: false, query: "Louis", durations: [6], dateFilterMode: "day", page: 1 }));
     expect(screen.getByRole("button", { name: "Tous les contrats" })).toBeInTheDocument();
     await userEvent.clear(screen.getByRole("searchbox", { name: "Rechercher dans Utilisateurs" }));
     await userEvent.click(screen.getByRole("checkbox", { name: "Jean Pierre" }));
