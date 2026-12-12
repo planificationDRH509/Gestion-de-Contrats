@@ -26,9 +26,10 @@ const text = "NIF\tNom\tPrénom\tSexe\tAdresse\tTéléphone\tSalaire\tPoste\tAff
 const props = { isOpen: true, workspaceId: "w", currentUserId: "u", currentUserName: "User", dossiers: [], appUsers: [], existingContracts: [], onClose: vi.fn(), onImported: vi.fn() };
 afterEach(cleanup);
 beforeEach(() => { localStorage.clear(); vi.clearAllMocks(); mocks.registry = undefined; mocks.applicants = []; mocks.contracts = []; });
-async function paste(value = text) {
+async function paste(value = text, duration = "12") {
   fireEvent.change(screen.getByPlaceholderText("Collez les lignes copiées depuis Excel"), { target: { value } });
   await waitFor(() => expect(screen.getByLabelText("NIF, ligne 2")).toBeInTheDocument());
+  if (duration) fireEvent.change(screen.getByLabelText("Durée par défaut (mois)"), { target: { value: duration } });
 }
 async function renderModal(element = <ContractsImportModal {...props} />) {
   const view = render(element);
@@ -40,7 +41,7 @@ describe("import review", () => {
   it("requires a batch duration when the column is absent and preserves row overrides", async () => {
     mocks.mutate.mockResolvedValue({ contracts: [], failures: [] });
     await renderModal();
-    await paste(text.split("\n").map(line => line.slice(0, line.lastIndexOf("\t"))).join("\n"));
+    await paste(text.split("\n").map(line => line.slice(0, line.lastIndexOf("\t"))).join("\n"), "");
     const button = screen.getByRole("button", { name: "Importer 2 contrat(s)" });
     expect(button).toBeDisabled();
     fireEvent.change(screen.getByLabelText("Durée par défaut (mois)"), { target: { value: "7" } });
@@ -50,8 +51,25 @@ describe("import review", () => {
     await waitFor(() => expect(mocks.mutate).toHaveBeenCalled());
     expect(mocks.mutate.mock.calls[0][0].rows.map((row: Contract) => row.durationMonths)).toEqual([7, 4]);
     await waitFor(() => expect(document.querySelector("fieldset")).not.toBeDisabled());
-    await paste(text);
-    await waitFor(() => expect(screen.queryByLabelText("Durée par défaut (mois)")).toBeNull());
+    await paste(text, "");
+    await waitFor(() => expect(screen.getByLabelText("Durée par défaut (mois)")).toHaveValue(""));
+    expect(button).toBeDisabled();
+  });
+
+  it("requires a batch choice even with Excel durations and applies individual edits afterwards", async () => {
+    mocks.mutate.mockResolvedValue({ contracts: [], failures: [] });
+    await renderModal();
+    await paste(text.replace(/12$/, "8"), "");
+    const button = screen.getByRole("button", { name: "Importer 2 contrat(s)" });
+    expect(button).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Durée par défaut (mois)"), { target: { value: "6" } });
+    expect(screen.getByLabelText("Durée, ligne 2")).toHaveValue("6");
+    expect(screen.getByLabelText("Durée, ligne 3")).toHaveValue("6");
+    fireEvent.change(screen.getByLabelText("Durée, ligne 3"), { target: { value: "4" } });
+    fireEvent.click(button);
+    await waitFor(() => expect(mocks.mutate).toHaveBeenCalled());
+    expect(mocks.mutate.mock.calls[0][0].rows.map((row: Contract) => row.durationMonths)).toEqual([6, 4]);
+    await waitFor(() => expect(document.querySelector("fieldset")).not.toBeDisabled());
   });
 
   it("restores edits, selection and removed rows without rebuilding the pasted source", async () => {
@@ -131,6 +149,7 @@ describe("import review", () => {
     rows[0].importError = "Un contrat existe déjà pour le NIF dans l’année fiscale.";
     await saveContractImportDraft("w", "u", { clipboardText: text, mapping, editableRows: rows, selectedRowIds: rows.map(row => row.id), bulkField: "assignment", bulkValue: "", selectedDossierId: "", responsibleUserId: "u" });
     await renderModal(<ContractsImportModal {...props} />);
+    fireEvent.change(screen.getByLabelText("Durée par défaut (mois)"), { target: { value: "7" } });
     expect(screen.queryByText(/Un contrat existe déjà/)).not.toBeInTheDocument();
     expect(screen.getByLabelText("NIF, ligne 2")).not.toHaveAttribute("aria-invalid");
     expect(screen.getByRole("button", { name: "Importer 1 contrat(s)" })).toBeEnabled();
