@@ -16,7 +16,7 @@
 
 ## Import et synchronisation incrémentale
 
-Après le premier téléchargement, la vérification des NIF, des NINU et des contrats du même exercice utilise la base locale, même en ligne. Les créations simples sont enregistrées par groupes de 50 au maximum. Le journal précède l’enregistrement local et chaque ligne conserve son identifiant de reprise et son historique d’annulation. Les arbitrages de doublons restent individuels.
+Après le premier téléchargement, la vérification des NIF, des NINU et des contrats du même exercice utilise la base locale, même en ligne. L’application enregistre jusqu’à 200 créations simples par transaction locale et envoie jusqu’à 50 paires fiche-contrat par requête. Si la validation locale échoue, elle réduit les groupes à 50 avant de traiter les lignes problématiques individuellement. Le journal précède l’enregistrement local et chaque ligne conserve son identifiant de reprise et son historique d’annulation. Les arbitrages de doublons restent individuels.
 
 La migration `20261212041251_offline_import_batches_and_changes.sql` active les envois groupés et les téléchargements incrémentaux. Sur un serveur sans cette migration, le client utilise les envois individuels et la vérification de révision précédente. Après activation, la première synchronisation initialise le nouveau repère par un téléchargement complet.
 
@@ -52,7 +52,9 @@ Les contrats actifs (recherche, filtres, pagination et sélection multiple), ide
 
 Les créations et modifications courantes, imports, changements d’état/durée/dossier, suppressions récupérables, étiquettes, tâches et épingles sont enregistrés localement avant toute synchronisation. La réponse attend la persistance locale, pas le réseau. Les tâches déchiffrées et les référentiels en cache s’affichent pendant leur actualisation distante.
 
-La synchronisation vérifie la révision du serveur toutes les 30 secondes lorsque la page est visible, au retour de la connexion et à la réouverture de l’onglet. Elle ne retélécharge l’instantané que si nécessaire. Les modifications locales en attente, y compris leurs effets sur les contrats et les suppressions de tâches, sont conservées lors d’un téléchargement concurrent. Les conflits restent dans les files de synchronisation existantes.
+Lorsque la page est visible et que l’appareil est en ligne, l’application vérifie les changements toutes les 30 secondes. La vérification se déclenche aussi au retour de la connexion et à la réouverture de l’onglet.
+
+Les modifications indépendantes d’une même fiche, d’un contrat ou d’un dossier sont fusionnées en comparant chaque champ à sa valeur d’origine. Pour un même champ, la modification la plus récente l’emporte et le serveur garde sa valeur à égalité. Les changements de NIF ambigus nécessitent une résolution explicite. Le compteur inclut les opérations de l’espace, les tâches privées, les rapports d’import et les restrictions. Les données privées restent dans leur stockage distinct.
 
 Restent tributaires du serveur : première connexion, administration des comptes, premier chargement des données absentes du cache, pièces jointes et suppression définitive. Aucun nouveau libellé n’est ajouté dans l’interface.
 

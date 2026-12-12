@@ -1,21 +1,12 @@
 import { useState } from "react";
 import type { Contract } from "../../data/types";
+import { alertDocuments as documents } from "./contractAlertDocuments";
 import { documentAlertLabels, identifierAlertLabels, type DocumentAlert, type IdentifierAlert } from "../../lib/contractDocumentAlerts";
 import { ListDialog } from "../lists/ListDialog";
 import "../lists/lists.css";
 import "./contractAlerts.css";
 import { useUpdateContract } from "./contractsApi";
 
-const documents: { name: string; identifiers?: IdentifierAlert[] }[] = [
-  { name: "Matricule fiscal", identifiers: ["nif_invalid", "nif_name_mismatch"] },
-  { name: "Carte d’identification nationale", identifiers: ["ninu_invalid", "ninu_name_mismatch"] },
-  { name: "CV" },
-  { name: "Déclaration définitive d’impôt" },
-  { name: "Termes de référence" },
-  { name: "Permis de conduite" },
-  { name: "Diplôme" },
-  { name: "Licence" }
-];
 type AlertRow = { document: string; status: DocumentAlert["status"] | "" };
 
 export function alertsMenuLabel(count = 0) {

@@ -3,7 +3,7 @@ import { expect, it, vi } from "vitest";
 import { buildImportEditableRows, inferImportMapping, parsePastedContractTable, validateImportEditableRows } from "./contractImport";
 import { saveContractImportDraft } from "./contractImportDraft";
 import { listImportReports, loadReportSource, saveImportReport } from "./contractImportReport";
-import { holdReportEditor, synchronizeImportReports } from "./contractImportReportSync";
+import { holdReportEditor, pendingImportReports, synchronizeImportReports } from "./contractImportReportSync";
 
 type Remote = NonNullable<Parameters<typeof synchronizeImportReports>[1]>;
 type Record = Awaited<ReturnType<Remote["get"]>>;
@@ -31,8 +31,12 @@ it("backfills existing reports, retries a lost acknowledgement and preserves bot
   await saveImportReport(first.workspaceId, first.userId, { clipboardText, mapping, editableRows: rows,
     selectedRowIds: [], bulkField: "assignment", bulkValue: "", selectedDossierId: "", responsibleUserId: "owner",
     batchId: "batch", fiscalYear: "2026-2027" }, validateImportEditableRows(rows), "Lot");
+  expect(await pendingImportReports(first)).toBe(1);
+  expect(await pendingImportReports(second)).toBe(0);
   await expect(synchronizeImportReports(first, remote)).rejects.toThrow("connection lost");
+  expect(await pendingImportReports(first)).toBe(1);
   await synchronizeImportReports(first, remote);
+  expect(await pendingImportReports(first)).toBe(0);
   expect(remote.put).toHaveBeenCalledTimes(1);
   await synchronizeImportReports(second, remote);
   const [report] = await listImportReports(second.workspaceId, second.userId);
@@ -42,6 +46,7 @@ it("backfills existing reports, retries a lost acknowledgement and preserves bot
   }, null, report.id);
   await edit(first, "Jacmel");
   await edit(second, "Delmas");
+  expect(await pendingImportReports(second)).toBe(1);
   await synchronizeImportReports(first, remote);
   const release = holdReportEditor(second, report.id);
   await synchronizeImportReports(second, remote);
@@ -51,6 +56,7 @@ it("backfills existing reports, retries a lost acknowledgement and preserves bot
   await synchronizeImportReports(second, remote);
   await synchronizeImportReports(first, remote);
   expect([...server.values()].map(item => item.document.draft.editableRows[0].address).sort()).toEqual(["Delmas", "Jacmel"]);
+  expect(await pendingImportReports(second)).toBe(0);
   expect(await listImportReports(first.workspaceId, first.userId)).toHaveLength(2);
   expect((await loadReportSource(second.workspaceId, second.userId, report.id))?.editableRows[0].address).toBe("Jacmel");
   expect((await listImportReports(first.workspaceId, first.userId)).some(item => item.dossier.includes("copie en conflit"))).toBe(true);

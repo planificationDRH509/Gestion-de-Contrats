@@ -1,4 +1,3 @@
-import { outboxKeys } from "./outboxDependencies";
 import { newEditTimestamp } from "../latestEdit";
 import { applicantConflictMessage } from "../applicantConflict";
 import { numberToFrenchWords } from "../../lib/numberToFrenchWords";
@@ -14,7 +13,7 @@ import {
 } from "../types";
 import { createId } from "../../lib/uuid";
 import { formatFirstName, formatLastName } from "../../lib/format";
-import { loadDb, saveDb, selectDb, flushLocalDbWrites, type LocalDb } from "./localDb";
+import { commitImportReceipts, loadDb, saveDb, selectDb, flushLocalDbWrites, type ImportReceipt, type LocalDb } from "./localDb";
 import { appendOutbox, notifyOutboxQueued, queueOutbox } from "./localOutbox";
 import { updateListedContract } from "./localListRepository";
 
@@ -55,15 +54,28 @@ export function hasContractIdentityChangedSince(contract: Pick<Contract, "worksp
   return identityChangedSince(contract.workspaceId, "contract", contract.id, revision);
 }
 export function recordApplicantIdentityEdit(input: UpsertApplicantInput, applicant: Applicant, db: LocalDb) {
-  const revision = ++identityCacheRevision;
-  const ids = new Set([input.id, input.nif, applicant.id, applicant.nif].filter((id): id is string => Boolean(id)));
-  for (const id of ids) identityEditRevisions.set(identityCacheKey(input.workspaceId, "applicant", id), revision);
+  recordIdentityBatch(input.workspaceId, [input.id, input.nif, applicant.id, applicant.nif], db);
+}
+
+/** A committed group shares a single revision and a single scan of linked contracts. */
+export function recordIdentityBatch(workspaceId: string, keys: (string | null | undefined)[], db: LocalDb) {
+  const ids = new Set(keys.filter((id): id is string => Boolean(id)));
+  if (!ids.size) return;
+  const contractIds: string[] = [];
   for (const contract of db.contracts) {
-    if (contract.workspaceId === input.workspaceId &&
+    if (contract.workspaceId === workspaceId &&
       (contract.applicantId && ids.has(contract.applicantId) || contract.nif && ids.has(contract.nif))) {
-      identityEditRevisions.set(identityCacheKey(input.workspaceId, "contract", contract.id), revision);
+      contractIds.push(contract.id);
     }
   }
+  recordIdentityRevisions(workspaceId, ids, contractIds);
+}
+
+function recordIdentityRevisions(workspaceId: string, applicantIds: Set<string>, contractIds: string[]) {
+  if (!applicantIds.size) return;
+  const revision = ++identityCacheRevision;
+  for (const id of applicantIds) identityEditRevisions.set(identityCacheKey(workspaceId, "applicant", id), revision);
+  for (const id of contractIds) identityEditRevisions.set(identityCacheKey(workspaceId, "contract", id), revision);
 }
 
 /** An ACK also fences reads that began while the local edit was still pending. */
@@ -650,40 +662,8 @@ export function matchesWorkspace(params: ContractListParams, contract: Contract)
   return true;
 }
 
-/** Acknowledge only the exact operations sent. New edits may have replaced either ID in flight. */
-export async function acknowledgeImportGroup(workspaceId: string, receipts: {
-  applicantOp: string; contractOp: string; applicant: Applicant; contract: Contract;
-}[]) {
-  const db = loadDb();
-  const acknowledged = new Set(receipts.flatMap(row => [row.applicantOp, row.contractOp]));
-  const present = new Set(db.outbox.map(item => item.id));
-  db.outbox = db.outbox.filter(item => !acknowledged.has(item.id));
-  const pending = new Set<string>();
-  for (const item of db.outbox) {
-    if (item.syncedAt || item.workspaceId !== workspaceId) continue;
-    for (const key of outboxKeys(item)) pending.add(key);
-  }
-  const applicants = new Map<string, Applicant>();
-  const contracts = new Map<string, Contract>();
-  for (const row of receipts) {
-    if (!present.has(row.applicantOp) || !present.has(row.contractOp)) continue;
-    if (!hasPendingApplicant(db, row.applicant)) applicants.set(row.applicant.id, row.applicant);
-    if (applicants.has(row.applicant.id) && !pending.has(`${workspaceId}:contract:${row.contract.id}`)) {
-      contracts.set(row.contract.id, row.contract);
-    }
-  }
-  db.applicants = db.applicants.map(a => a.workspaceId === workspaceId ? applicants.get(a.id) ?? a : a);
-  db.contracts = db.contracts.map(c => {
-    if (c.workspaceId !== workspaceId) return c;
-    const synced = contracts.get(c.id);
-    if (synced) return synced;
-    const person = applicants.get(c.applicantId || c.nif || "");
-    return person ? { ...c, firstName: person.firstName, lastName: person.lastName, gender: person.gender,
-      ninu: person.ninu, address: person.address } : c;
-  });
-  db.syncMetadata[workspaceId] = { ...db.syncMetadata[workspaceId], lastSyncedAt: now(),
-    lastError: db.outbox.find(item => item.workspaceId === workspaceId && !item.syncedAt && item.lastError)?.lastError ?? null };
-  saveDb(db);
-  for (const applicant of applicants.values()) recordApplicantIdentityEdit(applicant, applicant, db);
+export async function acknowledgeImportGroup(workspaceId: string, receipts: ImportReceipt[]) {
+  const { applicantIds, contractIds } = commitImportReceipts(workspaceId, receipts, now());
+  recordIdentityRevisions(workspaceId, applicantIds, contractIds);
   await flushLocalDbWrites();
 }

@@ -46,8 +46,8 @@ beforeEach(async () => {
   await flushLocalDbWrites();
 });
 
-it("checks the local fiscal year first, commits once per 50 creations, then uploads ordered pairs on reconnect", async () => {
-  const data = input(52);
+it("checks the local fiscal year first, commits 200 locally and uploads ordered groups of 50 on reconnect", async () => {
+  const data = input(202);
   const previous = { ...data.rows[0], id: "old", workspaceId, applicantId: data.rows[0].nif, status: "saisie" as const,
     annee_fiscale: data.fiscalYear, createdAt: stamp, updatedAt: stamp };
   replaceWorkspaceCache(workspaceId, { contracts: [previous], applicants: [], dossiers: [], tags: [] });
@@ -57,10 +57,10 @@ it("checks the local fiscal year first, commits once per 50 creations, then uplo
   const result = await runContractImport(provider, data);
   window.removeEventListener("contribution-offline-sync", queued);
   expect(result.skipped.map(row => row.contractId)).toEqual(["c0"]);
-  expect(result.contracts).toHaveLength(51);
+  expect(result.contracts).toHaveLength(201);
   expect(queued).toHaveBeenCalledTimes(2);
   await refreshLocalDb();
-  expect(getPendingOutbox()).toHaveLength(102);
+  expect(getPendingOutbox()).toHaveLength(402);
   expect((await loadImportBatch(workspaceId, userId, batchId))?.entries.map(row => row.after?.id))
     .toEqual(data.rows.slice(1).map(row => row.contractId));
   expect(mock.from).not.toHaveBeenCalled();
@@ -69,11 +69,26 @@ it("checks the local fiscal year first, commits once per 50 creations, then uplo
   mock.rpc.mockImplementation(async (_, body) => ack(body.p_rows));
   await syncSupabaseOutbox();
   expect(mock.rpc.mock.calls.map(([name, body]) => [name, body.p_rows.length])).toEqual([
-    ["sync_import_creations", 50], ["sync_import_creations", 1]
+    ["sync_import_creations", 50], ["sync_import_creations", 50],
+    ["sync_import_creations", 50], ["sync_import_creations", 50], ["sync_import_creations", 1]
   ]);
   await refreshLocalDb();
   expect(getPendingOutbox()).toEqual([]);
-  expect(loadDb().contracts.filter(c => c.workspaceId === workspaceId)).toHaveLength(52);
+  expect(loadDb().contracts.filter(c => c.workspaceId === workspaceId)).toHaveLength(202);
+});
+
+it("narrows a rejected group without losing IDs or duplicating the journal", async () => {
+  const data = input(65);
+  const fixture = createSupabaseProvider();
+  const save = vi.fn(fixture.contracts.importCreations!).mockResolvedValueOnce(null);
+  fixture.contracts.importCreations = save;
+  const result = await runContractImport(fixture, data);
+  expect(save.mock.calls.map(([group]) => group.length)).toEqual([65, 50, 15]);
+  expect(result.contracts.map(row => row.id)).toEqual(data.rows.map(row => row.contractId));
+  expect((await loadImportBatch(workspaceId, userId, batchId))?.entries.map(row => row.after?.id))
+    .toEqual(data.rows.map(row => row.contractId));
+  expect((await loadImportRequests(workspaceId)).size).toBe(0);
+  expect(getPendingOutbox()).toHaveLength(130);
 });
 
 it("recovers every saved ID after a receipt failure and preserves the complete undo history", async () => {
@@ -203,6 +218,21 @@ const changed = (cursor: string, changes: unknown[], more = false) => ({ error: 
 const person = { workspace_id: workspaceId, nif: "id1", prenom: "Jean", nom: "LOUIS", created_at: stamp };
 const deal = { id_contrat: "c", workspace_id: workspaceId, nif: person.nif, identification: person, titre: "Agent",
   salaire_en_chiffre: 123, duree_contrat: 6, created_at: stamp, status: "saisie", annee_fiscale: "2026-2027" };
+it("checks an idle cursor without rewriting recently saved records", async () => {
+  online(true);
+  const recent = new Date(Date.now() - 5_000).toISOString();
+  setWorkspaceSyncMetadata(workspaceId, { lastSyncedAt: recent });
+  await flushLocalDbWrites();
+  mock.rpc.mockResolvedValueOnce(changed("v2:abc:1", []));
+  const writes = vi.spyOn(IDBObjectStore.prototype, "put");
+  try {
+    await expect(syncSupabaseWorkspace(workspaceId, { verify: true })).resolves.toBe(false);
+    expect(mock.rpc).toHaveBeenCalledTimes(1);
+    expect(loadDb().syncMetadata[workspaceId].lastSyncedAt).toBe(recent);
+    expect(writes).not.toHaveBeenCalled();
+  } finally { writes.mockRestore(); }
+});
+
 it("applies paginated changes only after the last page and handles trash and hard deletion", async () => {
   online(true);
   const page1 = changed("v2:abc:2", [["applicants","id1",person]],true);

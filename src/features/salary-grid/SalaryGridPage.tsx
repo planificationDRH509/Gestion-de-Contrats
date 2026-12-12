@@ -71,8 +71,8 @@ export function SalaryGridPage() {
       setRemoving(null);
     } catch (e) { setFailure(e instanceof Error ? e.message : 'Suppression impossible.'); }
   }
-  return <section className="salary-grid-page">
-    <div className="salary-grid-heading"><h1>Grille Salariale</h1>{can('settings.manage') && <button className="btn btn-primary" onClick={() => edit({id:crypto.randomUUID(), masculine:'',feminine:'',category:'Personnel administratif',jobType:'Technique',salaries:[],aliases:[],source:'',sourceRows:[],notes:'',active:true,version:0})}>Ajouter un titre</button>}</div>
+  return <section className="page-container salary-grid-page">
+    <div className="section-header salary-grid-heading"><h1 className="section-title">Grille Salariale</h1>{can('settings.manage') && <button className="btn btn-primary" onClick={() => edit({id:crypto.randomUUID(), masculine:'',feminine:'',category:'Personnel administratif',jobType:'Technique',salaries:[],aliases:[],source:'',sourceRows:[],notes:'',active:true,version:0})}>Ajouter un titre</button>}</div>
     <div className="salary-grid-toolbar">
       <input className="input" aria-label="Rechercher un titre" placeholder="Rechercher un titre" value={search} onChange={e => setSearch(e.target.value)} />
       <select className="input" aria-label="Type de personnel" value={category} onChange={e => setCategory(e.target.value)}><option value="">Tous les types</option>{categories.map(c => <option key={c}>{c}</option>)}</select>
@@ -80,7 +80,7 @@ export function SalaryGridPage() {
     </div>
     {isLoading && <p role="status">Chargement…</p>}
     {error && <div role="alert">Grille indisponible. <button className="btn" onClick={() => void refetch()}>Réessayer</button></div>}
-    <div className="salary-grid-table"><table><thead><tr><th>Titre</th><th className="salary-grid-level-cell">Niveau</th><th>Salaires (HTG)</th><th>Type de personnel</th><th>Type de poste</th><th>Modèle de contrat</th><th>Statut</th>{canManage && <th aria-label="Actions" />}</tr></thead><ResultRows as="tbody" empty={!isLoading && <tr><td colSpan={canManage ? 8 : 7}>Aucun titre</td></tr>}>
+    <div className="salary-grid-table"><table><thead><tr><th>Titre</th><th className="salary-grid-level-cell">Niveau</th><th>Salaires (HTG)</th><th>Type de personnel</th><th>Type de poste</th><th>Modèle de contrat</th><th>Statut</th>{canManage && <th className="catalog-actions-cell" aria-label="Actions" />}</tr></thead><ResultRows as="tbody" empty={!isLoading && <tr><td colSpan={canManage ? 8 : 7}>Aucun titre</td></tr>}>
       {groups.flatMap(group => {
         const span = group.rows.length;
         const firstEntry = group.rows[0].entry;
@@ -97,8 +97,8 @@ export function SalaryGridPage() {
             {index === 0 && <><td rowSpan={span}>{group.category}</td><td rowSpan={span}>{group.jobType}</td></>}
             {(!sameDraft || index === 0) && <td rowSpan={sameDraft ? span : 1}>{CONTRACT_DRAFTS_2026.find(draft => draft.id === salaryDraftId(entry))?.name}</td>}
             {(!sameStatus || index === 0) && <td rowSpan={sameStatus ? span : 1}>{entry.active ? 'Actif' : 'À valider / inactif'}</td>}
-            {canManage && <td><div className="salary-grid-row-actions">
-              <button className="btn" aria-label={`Modifier ${entry.masculine}`} onClick={() => edit(entry)}>Modifier</button>
+            {canManage && <td className="catalog-actions-cell"><div className="catalog-row-actions">
+              <button className="btn" aria-label={`Modifier ${entry.masculine}`} onClick={() => edit(entry)}><span className="material-symbols-rounded" aria-hidden="true">edit</span><span>Modifier</span></button>
               <button type="button" className="btn salary-grid-delete" aria-label={`Supprimer ${entry.masculine}`} title="Supprimer le titre" onClick={() => { setRemoving(entry); setFailure(''); }}><span className="material-symbols-rounded" aria-hidden="true">delete</span></button>
             </div></td>}
           </tr>

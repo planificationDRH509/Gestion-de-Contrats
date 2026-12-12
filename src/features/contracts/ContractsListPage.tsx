@@ -1,8 +1,10 @@
 import type { ContractCursor, ReturnRow } from "./ContractPager";
+import { ContractExtraFilters, extraFilterChips } from "./ContractExtraFilters";
+import { contractExtraMatcher, emptyExtraFilters, invertContractMatches, salaryBounds, type ExtraFilters } from "./contractFilterCriteria";
 import { useContractSelection } from "./useContractSelection";
 import { NavigationScope, useSessionState } from "../../lib/navigationState";
 import { AnimatedCount, ResultRows, useSearchSnapshot } from "../../app/ui/resultMotion";
-import { X } from "lucide-react";
+import { ArrowLeftRight, X } from "lucide-react";
 import { restrictionWarning, useRestrictions } from "../restrictions/RestrictionRegistry";
 import { contractMandateWarning } from "./ContractMandateAlert";
 import { useFiscalYearFilter } from "../../lib/useFiscalYearFilter";
@@ -16,7 +18,7 @@ import { LEGACY_DRAFT } from "../../lib/drafts";
 import { resolveContractDraft } from "./contractDraftSelection";
 import { memo, useContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../auth/auth";
 import {
   fetchContractsList,
@@ -207,6 +209,8 @@ function ContractResults({ dossier, owner }: { dossier?: string; owner: string }
   const [selectedUserIds, setSelectedUserIds] = useSessionState<string[]>("ContractsListPage.selectedUserIds", []);
   const [selectedDepartments, setSelectedDepartments] = useSessionState<string[]>("ContractsListPage.selectedDepartments", []);
   const [selectedCommunes, setSelectedCommunes] = useSessionState<string[]>("ContractsListPage.selectedCommunes", []);
+  const [extra, setExtra] = useSessionState("ContractsListPage.extraFilters", emptyExtraFilters);
+  const [invertFilters, setInvertFilters] = useSessionState("ContractsListPage.invertFilters", false);
   const [showAdvancedFilters, setShowAdvancedFilters] = useSessionState("ContractsListPage.showAdvancedFilters", false);
   const [query, setQuery] = useSessionState("ContractsListPage.query", "");
   const [debouncedQuery, setDebouncedQuery] = useState(query);
@@ -312,7 +316,8 @@ function ContractResults({ dossier, owner }: { dossier?: string; owner: string }
   }
 
   const positionsData = useMemo(() => gridPositions(salaryGrid), [salaryGrid]);
-  const { data: institutionsData = [], isLoading: loadingInstitutions } = useInstitutions(workspaceId);
+  const institutionsQuery = useInstitutions(workspaceId);
+  const { data: institutionsData = [], isLoading: loadingInstitutions } = institutionsQuery;
   const { rules: institutionPrepositions } = useInstitutionPrepositions();
   const { data: addressesData = [] } = useAddresses(workspaceId);
 
@@ -404,21 +409,93 @@ function ContractResults({ dossier, owner }: { dossier?: string; owner: string }
     workspaceId
   ]);
 
-  const result = useContractsList(queryParams);
-  const { isLoading, isFetching } = result;
-  const filteredData = result.isPlaceholderData ? undefined : result.data;
-  const wider = useWiderContractSearch(queryParams, filteredData, query);
+  const { data: dossiers = [] } = useDossiersList(workspaceId);
+  const { data: dossierMetrics = {} } = useDossierContractMetrics(workspaceId);
+  const { data: tags = [] } = useTags(workspaceId);
+  const { data: appUsers = [] } = useAppUsers();
+
+  const userFilterOptions = useMemo(() => {
+    const names = appUsers.map(u => u.fullName.trim() || u.username);
+    return appUsers.map((u, index) => ({
+      id: u.id,
+      label: names.filter(name => name === names[index]).length > 1
+        ? `${names[index]} (@${u.username})` : names[index]
+    })).sort((a, b) => a.label.localeCompare(b.label, "fr"));
+  }, [appUsers]);
+  const userFilterLabel = useCallback((id: string) =>
+    userFilterOptions.find(option => option.id === id)?.label ?? "Utilisateur inconnu",
+  [userFilterOptions]);
+
+  function changeExtra(patch: Partial<ExtraFilters>) {
+    setExtra(previous => ({ ...previous, ...patch }));
+    setPage(1);
+  }
+
+  const extraChips = extraFilterChips(extra);
+  const hasExtra = extraChips.length > 0;
+  const listFilterCount = [selectedAssignments, selectedDepartments, selectedCommunes, selectedPositions,
+    selectedDurations, selectedUserIds, selectedLotIds].filter(values => values.length).length
+    + Number(statusFilter !== "all") + Number(dateFilterMode !== "all");
+  const hasListFilters = Boolean(listFilterCount || dossierFilterId || tagFilterId || query.trim());
+  const canInvert = hasListFilters || hasExtra;
+  const inverted = canInvert && invertFilters;
+  useEffect(() => {
+    if (!canInvert && invertFilters) setInvertFilters(false);
+  }, [canInvert, invertFilters, setInvertFilters]);
+
+  const needsAll = hasExtra || inverted;
+  const extraKey = needsAll ? JSON.stringify({ extra: hasExtra ? extra : undefined, inverted }) : undefined;
+  const missingReference = extra.restrictions && !restrictions.downloaded ? "Liste de restriction indisponible."
+    : extra.salaryMode === "outside" && !salaryGridData ? "Grille salariale indisponible."
+    : inverted && selectedLotIds.length && !listsQuery.data ? "Lots indisponibles."
+    : inverted && (selectedDepartments.length || selectedCommunes.length) && !institutionsQuery.data
+      ? "Institutions indisponibles." : undefined;
+
+  // Use the same positive query as normal, including lots, linked locations and search.
+  const listParams = needsAll ? { ...queryParams, page: 1, all: true } : queryParams;
+  const result = useContractsList(listParams);
+  // With only extra criteria the positive query already contains the whole year.
+  const yearParams = {
+    workspaceId, userId, onlyMine: !showAll, fiscalYear: fiscalYearFilter, sort,
+    pinnedIds: pinnedContracts.ids, page: 1, pageSize, all: true
+  };
+  const yearQueries = inverted && hasListFilters ? [{
+    queryKey: ["contracts", yearParams],
+    queryFn: () => fetchContractsList(yearParams),
+    networkMode: "always" as const
+  }] : [];
+  const [yearResult] = useQueries({ queries: yearQueries });
+  const isLoading = result.isLoading || Boolean(yearResult?.isLoading);
+  const isFetching = result.isFetching || Boolean(yearResult?.isFetching);
+  const isError = result.isError || Boolean(yearResult?.isError);
+  const baseData = result.isPlaceholderData || missingReference || (yearResult && !yearResult.data)
+    ? undefined : result.data;
+  const yearData = yearResult?.data;
+  const scopedItems = useMemo(() => {
+    if (!needsAll || !baseData) return;
+    const { invalidMin, invalidMax } = salaryBounds(extra);
+    if (invalidMin || invalidMax) return [];
+    const matches = hasExtra ? baseData.items.filter(contractExtraMatcher(extra, {
+      restrictions: restrictions.byNif, grid: salaryGridData
+    })) : baseData.items;
+    return inverted ? invertContractMatches((yearData ?? baseData).items, matches) : matches;
+  }, [baseData, needsAll, hasExtra, extra, restrictions.byNif, salaryGridData, inverted, yearData]);
+  const filteredData = useMemo(() => scopedItems ? {
+    items: scopedItems.slice((page - 1) * pageSize, page * pageSize), total: scopedItems.length, page, pageSize
+  } : baseData, [baseData, scopedItems, page, pageSize]);
+  const wider = useWiderContractSearch(queryParams, filteredData, query, scopedItems, extraKey);
+  const allMatches = wider.allItems ?? scopedItems;
   const selectionScope = JSON.stringify({
     query: query.trim(), showAll, selectedUserIds, statusFilter, dossierFilterId, selectedLotIds,
     fiscalYearFilter, dateFilterMode, day: queryParams.dateFilterDate, start: queryParams.dateFilterStart,
     end: queryParams.dateFilterEnd, tagFilterId, selectedAssignments, selectedDepartments, selectedCommunes,
-    selectedPositions, selectedDurations, expanded: wider.expanded
+    selectedPositions, selectedDurations, extraKey, expanded: wider.expanded
   });
   const filtersLoading = (selectedLotIds.length && !listsQuery.data) ||
     ((selectedCommunes.length || selectedDepartments.length) && loadingInstitutions);
-  const [selected, setSelected, verifyingSelection] = useContractSelection(selectionScope, queryParams, wider.expanded,
-    wider.allItems, Boolean(filteredData && !isFetching && !filtersLoading
-      && query.trim() === search.trim()), result.dataUpdatedAt);
+  const [selected, setSelected, verifyingSelection] = useContractSelection(selectionScope, queryParams, wider.expanded || needsAll,
+    allMatches, Boolean(filteredData && !isFetching && !filtersLoading
+      && query.trim() === search.trim()), Math.max(result.dataUpdatedAt ?? 0, yearResult?.dataUpdatedAt ?? 0));
   useEffect(() => () => listPrintRequest.current?.abort(), [selected, workspaceId]);
   useLayoutEffect(() => {
     setSelectingResults(false);
@@ -426,8 +503,9 @@ function ContractResults({ dossier, owner }: { dossier?: string; owner: string }
   }, [selectionScope, selected]);
   useLayoutEffect(() => { setContextMenu(null); }, [selectionScope]);
   const { data, pending } = useSearchSnapshot(
-    { data: wider.data, isFetching, isPlaceholderData: result.isPlaceholderData, isError: result.isError },
-    JSON.stringify(queryParams), workspaceId + "/" + userId, query.trim() !== search.trim()
+    { data: wider.data, isFetching, isPlaceholderData: result.isPlaceholderData, isError },
+    JSON.stringify({ ...queryParams, extraKey }),
+    JSON.stringify([workspaceId, userId, inverted, inverted ? fiscalYearFilter : undefined]), query.trim() !== search.trim()
   );
   const { data: privateTasks = [] } = usePrivateTasks();
   const privateTasksByNif = useMemo(
@@ -462,14 +540,14 @@ function ContractResults({ dossier, owner }: { dossier?: string; owner: string }
   useEffect(() => {
     // Prioritize refreshing the visible cached page before using the network
     // for speculative work.
-    if (!wider.expanded && !pending && !isFetching && filteredData && filteredData.page * filteredData.pageSize < filteredData.total) {
+    if (!needsAll && !wider.expanded && !pending && !isFetching && filteredData && filteredData.page * filteredData.pageSize < filteredData.total) {
       const nextPageParams = { ...queryParams, page: page + 1 };
       queryClient.prefetchQuery({
         queryKey: ["contracts", nextPageParams],
         queryFn: () => fetchContractsList(nextPageParams),
       });
     }
-  }, [filteredData, isFetching, pending, page, queryParams, queryClient, wider.expanded]);
+  }, [filteredData, isFetching, pending, page, queryParams, queryClient, wider.expanded, needsAll]);
 
   const printJob = usePrintJob();
   const assignToDossier = useAssignContractsToDossier();
@@ -480,11 +558,6 @@ function ContractResults({ dossier, owner }: { dossier?: string; owner: string }
   const updateContractComment = useUpdateContractComment();
   const createTag = useCreateTag();
   const changeTag = useChangeContractTagAssignments();
-  const { data: dossiers = [] } = useDossiersList(workspaceId);
-  const { data: dossierMetrics = {} } = useDossierContractMetrics(workspaceId);
-  const { data: tags = [] } = useTags(workspaceId);
-  const { data: appUsers = [] } = useAppUsers();
-
   const userMap = useMemo(() => {
     const map: Record<string, string> = {};
     appUsers.forEach(u => {
@@ -492,18 +565,6 @@ function ContractResults({ dossier, owner }: { dossier?: string; owner: string }
     });
     return map;
   }, [appUsers]);
-
-  const userFilterOptions = useMemo(() => {
-    const names = appUsers.map(u => u.fullName.trim() || u.username);
-    return appUsers.map((u, index) => ({
-      id: u.id,
-      label: names.filter(name => name === names[index]).length > 1
-        ? `${names[index]} (@${u.username})` : names[index]
-    })).sort((a, b) => a.label.localeCompare(b.label, "fr"));
-  }, [appUsers]);
-  const userFilterLabel = useCallback((id: string) =>
-    userFilterOptions.find(option => option.id === id)?.label ?? "Utilisateur inconnu",
-  [userFilterOptions]);
 
   const items = data?.items ?? [];
   const rowRef = useRef<HTMLDivElement>(null);
@@ -530,8 +591,8 @@ function ContractResults({ dossier, owner }: { dossier?: string; owner: string }
   function openResult(id: string, edit = false) {
     if (!data) return;
     const cursor: ContractCursor = {
-      params: queryParams, ids: (wider.allItems ?? items).map(item => item.id),
-      page: data.page, total: data.total, expanded: Boolean(wider.allItems), dossier
+      params: queryParams, ids: (allMatches ?? items).map(item => item.id),
+      page: data.page, total: data.total, expanded: Boolean(allMatches), dossier
     };
     setReturnRow({ id, page: data.page, moved: false });
     navigate(`/app/contrats/${id}${edit ? "/modifier" : ""}`, { state: { cursor, owner } });
@@ -617,28 +678,16 @@ function ContractResults({ dossier, owner }: { dossier?: string; owner: string }
     Boolean(dateFilterStart) &&
     Boolean(dateFilterEnd) &&
     dateFilterStart > dateFilterEnd;
-  const advancedFilterCount = [selectedAssignments, selectedDepartments, selectedCommunes, selectedPositions, selectedDurations, selectedUserIds, selectedLotIds]
-    .filter(values => values.length > 0).length + Number(statusFilter !== "all") + Number(dateFilterMode !== "all") + Number(fiscalYearFilter !== currentFiscalYear);
+  const advancedFilterCount = extraChips.length + listFilterCount + Number(fiscalYearFilter !== currentFiscalYear);
   const isTodayFilterActive = dateFilterMode === "day" && dateFilterDate === getTodayDateInputValue();
-  const hasActiveFilters =
-    statusFilter !== "all" ||
-    Boolean(dossierFilterId) ||
-    selectedLotIds.length > 0 ||
-    Boolean(tagFilterId) ||
-    dateFilterMode !== "all" ||
-    fiscalYearFilter !== currentFiscalYear ||
-    query.trim().length > 0 ||
-    selectedAssignments.length > 0 ||
-    selectedPositions.length > 0 ||
-    selectedDurations.length > 0 ||
-    selectedUserIds.length > 0 ||
-    selectedDepartments.length > 0 ||
-    selectedCommunes.length > 0;
-  const hasFilterChips = Boolean(dossierFilterId || tagFilterId) ||
+  const hasActiveFilters = canInvert || fiscalYearFilter !== currentFiscalYear;
+  const hasFilterChips = hasExtra || Boolean(dossierFilterId || tagFilterId) ||
     [selectedAssignments, selectedPositions, selectedDurations, selectedDepartments, selectedCommunes, selectedUserIds, selectedLotIds]
       .some(values => values.length > 0);
 
   function clearFilters() {
+    setInvertFilters(false);
+    setExtra(emptyExtraFilters);
     const today = getTodayDateInputValue();
     setStatusFilter("all");
     setDossierFilterId(null);
@@ -693,11 +742,11 @@ function ContractResults({ dossier, owner }: { dossier?: string; owner: string }
     setSelectingResults(true);
     setActionError(null);
     try {
-      const matchingItems = wider.allItems ?? (await fetchContractsList({ ...queryParams, page: 1, all: true })).items;
+      const matchingItems = allMatches ?? (await fetchContractsList({ ...queryParams, page: 1, all: true })).items;
       if (request.signal.aborted) return;
       const ids = Array.from(new Set(matchingItems.map(contract => contract.id)));
       if (ids.length !== data.total) {
-        void queryClient.invalidateQueries({ queryKey: ["contracts", queryParams], exact: true });
+        void queryClient.invalidateQueries({ queryKey: ["contracts", listParams], exact: true });
         throw new Error("Le nombre de résultats a changé.");
       }
       if (document.activeElement === button) selectPageCheckbox.current?.focus();
@@ -1425,6 +1474,21 @@ function ContractResults({ dossier, owner }: { dossier?: string; owner: string }
                   <span className="material-symbols-rounded">tune</span><span>Filtres</span>
                   {advancedFilterCount > 0 && <span className="contract-filter-count">{advancedFilterCount}</span>}
                 </button>
+                <button
+                  type="button"
+                  className="toolbar-action-button contracts-invert-button"
+                  aria-label="Inverser les filtres"
+                  title={inverted ? "Rétablir les filtres" : "Inverser les filtres"}
+                  aria-pressed={inverted}
+                  disabled={!canInvert}
+                  onClick={() => {
+                    setInvertFilters(!inverted);
+                    setPage(1);
+                    setContextMenu(null);
+                  }}
+                >
+                  <ArrowLeftRight size={18} aria-hidden="true" />
+                </button>
               </div>
               {hasActiveFilters && (
                 <button
@@ -1518,6 +1582,7 @@ function ContractResults({ dossier, owner }: { dossier?: string; owner: string }
                 selectedValues={linkedLocationFilters.institution.values}
                 onChange={values => changeLocationFilter("institution", values)}
                 placeholder="Toutes les institutions"
+                compactPlaceholder={isMobile ? "Toutes" : undefined}
                 searchable
               />
               <MultiSelectDropdown
@@ -1529,6 +1594,7 @@ function ContractResults({ dossier, owner }: { dossier?: string; owner: string }
                 selectedValues={linkedLocationFilters.department.values}
                 onChange={values => changeLocationFilter("department", values)}
                 placeholder="Tous les départements"
+                compactPlaceholder={isMobile ? "Tous" : undefined}
               />
               <MultiSelectDropdown
                 fullWidth
@@ -1539,6 +1605,7 @@ function ContractResults({ dossier, owner }: { dossier?: string; owner: string }
                 selectedValues={linkedLocationFilters.commune.values}
                 onChange={values => changeLocationFilter("commune", values)}
                 placeholder="Toutes les communes"
+                compactPlaceholder={isMobile ? "Toutes" : undefined}
                 searchable
               />
               <MultiSelectDropdown
@@ -1548,12 +1615,23 @@ function ContractResults({ dossier, owner }: { dossier?: string; owner: string }
                 selectedValues={selectedPositions}
                 onChange={(values) => { setSelectedPositions(values); setPage(1); }}
                 placeholder="Toutes les fonctions"
+                compactPlaceholder={isMobile ? "Toutes" : undefined}
                 searchable
               />
+              <ContractExtraFilters filters={extra} change={changeExtra}
+                restrictionRows={restrictions.rows} restrictionsReady={restrictions.downloaded}
+                gridReady={Boolean(salaryGridData)} />
               </div>
             )}
             {hasFilterChips && (
               <div className="contracts-active-filters" aria-label="Filtres actifs">
+              {extraChips.map(chip => (
+                <button type="button" className="badge filter-pill" key={chip.label}
+                  title={"Retirer le filtre · " + chip.label} onClick={() => changeExtra(chip.clear)}>
+                  <span className="contract-filter-chip-text">{chip.label}</span>
+                  <span className="material-symbols-rounded" aria-hidden="true">close</span>
+                </button>
+              ))}
               {selectedLotIds.length > 0 && (
                 <button type="button" className="badge filter-pill" title="Retirer le filtre par lot"
                   onClick={() => { setSelectedLotIds([]); setPage(1); }}>
@@ -1698,7 +1776,9 @@ function ContractResults({ dossier, owner }: { dossier?: string; owner: string }
 
           {/* Bulk actions bar removed from here and moved to bottom as floating overlay */}
 
-          {isLoading && !data ? (
+          {missingReference ? (
+            <div className="empty-state" role="status">{missingReference}</div>
+          ) : isLoading && !data ? (
             <div className="empty-state">Chargement en cours…</div>
           ) : (
             <div className="contracts-list" aria-busy={pending} ref={node => { if (node) node.inert = pending; }}>
@@ -2056,7 +2136,7 @@ function ContractResults({ dossier, owner }: { dossier?: string; owner: string }
                     );
                   })}
               </ResultRows>
-              {query.trim() && query.trim() === search.trim() && filteredData && !pending && !result.isError && (
+              {!inverted && query.trim() && query.trim() === search.trim() && filteredData && !pending && !isError && (
                 <div className="contracts-search-more">
                   <button
                     type="button"

@@ -1,3 +1,4 @@
+import { outboxKeys } from "./outboxDependencies";
 import { migrateLegacyDraft } from "../../lib/drafts";
 import { withBrowserLock } from "../../lib/browserLock";
 import { migrateLegacyContract } from "../../features/settings/ministersCache";
@@ -438,6 +439,67 @@ export function appendLocalPin(item: OutboxItem & { type: "pin.set" }) {
   const current = getMemoryDb();
   const snapshot = { ...current, outbox: [...current.outbox, cloneValue(item)] };
   commitLocalSnapshot(snapshot, false, new Set([`outbox:${item.id}`]));
+}
+
+export type ImportReceipt = { applicantOp: string; contractOp: string; applicant: Applicant; contract: Contract };
+
+/** Only replace the rows confirmed by the server. A newer operation can replace
+ * either ID in flight. Keep the old snapshot immutable for IndexedDB merging. */
+export function commitImportReceipts(workspaceId: string, receipts: ImportReceipt[], lastSyncedAt: string) {
+  const db = getMemoryDb();
+  const acknowledged = new Set(receipts.flatMap(row => [row.applicantOp, row.contractOp]));
+  const present = new Set(db.outbox.map(item => item.id));
+  const outbox = db.outbox.filter(item => !acknowledged.has(item.id));
+  const pending = new Set<string>();
+  const pendingIdentities = new Set<unknown>();
+  for (const item of outbox) {
+    if (item.syncedAt || item.workspaceId !== workspaceId) continue;
+    if (item.type.startsWith("applicant.")) {
+      pendingIdentities.add(item.payload.id);
+      pendingIdentities.add(item.payload.nif);
+    }
+    for (const key of outboxKeys(item)) pending.add(key);
+  }
+  const applicants = new Map<string, Applicant>();
+  const contracts = new Map<string, Contract>();
+  for (const row of cloneValue(receipts)) {
+    if (!present.has(row.applicantOp) || !present.has(row.contractOp)) continue;
+    if (!pendingIdentities.has(row.applicant.id) && !pendingIdentities.has(row.applicant.nif)) applicants.set(row.applicant.id, row.applicant);
+    if (applicants.has(row.applicant.id) && !pending.has(`${workspaceId}:contract:${row.contract.id}`)) {
+      contracts.set(row.contract.id, row.contract);
+    }
+  }
+
+  const affected = new Set([...acknowledged].map(id => `outbox:${id}`));
+  affected.add(`syncMetadata:${workspaceId}`);
+  const applicantIds = new Set(applicants.keys());
+  const contractIds: string[] = [];
+  const snapshot = {
+    ...db, outbox,
+    applicants: db.applicants.map(person => {
+      const synced = applicants.get(person.id);
+      if (person.workspaceId !== workspaceId || !synced) return person;
+      affected.add(`applicants:${person.id}`);
+      return synced;
+    }),
+    contracts: db.contracts.map(contract => {
+      if (contract.workspaceId !== workspaceId) return contract;
+      const person = applicants.get(contract.applicantId || contract.nif || "");
+      const synced = contracts.get(contract.id);
+      const updated = synced ?? (person && { ...contract, firstName: person.firstName, lastName: person.lastName,
+        gender: person.gender, ninu: person.ninu, address: person.address });
+      if (!updated) return contract;
+      contractIds.push(contract.id);
+      affected.add(`contracts:${contract.id}`);
+      return updated;
+    }),
+    syncMetadata: { ...db.syncMetadata, [workspaceId]: {
+      ...db.syncMetadata[workspaceId], lastSyncedAt,
+      lastError: outbox.find(item => item.workspaceId === workspaceId && !item.syncedAt && item.lastError)?.lastError ?? null
+    } }
+  };
+  commitLocalSnapshot(normalizeDb(snapshot), false, affected);
+  return { applicantIds, contractIds };
 }
 
 export function saveDb(db: LocalDb, options: { cacheOnly?: boolean } = {}) {

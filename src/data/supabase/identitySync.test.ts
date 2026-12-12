@@ -44,6 +44,20 @@ beforeEach(() => {
 });
 
 describe("identity edits during synchronization", () => {
+  it("merges a local address with a later remote phone without overwriting it", async () => {
+    upsertApplicantOffline({ ...person, address: "Jacmel" });
+    const newer = new Date(Date.parse(getPendingOutbox()[0].modifiedAt!) + 60_000).toISOString();
+    const row = { ...personRow, telephone: "+509 37000001", modified_at: newer, updated_at: newer };
+    const update = reply({ ...row, adresse: "Jacmel" });
+    mock.from.mockReturnValueOnce(reply([row])).mockReturnValueOnce(reply([])).mockReturnValueOnce(update);
+    await syncSupabaseOutbox();
+    expect(update.update).toHaveBeenCalledWith({ adresse: "Jacmel", modified_at: expect.any(String) });
+    expect(Date.parse(update.update.mock.calls[0][0].modified_at)).toBeGreaterThan(Date.parse(newer));
+    expect(update.eq).toHaveBeenCalledWith("updated_at", newer);
+    expect(loadDb().applicants.find(row => row.id === oldNif)).toMatchObject({ address: "Jacmel", phone: row.telephone });
+    expect(getPendingOutbox()).toEqual([]);
+  });
+
   it("renames the existing NIF with a version guard and preserves an omitted NINU", async () => {
     const { ninu: _ninu, ...withoutNinu } = person;
     queueOutbox(workspaceId, "applicant.upsert", { ...withoutNinu, id: oldNif, nif: newNif, baseApplicant: person });
@@ -99,6 +113,17 @@ describe("identity edits during synchronization", () => {
     expect(query.insert).not.toHaveBeenCalled();
     expect(mock.rpc).not.toHaveBeenCalled();
     expect(getPendingOutbox()[0].lastError).toContain(`NIF ${newNif} appartient déjà`);
+  });
+
+  it("keeps a NIF rename pending when the source was edited more recently", async () => {
+    upsertApplicantOffline({ ...person, nif: newNif });
+    const newer = new Date(Date.parse(getPendingOutbox()[0].modifiedAt!) + 1000).toISOString();
+    const read = reply([{ ...personRow, adresse: "Jacmel", modified_at: newer, updated_at: newer }]);
+    mock.from.mockReturnValue(read);
+    await syncSupabaseOutbox();
+    expect(read.update).not.toHaveBeenCalled();
+    expect(read.insert).not.toHaveBeenCalled();
+    expect(getPendingOutbox()[0]?.conflict?.fields).toEqual(["nif"]);
   });
 
   it("acknowledges an already committed rename after a lost response without inserting again", async () => {

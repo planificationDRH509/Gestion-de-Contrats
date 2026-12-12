@@ -1,5 +1,5 @@
 import { NavigationScope, navigationScope, usePageScroll } from "../../lib/navigationState";
-import { useImportReportSync } from "../../features/contracts/useImportReportSync";
+import { useSyncOverview } from "../../features/sync/useSyncOverview";
 import { useDrafts } from "../../features/settings/draftsApi";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useMinisters } from "../../features/settings/ministersApi";
@@ -15,7 +15,6 @@ import { useAuth } from "../../features/auth/auth";
 import { PendingNifNotifications } from "../../features/lists/PendingListNifs";
 import { GlobalContractSearch } from "../components/GlobalContractSearch";
 import { SessionLockScreen } from "../../features/auth/SessionLockScreen";
-import { flushPrivateTaskOutbox } from "../../features/tasks/privateTaskSync";
 
 const SIDEBAR_KEY = "sidebar-collapsed";
 const SIDEBAR_W_KEY = "sidebar-width";
@@ -25,7 +24,6 @@ const MAX_W = 480;
 
 export function AppLayout() {
   useMinisters();
-  useImportReportSync();
   useDrafts();
   const { user, isLocked } = useAuth();
   const location = useLocation();
@@ -58,48 +56,7 @@ export function AppLayout() {
   const forcedSynchronizationPending = useRef(false);
   const synchronizationNeedsRetry = useRef(false);
 
-  useEffect(() => {
-    if (!isSupabase || !user?.taskSessionToken || isLocked) return;
-    const currentUser = { id: user.id, taskSessionToken: user.taskSessionToken };
-    const flush = async () => {
-      if (!navigator.onLine) return;
-      try {
-        if (await flushPrivateTaskOutbox(currentUser)) {
-          await queryClient.invalidateQueries({ queryKey: ["private_tasks", currentUser.id] });
-        }
-      } catch (error) { console.error("Synchronisation des tâches impossible.", error); }
-    };
-    let queuedTimer: number | undefined;
-    const queued = () => {
-      window.clearTimeout(queuedTimer);
-      queuedTimer = window.setTimeout(() => void flush(), 300);
-    };
-    const timer = window.setInterval(() => void flush(), 30_000);
-    window.addEventListener("contribution-private-task-queued", queued);
-    window.addEventListener("online", flush);
-    void flush();
-    return () => {
-      window.clearInterval(timer); window.clearTimeout(queuedTimer);
-      window.removeEventListener("online", flush);
-      window.removeEventListener("contribution-private-task-queued", queued);
-    };
-  }, [isSupabase, isLocked, user?.id, user?.taskSessionToken, queryClient]);
-
-  useEffect(() => {
-    if (!isSupabase || isLocked || !user?.taskSessionToken) return;
-    let timer: number;
-    const queued = () => {
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        void queryClient.invalidateQueries({ queryKey: ["import-report-sync", workspaceId, user.id] });
-      }, 500);
-    };
-    window.addEventListener("import-report-changed", queued);
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener("import-report-changed", queued);
-    };
-  }, [isSupabase, isLocked, workspaceId, user?.id, user?.taskSessionToken, queryClient]);
+  const overview = useSyncOverview(syncState);
 
   const refreshSyncState = useCallback(() => {
     setIsOnline(navigator.onLine);
@@ -118,8 +75,10 @@ export function AppLayout() {
     synchronizationRunning.current = true;
     try {
       // Upload first; a failure downloading the full snapshot must not hide ACKs.
-      const hadPendingChanges = getSupabaseSyncState(workspaceId).pendingCount > 0;
-      await syncSupabaseOutbox();
+      const current = getSupabaseSyncState(workspaceId);
+      const hadPendingChanges = current.pendingCount > 0;
+      // Avoid decrypting the entire database just to poll an empty queue.
+      if (force || hadPendingChanges || !current.incremental) await syncSupabaseOutbox();
       if (hadPendingChanges) void Promise.all([
         queryClient.invalidateQueries({ queryKey: ["contracts"] }),
         queryClient.invalidateQueries({ queryKey: ["contract"] }),
@@ -189,10 +148,8 @@ export function AppLayout() {
     // Local reads no longer poll the server. Check its revision even when the
     // outbox is empty so other devices' changes reach an idle open page.
     const retryTimer = window.setInterval(() => {
-      const state = getSupabaseSyncState(workspaceId);
-      if (navigator.onLine && !state.isSyncing && document.visibilityState === "visible") {
-        void synchronize(false, true);
-      }
+      if (!isSupabase || !navigator.onLine || document.visibilityState !== "visible" || synchronizationRunning.current) return;
+      if (!getSupabaseSyncState(workspaceId).isSyncing) void synchronize(false, true);
     }, 30_000);
     const handleVisibility = () => {
       if (document.visibilityState === "visible" && navigator.onLine) {
@@ -222,7 +179,7 @@ export function AppLayout() {
       document.removeEventListener("visibilitychange", handleVisibility);
       window.removeEventListener("focus", handleVisibility);
     };
-  }, [queryClient, refreshSyncState, synchronize]);
+  }, [isSupabase, queryClient, refreshSyncState, synchronize, workspaceId]);
 
   useEffect(() => {
     try {
@@ -304,8 +261,8 @@ export function AppLayout() {
         onResizeStart={startResizing}
         isResizing={isResizing}
         isOnline={isOnline}
-        syncState={syncState}
-        onSync={() => void synchronize(true)}
+        syncState={overview.state}
+        onSync={async () => { await Promise.all([synchronize(true), overview.refresh()]); }}
       />
       <NavigationScope.Provider key={scope} value={scope}>
         <div className="main" ref={mainRef}>

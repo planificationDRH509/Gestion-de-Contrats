@@ -62,6 +62,7 @@ test('resolves individual synchronization errors and continues dependent uploads
     const table = url.pathname.split('/').at(-1);
     let data: unknown = [];
     if (table === 'app_users') data = { role: 'admin' };
+    if (table === 'read_restriction_snapshot') data = { revision: 'empty', rows: [] };
     if (table === 'identification') data = rows.map(row => row.identification);
     if (table === 'contrat') {
       const selected = rows.filter(row => [...url.searchParams].every(([key, value]) => {
@@ -101,6 +102,10 @@ test('resolves individual synchronization errors and continues dependent uploads
   const second = dialog.getByRole('article', { name: /1234567891/ }).filter({ hasText: 'Modification refusée' });
   await expect(first).toContainText('Modification refusée');
   await expect(second).toContainText('Modification refusée');
+  // The initial synchronization refreshes both rejections and their dependents.
+  // Confirm against that version, not against the preloaded error messages.
+  await expect(dialog.getByText(/En attente de la résolution d’une action liée/)).toHaveCount(2);
+  await expect(dialog.getByRole('button', { name: 'Synchroniser', exact: true })).toBeEnabled();
   await page.screenshot({ path: '/tmp/contribution-sync-issues-errors.png' });
   await page.setViewportSize({ width: 390, height: 844 });
   const bounds = await dialog.boundingBox();

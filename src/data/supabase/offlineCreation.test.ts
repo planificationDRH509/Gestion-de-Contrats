@@ -401,6 +401,31 @@ describe("offline status changes", () => {
     expect(getPendingOutbox()).toEqual([]);
   });
 
+  it("keeps an earlier local title alongside a newer assignment and a competing salary", async () => {
+    const provider = createSupabaseProvider();
+    const row = { ...contractRow("editable"), updated_at: "2026-09-16T10:00:00Z" };
+    mock.from.mockReturnValue(reply(row));
+    const original = (await provider.contracts.getById("editable"))!;
+    online(false);
+    await provider.contracts.update({ ...original, position: "Archiviste", salaryNumber: 35000 });
+    const newer = new Date(Date.parse(getPendingOutbox()[0].modifiedAt!) + 60_000).toISOString();
+    const current = { ...row, lieu_affectation: "Comptabilité", salaire_en_chiffre: 45000, modified_at: newer, updated_at: newer };
+    const update = reply({ ...current, titre: "Archiviste" });
+    mock.from.mockReset().mockReturnValueOnce(reply(current)).mockReturnValueOnce(update);
+    online(true);
+    await syncSupabaseOutbox();
+    const patch = update.update.mock.calls[0][0];
+    expect(patch.titre).toBe("Archiviste");
+    expect(patch).not.toHaveProperty("salaire_en_chiffre");
+    expect(patch).not.toHaveProperty("lieu_affectation");
+    expect(Date.parse(patch.modified_at)).toBeGreaterThan(Date.parse(newer));
+    expect(update.eq).toHaveBeenCalledWith("updated_at", newer);
+    expect(await provider.contracts.getById("editable")).toMatchObject({
+      position: "Archiviste", assignment: "Comptabilité", salaryNumber: 45000
+    });
+    expect(getPendingOutbox()).toEqual([]);
+  });
+
   it("keeps a newer remote salary and acknowledges the older local edit", async () => {
     const provider = createSupabaseProvider();
     const row = contractRow("editable");
@@ -451,6 +476,21 @@ describe("offline status changes", () => {
     expect(update.update.mock.calls[0][0].status).toBe("imprime");
     expect(getPendingOutbox()).toHaveLength(0);
     expect(await new LocalContractRepository().getById(id)).toMatchObject({ status: "imprime" });
+  });
+
+  it("replays an earlier status change if only the server title changed", async () => {
+    const id = seed();
+    await new LocalContractRepository().updateStatus(input.workspaceId, [id], "imprime");
+    const newer = new Date(Date.parse(getPendingOutbox()[0].modifiedAt!) + 1000).toISOString();
+    const remote = { ...contractRow(id), titre: "Archiviste", updated_at: newer, modified_at: newer };
+    const update = reply({ ...remote, status: "imprime" });
+    mock.from.mockReturnValueOnce(reply(remote)).mockReturnValueOnce(update);
+    await syncSupabaseOutbox();
+    expect(update.eq).toHaveBeenCalledWith("status", "saisie");
+    expect(update.eq).toHaveBeenCalledWith("updated_at", newer);
+    expect(Date.parse(update.update.mock.calls[0][0].modified_at)).toBeGreaterThan(Date.parse(newer));
+    expect(await new LocalContractRepository().getById(id)).toMatchObject({ status: "imprime", position: "Archiviste" });
+    expect(getPendingOutbox()).toEqual([]);
   });
 
   it("keeps the newest remote state and removes the obsolete queued transition", async () => {

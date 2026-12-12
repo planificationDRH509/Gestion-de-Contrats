@@ -225,6 +225,11 @@
   flex-wrap: wrap;
 }
 
+@media (max-width: 360px) {
+  .contracts-data-sheet .sheet-control-select .material-symbols-rounded { display: none; }
+  .contracts-data-sheet .sheet-control-select select { min-width: 64px; }
+}
+
 .contracts-data-sheet .sheet-edit-toolbar .btn {
   min-height: 34px;
   padding: 6px 10px;
@@ -395,14 +400,14 @@
 }
 
 /* The identity columns share offsets with their headers at every zoom. */
-.contracts-data-sheet :is(.contracts-sheet-cell, .contracts-sheet-head-cell):nth-child(-n + 3) {
+.contracts-data-sheet[data-freeze-identity="true"] :is(.contracts-sheet-cell, .contracts-sheet-head-cell):nth-child(-n + 3) {
   position: sticky;
   z-index: 2;
 }
 
-.contracts-data-sheet :is(.contracts-sheet-cell, .contracts-sheet-head-cell):nth-child(1) { left: var(--sheet-nif-left); }
-.contracts-data-sheet :is(.contracts-sheet-cell, .contracts-sheet-head-cell):nth-child(2) { left: var(--sheet-first-name-left); }
-.contracts-data-sheet :is(.contracts-sheet-cell, .contracts-sheet-head-cell):nth-child(3) { left: var(--sheet-last-name-left); }
+.contracts-data-sheet[data-freeze-identity="true"] :is(.contracts-sheet-cell, .contracts-sheet-head-cell):nth-child(1) { left: var(--sheet-nif-left); }
+.contracts-data-sheet[data-freeze-identity="true"] :is(.contracts-sheet-cell, .contracts-sheet-head-cell):nth-child(2) { left: var(--sheet-first-name-left); }
+.contracts-data-sheet[data-freeze-identity="true"] :is(.contracts-sheet-cell, .contracts-sheet-head-cell):nth-child(3) { left: var(--sheet-last-name-left); }
 
 .contracts-data-sheet .contracts-sheet-cell:nth-child(-n + 3) {
   background-color: inherit;

@@ -2,10 +2,10 @@ import { act, cleanup, render, fireEvent, screen } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-const sync = vi.hoisted(() => ({ outbox: vi.fn(), workspace: vi.fn(), pending: 1 }));
+const sync = vi.hoisted(() => ({ outbox: vi.fn(), workspace: vi.fn(), pending: 1, incremental: false }));
 vi.mock("../../data/supabase/supabaseProvider", () => ({
   syncSupabaseOutbox: sync.outbox, syncSupabaseWorkspace: sync.workspace,
-  getSupabaseSyncState: () => ({ pendingCount: sync.pending, isSyncing: false })
+  getSupabaseSyncState: () => ({ pendingCount: sync.pending, isSyncing: false, incremental: sync.incremental })
 }));
 vi.mock("../../features/auth/auth", () => ({ useAuth: () => ({ user: { id: "u", workspaceId: "w", name: "Agent" }, isLocked: false }) }));
 vi.mock("./Sidebar", () => ({ Sidebar: ({ onSync, onResizeStart }: { onSync: () => void; onResizeStart: () => void }) => <>
@@ -18,11 +18,30 @@ vi.mock("../../features/auth/SessionLockScreen", () => ({ SessionLockScreen: () 
 import { AppLayout } from "./AppLayout";
 beforeEach(() => {
   sync.pending = 1;
+  sync.incremental = false;
   sync.outbox.mockReset().mockResolvedValue(undefined);
   sync.workspace.mockReset().mockResolvedValue(false);
   Object.defineProperty(HTMLElement.prototype, "scrollTo", { configurable: true, value: vi.fn() });
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllEnvs(); Object.defineProperty(navigator, "onLine", { configurable: true, value: true }); });
+it("checks every 30 seconds after startup, including with a healthy incremental cursor", async () => {
+  vi.useFakeTimers(); vi.stubEnv("VITE_DATA_PROVIDER", "supabase");
+  sync.pending = 0;
+  sync.incremental = true;
+  const view = render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><AppLayout /></MemoryRouter></QueryClientProvider>);
+  await act(async () => { await vi.advanceTimersByTimeAsync(29_999); });
+  expect(sync.workspace).toHaveBeenCalledTimes(1);
+  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+  expect(sync.workspace).toHaveBeenCalledTimes(2);
+  expect(sync.workspace).toHaveBeenLastCalledWith("w", { force: false, verify: true });
+  await act(async () => { await vi.advanceTimersByTimeAsync(29_999); });
+  expect(sync.workspace).toHaveBeenCalledTimes(2);
+  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+  expect(sync.workspace).toHaveBeenCalledTimes(3);
+  expect(sync.outbox).not.toHaveBeenCalled();
+  view.unmount();
+});
+
 it("retries pending uploads after the first reconnection request fails", async () => {
   Object.defineProperty(HTMLElement.prototype, "scrollTo", { configurable: true, value: vi.fn() });
   vi.useFakeTimers(); vi.stubEnv("VITE_DATA_PROVIDER", "supabase");

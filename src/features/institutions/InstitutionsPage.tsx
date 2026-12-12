@@ -62,8 +62,8 @@ export function InstitutionsPage() {
     try { await remove(removing); setRemoving(null); }
     catch(e) { setFailure(e instanceof Error ? e.message : 'Suppression impossible.'); }
   }
-  return <section className="institutions-page">
-    <div className="institutions-heading"><h1>Institutions</h1>{canEdit && <div className="institutions-actions">
+  return <section className="page-container institutions-page">
+    <div className="section-header institutions-heading"><h1 className="section-title">Institutions</h1>{canEdit && <div className="institutions-actions">
       <button className="btn" disabled={prepositions.isFetching || Boolean(prepositions.error)} onClick={() => {previousFocus.current=document.activeElement as HTMLElement;setFailure('');setPrepositionDraft(prepositions.rules.map(rule => ({...rule})));}}>Prépositions</button>
       <button className="btn btn-primary" onClick={() => edit({id:crypto.randomUUID(),label:'',department:null,commune:null,institutionType:null,source:null,addressKeywords:[],order:entries.length,version:0})}>Ajouter une institution</button>
     </div>}</div>
@@ -80,8 +80,8 @@ export function InstitutionsPage() {
     {isLoading && <p role="status">Chargement…</p>}
     {error && <div role="alert">Institutions indisponibles. <button className="btn" onClick={() => void refetch()}>Réessayer</button></div>}
     {canEdit && prepositions.error && <div role="alert">Prépositions indisponibles. <button className="btn" onClick={() => void prepositions.refetch()}>Réessayer</button></div>}
-    <div className="institutions-table"><table><thead><tr><th>Institution</th><th>Département</th><th>Commune</th><th>Type</th>{canEdit && <th aria-label="Actions" />}</tr></thead><ResultRows as="tbody" empty={!isLoading && <tr><td colSpan={canEdit ? 5 : 4}>Aucune institution</td></tr>}>
-      {rows.map(entry => <tr key={entry.id}><td>{entry.label}</td><td>{entry.department || '—'}</td><td>{entry.commune || '—'}</td><td>{institutionType(entry) || '—'}</td>{canEdit && <td><button className="btn" aria-label={`Modifier ${entry.label}`} onClick={() => edit(entry)}>Modifier</button><button type="button" className="btn institution-delete" aria-label={`Supprimer ${entry.label}`} title="Supprimer l’institution" onClick={() => { setRemoving(entry); setFailure(''); }}><span className="material-symbols-rounded" aria-hidden="true">delete</span></button></td>}</tr>)}
+    <div className="institutions-table"><table><thead><tr><th>Institution</th><th>Département</th><th>Commune</th><th>Type</th>{canEdit && <th className="catalog-actions-cell" aria-label="Actions" />}</tr></thead><ResultRows as="tbody" empty={!isLoading && <tr><td colSpan={canEdit ? 5 : 4}>Aucune institution</td></tr>}>
+      {rows.map(entry => <tr key={entry.id}><td>{entry.label}</td><td>{entry.department || '—'}</td><td>{entry.commune || '—'}</td><td>{institutionType(entry) || '—'}</td>{canEdit && <td className="catalog-actions-cell"><div className="catalog-row-actions"><button className="btn" aria-label={`Modifier ${entry.label}`} onClick={() => edit(entry)}><span className="material-symbols-rounded" aria-hidden="true">edit</span><span>Modifier</span></button><button type="button" className="btn institution-delete" aria-label={`Supprimer ${entry.label}`} title="Supprimer l’institution" onClick={() => { setRemoving(entry); setFailure(''); }}><span className="material-symbols-rounded" aria-hidden="true">delete</span></button></div></td>}</tr>)}
     </ResultRows></table></div>
     {removing && <DeleteInstitutionDialog entry={removing} pending={deleting} failure={failure} onCancel={() => setRemoving(null)} onConfirm={() => void deleteInstitution()} />}
     {editing && <div className="institutions-overlay"><form ref={editor} className="institutions-editor" role="dialog" aria-modal="true" aria-labelledby="institution-edit-title" onSubmit={submit} onKeyDown={event => {

@@ -34,11 +34,12 @@ const queryKeys = [
   "pinned-contracts", "suggestions", "task_contract_suggestions", "salary-grid", "institution-prepositions", "ministers"
 ];
 
-export function SyncIssuesModal({ workspaceId, isOnline, isSyncing, pendingCount, onSync, onClose }: {
+export function SyncIssuesModal({ workspaceId, isOnline, isSyncing, pendingCount, additionalErrors = [], onSync, onClose }: {
   workspaceId: string;
   isOnline: boolean;
   isSyncing: boolean;
   pendingCount: number;
+  additionalErrors?: string[];
   onSync: () => void | Promise<void>;
   onClose: () => void;
 }) {
@@ -112,11 +113,12 @@ export function SyncIssuesModal({ workspaceId, isOnline, isSyncing, pendingCount
     finally { activeAction.current = false; setBusy(null); refresh(); }
   };
 
+  const errorCount = issues.length + additionalErrors.length;
   return createPortal(<dialog ref={ref} className="sync-issues-dialog" aria-labelledby={titleId}
     onCancel={event => { event.preventDefault(); if (!activeAction.current) onClose(); }}>
     <header className="sync-issues-heading">
       <h2 id={titleId}>Synchronisation</h2>
-      <span>{issues.length} erreur{issues.length > 1 ? "s" : ""}</span>
+      <span>{errorCount} erreur{errorCount > 1 ? "s" : ""}</span>
     </header>
     <div className="sync-issues-body" aria-busy={Boolean(busy)}>
       {readError && <p className="sync-issues-error" role="alert">{formatContractStepError(readError)}</p>}
@@ -124,7 +126,8 @@ export function SyncIssuesModal({ workspaceId, isOnline, isSyncing, pendingCount
         <p className="sync-issues-error" role="alert">{formatContractStepError(failure.message)}</p>}
       {!isOnline && <p className="sync-issues-status" role="status">Hors ligne</p>}
       {busy && <p className="sync-issues-status" role="status">{busy === "sync" ? "Synchronisation…" : "Résolution…"}</p>}
-      {!issues.length && !readError && <p className="sync-issues-empty">{isSyncing ? "Synchronisation…" : "Aucune erreur de synchronisation."}</p>}
+      {additionalErrors.map(message => <p className="sync-issues-error" key={message} role="alert">{message}</p>)}
+      {!errorCount && !readError && <p className="sync-issues-empty">{isSyncing ? "Synchronisation…" : "Aucune erreur de synchronisation."}</p>}
       <ul className="sync-issues-list">
         {issues.map(issue => <li key={issue.id}><article className="sync-issue" aria-label={issue.title}>
           <h3>{issue.title}</h3>

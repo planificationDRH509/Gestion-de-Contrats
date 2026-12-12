@@ -648,7 +648,7 @@ export function IdentificationSpreadsheetView({
   const effectiveZoom =
     zoomMode === "fit"
       ? sheetViewportWidth
-        ? Math.max(0.35, Math.min(1, (sheetViewportWidth - 16) / sheetGridWidth))
+        ? Math.max(sheetViewportWidth < 900 ? 0.9 : 0.35, Math.min(1, (sheetViewportWidth - 16) / sheetGridWidth))
         : 1
       : Math.max(0.5, Math.min(2, zoomPercent / 100));
 

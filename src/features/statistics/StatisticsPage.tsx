@@ -906,25 +906,14 @@ export function StatisticsPage() {
             <PremiumCard 
               staggerClass="stagger-1" 
               glowColor="rgba(59, 130, 246, 0.12)"
-              style={{ display: 'flex', alignItems: 'center', gap: '20px', padding: '24px 28px' }}
             >
-              <div style={{ 
-                width: '56px', 
-                height: '56px', 
-                borderRadius: '16px', 
-                background: 'var(--info-soft)', 
-                color: 'var(--info)', 
-                display: 'flex', 
-                alignItems: 'center', 
-                justifyContent: 'center',
-                boxShadow: '0 8px 16px -4px rgba(59, 130, 246, 0.1)'
-              }}>
-                <span className="material-symbols-rounded" style={{ fontSize: '28px' }}>description</span>
+              <div className="statistics-summary-icon" style={{ background: 'var(--info-soft)', color: 'var(--info)' }}>
+                <span className="material-symbols-rounded" aria-hidden="true">description</span>
               </div>
               <div>
-                <div style={{ fontSize: '11px', color: 'var(--ink-muted)', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '2px' }}>Total Contrats</div>
-                <div style={{ fontSize: '26px', fontWeight: '900', color: 'var(--ink)', fontFamily: 'var(--font-heading)', letterSpacing: '-0.02em', lineHeight: 1.1 }}><AnimatedCount value={totalContracts} /></div>
-                <div style={{ fontSize: '11.5px', color: 'var(--success)', fontWeight: '600', marginTop: '4px' }}>
+                <div className="statistics-summary-title">Total Contrats</div>
+                <div className="statistics-summary-number"><AnimatedCount value={totalContracts} /></div>
+                <div className="statistics-summary-detail" style={{ color: 'var(--success)' }}>
                   {lotSummary ? (
                     <>
                       <AnimatedCount value={lotSummary.contracts} /> déjà en lot ·{" "}
@@ -962,49 +951,27 @@ export function StatisticsPage() {
             <PremiumCard 
               staggerClass="stagger-2" 
               glowColor="rgba(16, 185, 129, 0.12)"
-              style={{ display: 'flex', alignItems: 'center', gap: '20px', padding: '24px 28px' }}
             >
-              <div style={{ 
-                width: '56px', 
-                height: '56px', 
-                borderRadius: '16px', 
-                background: 'var(--success-soft)', 
-                color: 'var(--success)', 
-                display: 'flex', 
-                alignItems: 'center', 
-                justifyContent: 'center',
-                boxShadow: '0 8px 16px -4px rgba(16, 185, 129, 0.1)'
-              }}>
-                <span className="material-symbols-rounded" style={{ fontSize: '28px' }}>lan</span>
+              <div className="statistics-summary-icon" style={{ background: 'var(--success-soft)', color: 'var(--success)' }}>
+                <span className="material-symbols-rounded" aria-hidden="true">lan</span>
               </div>
               <div>
                 <div className="statistics-summary-title">Affectations distinctes</div>
-                <div style={{ fontSize: '26px', fontWeight: '900', color: 'var(--ink)', fontFamily: 'var(--font-heading)', letterSpacing: '-0.02em', lineHeight: 1.1 }}><AnimatedCount value={assignmentCount} /></div>
+                <div className="statistics-summary-number"><AnimatedCount value={assignmentCount} /></div>
               </div>
             </PremiumCard>
 
             <PremiumCard 
               staggerClass="stagger-3" 
               glowColor="rgba(245, 158, 11, 0.12)"
-              style={{ display: 'flex', alignItems: 'center', gap: '20px', padding: '24px 28px' }}
             >
-              <div style={{ 
-                width: '56px', 
-                height: '56px', 
-                borderRadius: '16px', 
-                background: 'var(--warning-soft)', 
-                color: 'var(--warning)', 
-                display: 'flex', 
-                alignItems: 'center', 
-                justifyContent: 'center',
-                boxShadow: '0 8px 16px -4px rgba(245, 158, 11, 0.1)'
-              }}>
-                <span className="material-symbols-rounded" style={{ fontSize: '28px' }}>group</span>
+              <div className="statistics-summary-icon" style={{ background: 'var(--warning-soft)', color: 'var(--warning)' }}>
+                <span className="material-symbols-rounded" aria-hidden="true">group</span>
               </div>
               <div>
-                <div style={{ fontSize: '11px', color: 'var(--ink-muted)', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '2px' }}>Collaborateurs</div>
-                <div style={{ fontSize: '26px', fontWeight: '900', color: 'var(--ink)', fontFamily: 'var(--font-heading)', letterSpacing: '-0.02em', lineHeight: 1.1 }}><AnimatedCount value={contributorCount} /></div>
-                <div style={{ fontSize: '11.5px', color: 'var(--warning)', fontWeight: '600', marginTop: '4px' }}>
+                <div className="statistics-summary-title">Collaborateurs</div>
+                <div className="statistics-summary-number"><AnimatedCount value={contributorCount} /></div>
+                <div className="statistics-summary-detail" style={{ color: 'var(--warning)' }}>
                   Opérateurs actifs
                 </div>
               </div>
@@ -1014,20 +981,9 @@ export function StatisticsPage() {
             <PremiumCard 
               staggerClass="stagger-4" 
               glowColor="rgba(236, 72, 153, 0.12)"
-              style={{ display: 'flex', alignItems: 'center', gap: '20px', padding: '24px 28px' }}
             >
-              <div style={{ 
-                width: '56px', 
-                height: '56px', 
-                borderRadius: '16px', 
-                background: 'rgba(236, 72, 153, 0.08)', 
-                color: '#ec4899', 
-                display: 'flex', 
-                alignItems: 'center', 
-                justifyContent: 'center',
-                boxShadow: '0 8px 16px -4px rgba(236, 72, 153, 0.1)'
-              }}>
-                <span className="material-symbols-rounded" style={{ fontSize: '28px' }}>wc</span>
+              <div className="statistics-summary-icon" style={{ background: 'rgba(236, 72, 153, 0.08)', color: '#ec4899' }}>
+                <span className="material-symbols-rounded" aria-hidden="true">wc</span>
               </div>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div className="statistics-parity-values">
@@ -1053,7 +1009,7 @@ export function StatisticsPage() {
           </div>
 
           {/* 4. TEMPORAL EVOLUTION & SMART INSIGHTS */}
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(12, minmax(0, 1fr))", gap: "32px" }}>
+          <div className="statistics-charts">
 
             {/* Evolution Area Chart (8 Columns) */}
             <PremiumCard
@@ -1300,7 +1256,7 @@ export function StatisticsPage() {
           </section>
 
           {/* 6. MAIN CHARTS AREA */}
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(12, minmax(0, 1fr))", gap: "32px" }}>
+          <div className="statistics-charts">
             {/* Top 10 Assignments (8 Columns) */}
             <PremiumCard 
               staggerClass="stagger-1" 

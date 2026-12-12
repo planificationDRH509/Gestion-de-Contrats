@@ -7,9 +7,11 @@ import { fetchContractsList } from "./contractsApi";
 export function useWiderContractSearch(
   params: ContractListParams,
   filtered: ContractListResult | undefined,
-  searchText: string
+  searchText: string,
+  scopedItems?: Contract[],
+  extraKey?: string
 ) {
-  const key = JSON.stringify({ ...params, page: undefined, query: searchText.trim() });
+  const key = JSON.stringify({ ...params, page: undefined, extraKey, query: searchText.trim() });
   const [expansion, setExpansion] = useSessionState<{ key: string; page?: number } | null>("useWiderContractSearch.expansion", null);
   const expanded = expansion?.key === key;
   useEffect(() => {
@@ -17,7 +19,7 @@ export function useWiderContractSearch(
   }, [expanded, expansion]);
 
   // A partial page cannot identify every match already covered by the filters.
-  const needsFilteredList = Boolean(filtered && filtered.total > filtered.items.length);
+  const needsFilteredList = Boolean(!scopedItems && filtered && filtered.total > filtered.items.length);
   const requests: ContractListParams[] = [];
   if (expanded && filtered) {
     const { workspaceId, userId, pinnedIds, sort, query } = params;
@@ -33,10 +35,10 @@ export function useWiderContractSearch(
     }))
   });
   const all = queries[0]?.data;
-  const inScope = needsFilteredList ? queries[1]?.data : filtered;
+  const inScope = scopedItems ?? (needsFilteredList ? queries[1]?.data?.items : filtered?.items);
   const merged = useMemo(() => {
     if (!all || !inScope) return;
-    const inScopeIds = new Set(inScope.items.map(contract => contract.id));
+    const inScopeIds = new Set(inScope.map(contract => contract.id));
     const within: Contract[] = [];
     const extra: Contract[] = [];
     for (const contract of all.items) {

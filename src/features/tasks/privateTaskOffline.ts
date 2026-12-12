@@ -168,10 +168,14 @@ async function transact<T>(
   const transaction = transactionQueue.then(() => withBrowserLock(`private-tasks:${userId}`, async () => {
     const expected = await get<EncryptedTaskEnvelope>(storageKey(userId));
     const state = await readState(userId, sessionToken);
+    const pendingBefore = state.outbox.length;
     const before = JSON.stringify(state);
     result = await mutator(state);
     if (expected?.version === 2 && before === JSON.stringify(state)) return;
     await writeState(userId, sessionToken, state, expected);
+    if (pendingBefore !== state.outbox.length) {
+      window.dispatchEvent(new CustomEvent("private-task-count-changed", { detail: userId }));
+    }
   }));
   transactionQueue = transaction.catch(() => undefined);
   await transaction;

@@ -26,14 +26,26 @@
   gap: 24px;
 }
 
+.statistics-charts {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 32px;
+}
+
 .statistics-summary > .premium-card {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 20px;
+}
+
+.statistics-summary > .premium-card > :last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .statistics-summary-icon {
   display: grid;
+  align-self: center;
   flex-shrink: 0;
   width: 56px;
   height: 56px;
@@ -74,6 +86,10 @@
   gap: 4px;
   flex-wrap: wrap;
   margin-bottom: 5px;
+}
+
+.statistics-parity-values:first-child {
+  align-items: baseline;
 }
 
 .statistics-parity-values > span {
@@ -127,6 +143,7 @@
 }
 
 @media (max-width: 1100px) {
+  .statistics-charts,
   .statistics-summary {
     grid-template-columns: minmax(0, 1fr);
   }

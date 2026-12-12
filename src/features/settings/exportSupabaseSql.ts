@@ -1,5 +1,7 @@
 import { fetchAllPages } from "../../data/supabase/fetchAllPages";
 import { getSupabaseClient } from "../../data/supabase/supabaseClient";
+import { downloadChanges } from "../../data/supabase/workspaceChanges";
+import { isTransientSyncFailure } from "../../data/local/syncFailures";
 import type { DraftRegistry } from "../../lib/drafts";
 import type { MinisterRegistry } from "../../lib/ministers";
 import { loadStoredAuthSession, type AuthUser } from "../auth/auth";
@@ -13,6 +15,33 @@ const workspaceTables = {
 } as const;
 type WorkspaceTable = keyof typeof workspaceTables;
 
+function readFailure(source: string, error: unknown) {
+  const code = error && typeof error === "object" && "code" in error ? String(error.code) : "";
+  const message = error && typeof error === "object" && "message" in error ? String(error.message) : "";
+  if (code === "42501" || /TASK_SESSION_INVALID|session ou accès invalide/i.test(message)) {
+    return new Error("Session expirée ou accès refusé. Reconnectez-vous avant de relancer l’export.");
+  }
+  if (isTransientSyncFailure(error)) {
+    return new Error(`Lecture interrompue pour « ${source} ». Réessayez l’export.`);
+  }
+  return new Error(`Lecture impossible pour « ${source} »${code ? ` (${code})` : ""}.`);
+}
+
+async function readWithRetry<T extends { error: unknown }>(read: () => PromiseLike<T>): Promise<T> {
+  const result = await read();
+  if (result.error && navigator.onLine && isTransientSyncFailure(result.error)) return read();
+  return result;
+}
+
+async function workspaceCursor(workspaceId: string) {
+  try {
+    return (await downloadChanges(workspaceId, null))?.cursor ?? null;
+  } catch (error) {
+    if (isTransientSyncFailure(error)) return null;
+    throw readFailure("synchronisation", error);
+  }
+}
+
 async function exportTable(table: WorkspaceTable, workspaceId: string) {
   const client = getSupabaseClient();
   // contract_tags has no workspace_id of its own. Restrict both the count and the rows via contrat.
@@ -23,8 +52,9 @@ async function exportTable(table: WorkspaceTable, workspaceId: string) {
         .eq(table === "workspaces" ? "id" : "workspace_id", workspaceId).order(workspaceTables[table]);
   let total: number | undefined;
   const rows = await fetchAllPages<Record<string, unknown>>(async (from, to) => {
-    const { data, error, count } = await query.range(from, to);
-    if (error || !Array.isArray(data) || count === null || (total !== undefined && count !== total)
+    const { data, error, count } = await readWithRetry<Awaited<typeof query>>(() => query.range(from, to));
+    if (error) throw readFailure(table, error);
+    if (!Array.isArray(data) || count === null || (total !== undefined && count !== total)
       || from + data.length > count) {
       throw new Error(`Téléchargement incomplet de la table « ${table} ». Réessayez l’export.`);
     }
@@ -35,58 +65,39 @@ async function exportTable(table: WorkspaceTable, workspaceId: string) {
   return sqliteTable(table, rows);
 }
 
-export async function exportSupabaseSql(user: AuthUser | null): Promise<Blob> {
-  if (!user?.taskSessionToken || user.role !== "admin") throw new Error("Session administrateur requise. Reconnectez-vous.");
-  if (!navigator.onLine) throw new Error("Connectez-vous à Internet pour exporter les données Supabase.");
+async function exportCatalogues(workspaceId: string, token: string) {
   const client = getSupabaseClient();
-  const session = { p_session_token: user.taskSessionToken };
-  const workspace = { ...session, p_workspace_id: user.workspaceId };
-
-  async function revision() {
-    const current = loadStoredAuthSession();
-    if (current?.taskSessionToken !== session.p_session_token || current.workspaceId !== workspace.p_workspace_id
-      || current.role !== "admin") throw new Error("La session a changé. Relancez l’export.");
-    const { data, error } = await client.rpc("get_offline_workspace_revision", workspace);
-    if (error || !data) throw new Error("Impossible de vérifier les données Supabase. Vérifiez la connexion et la session.");
-    return data;
-  }
-
-  const start = await revision();
-  const parts: BlobPart[] = [
-    `-- Contribution SQLite backup (Supabase)\n-- Generated at ${new Date().toISOString()}\n`,
-    "PRAGMA foreign_keys=OFF;\nBEGIN TRANSACTION;\n"
-  ];
-  for (const table of Object.keys(workspaceTables) as WorkspaceTable[]) {
-    parts.push(await exportTable(table, user.workspaceId));
-  }
-
+  const session = { p_session_token: token };
   // These catalogues are only accessible through the application's read RPCs.
   const [lots, ministers, drafts, restrictions, salaries, rules] = await Promise.all([
-    client.rpc("read_contract_lists", workspace),
-    client.rpc("read_ministers", session),
-    client.rpc("read_contract_drafts", session),
-    client.rpc("read_restriction_snapshot", { p_revision: null }),
-    client.rpc("read_salary_grid", session),
-    client.rpc("read_institution_prepositions", session)
+    readWithRetry(() => client.rpc("read_contract_lists", { ...session, p_workspace_id: workspaceId })),
+    readWithRetry(() => client.rpc("read_ministers", session)),
+    readWithRetry(() => client.rpc("read_contract_drafts", session)),
+    readWithRetry(() => client.rpc("read_restriction_snapshot", { p_revision: null })),
+    readWithRetry(() => client.rpc("read_salary_grid", session)),
+    readWithRetry(() => client.rpc("read_institution_prepositions", session))
   ]);
+  for (const [source, result] of Object.entries({ lots, ministres: ministers, modèles: drafts, restrictions, salaires: salaries, prépositions: rules })) {
+    if (result.error) throw readFailure(source, result.error);
+  }
   const lists = lots.data as unknown as ContractList[];
   const signers = ministers.data as unknown as MinisterRegistry;
   const templates = drafts.data as unknown as DraftRegistry;
-  if ([lots, ministers, drafts, restrictions, salaries, rules].some(result => result.error)
-    || !Array.isArray(lists) || lists.some(list => list.workspaceId !== user.workspaceId || !Array.isArray(list.members))
+  if (!Array.isArray(lists) || lists.some(list => list.workspaceId !== workspaceId || !Array.isArray(list.members))
     || !Array.isArray(signers?.ministers) || !signers.ministers.some(m => m.id === signers.currentMinisterId)
     || !Array.isArray(templates?.drafts) || !templates.drafts.some(d => d.id === templates.currentDraftId)
     || !Array.isArray(restrictions.data?.rows) || !Array.isArray(salaries.data) || !Array.isArray(rules.data)) {
     throw new Error("Téléchargement incomplet des lots ou des référentiels. Réessayez l’export.");
   }
-  parts.push(
+  return new Blob([
     sqliteTable("contract_lists", lists.map(list => ({
       id: list.id, workspace_id: list.workspaceId, duration_months: list.durationMonths, visa_number: list.visaNumber,
       sealed_at: list.sealedAt, version: list.version, created_at: list.createdAt, history: list.history,
       pending_nifs: list.pendingNifs ?? []
     }))),
     sqliteTable("contract_list_members", lists.flatMap(list =>
-      list.members.map(member => ({ contract_id: member.id, list_id: list.id })))),
+      list.members.map(member => ({ contract_id: member.id, list_id: list.id })))
+      .sort((a, b) => a.contract_id.localeCompare(b.contract_id))),
     sqliteTable("ministres", signers.ministers.map(m => ({
       id: m.id, nom_complet: m.fullName, sexe: m.gender, nif: m.nif, ninu: m.ninu,
       debut_mandat: m.mandateStartDate, fin_mandat: m.mandateEndDate
@@ -102,8 +113,45 @@ export async function exportSupabaseSql(user: AuthUser | null): Promise<Blob> {
       source_rows: entry.sourceRows
     }))),
     sqliteTable("institution_preposition_rules", rules.data as Record<string, unknown>[])
-  );
-  if (await revision() !== start) throw new Error("Les données ont changé pendant l’export. Relancez-le.");
-  parts.push("COMMIT;\nPRAGMA foreign_keys=ON;\n");
-  return new Blob(parts, { type: "application/sql;charset=utf-8" });
+  ]);
+}
+
+export async function exportSupabaseSql(user: AuthUser | null): Promise<Blob> {
+  if (!user?.taskSessionToken || user.role !== "admin") throw new Error("Session administrateur requise. Reconnectez-vous.");
+  if (!navigator.onLine) throw new Error("Connectez-vous à Internet pour exporter les données Supabase.");
+  const { id, workspaceId, taskSessionToken } = user;
+  function checkSession() {
+    const current = loadStoredAuthSession();
+    if (current?.id !== id || current.taskSessionToken !== taskSessionToken || current.workspaceId !== workspaceId
+      || current.role !== "admin") throw new Error("La session a changé. Relancez l’export.");
+  }
+
+  checkSession();
+  const start = await workspaceCursor(workspaceId);
+  const readers = (Object.keys(workspaceTables) as WorkspaceTable[]).map(table => () => exportTable(table, workspaceId));
+  readers.push(() => exportCatalogues(workspaceId, taskSessionToken));
+  const tables: Blob[] = [];
+  for (const read of readers) {
+    checkSession();
+    tables.push(await read());
+  }
+
+  // Older servers lack the change cursor. Compare the actual paginated export instead
+  // of asking Postgres to aggregate the entire workspace into one JSON value.
+  const changed = new Error("Les données ont changé pendant l’export. Relancez-le.");
+  const end = start && await workspaceCursor(workspaceId);
+  if (end && end !== start) throw changed;
+  if (!end) {
+    for (const [index, read] of readers.entries()) {
+      checkSession();
+      const before = tables[index];
+      const after = await read();
+      if (before.size !== after.size || await before.text() !== await after.text()) throw changed;
+    }
+  }
+  checkSession();
+  return new Blob([
+    `-- Contribution SQLite backup (Supabase)\n-- Generated at ${new Date().toISOString()}\n`,
+    "PRAGMA foreign_keys=OFF;\nBEGIN TRANSACTION;\n", ...tables, "COMMIT;\nPRAGMA foreign_keys=ON;\n"
+  ], { type: "application/sql;charset=utf-8" });
 }

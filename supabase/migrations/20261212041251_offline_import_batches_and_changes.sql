@@ -45,7 +45,11 @@ begin
         if existing.workspace_id is distinct from p_workspace_id or base is null or existing.deleted_at is not null
           or existing.updated_at is distinct from (base->>'updated_at')::timestamptz
           or existing.created_at is distinct from (base->>'created_at')::timestamptz then exit; end if;
-        if base->'changes' <> '{}'::jsonb and person.modified_at > coalesce(existing.modified_at, existing.updated_at, existing.created_at) then
+        if base->'changes' <> '{}'::jsonb then
+          -- The version above still matches the reviewed base. A slow device
+          -- clock must not acknowledge an identity patch that was never saved.
+          person.modified_at := greatest(person.modified_at,
+            coalesce(existing.modified_at, existing.updated_at, existing.created_at) + interval '1 millisecond');
           existing := jsonb_populate_record(existing, base->'changes');
           update public.identification set nom=existing.nom, prenom=existing.prenom, sexe=existing.sexe,
             adresse=existing.adresse, telephone=existing.telephone, ninu=existing.ninu, modified_at=person.modified_at

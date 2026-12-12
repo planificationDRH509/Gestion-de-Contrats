@@ -54,6 +54,19 @@ it("keeps stale errors out of the sidebar and opens them only after clicking the
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 
+it("only indicates synchronization after checking every queue", () => {
+  const ready = { ...syncState, isOnline: true, pendingCount: 0, lastError: null, lastFullSyncedAt: "2026-12-01T10:00:00Z" };
+  const sidebar = (changes: Partial<SupabaseSyncState>) => <MemoryRouter>
+    <Sidebar collapsed={false} onToggle={vi.fn()} onSync={vi.fn()} isOnline syncState={{ ...ready, ...changes }} />
+  </MemoryRouter>;
+  const view = render(sidebar({}));
+  expect(screen.getByText("Données synchronisées")).toBeInTheDocument();
+  for (const status of [{ pendingCount: 1 }, { checkingPending: true }, { lastError: "Erreur" }, { lastFullSyncedAt: null }]) {
+    view.rerender(sidebar(status));
+    expect(screen.queryByText("Données synchronisées")).not.toBeInTheDocument();
+  }
+});
+
 it("lets a collapsed sidebar open errors during synchronization", () => {
   const onSync = vi.fn();
   render(<MemoryRouter><Sidebar collapsed isOnline syncState={{ ...syncState, isSyncing: true }} onToggle={vi.fn()} onSync={onSync} /></MemoryRouter>);

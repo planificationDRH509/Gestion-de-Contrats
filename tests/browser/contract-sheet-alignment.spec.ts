@@ -289,4 +289,14 @@ test('contract spreadsheet aligns headers, cells and row actions across zoom and
   expect(scrolled.headers[3]).toBeCloseTo(initial.headers[3] - 300, 1);
   expect(scrolled.headerTop).toBeCloseTo(initial.headerTop, 1);
   await page.screenshot({path:'/tmp/contract-sheet-frozen-columns.png',fullPage:true});
+
+  await page.setViewportSize({width:390,height:844});
+  await page.getByRole('combobox', {name:'Zoom du tableur', exact:true}).selectOption('fit');
+  await expect.poll(() => page.locator('.contracts-sheet-grid').evaluate(grid =>
+    parseFloat(getComputedStyle(grid).zoom)
+  )).toBeGreaterThanOrEqual(0.9);
+  await scroll.evaluate(element => { element.scrollLeft = element.scrollWidth; });
+  const headers = scroll.locator('.contracts-sheet-head-cell');
+  await expect(headers.last()).toBeInViewport();
+  await expect(headers.first()).not.toBeInViewport();
 });

@@ -5,7 +5,7 @@ import { LEGACY_DRAFT } from "../../lib/drafts";
 import { bindContractDraft, usesLegacySupabaseDrafts } from "../../features/settings/draftsCache";
 import { outboxEditTime } from "../local/outboxEditTime";
 import { documentAlertsSchema, identifierAlertsSchema } from "../../lib/contractDocumentAlerts";
-import { editTime, latestEditAt, localEditWins } from "../latestEdit";
+import { editTime, localEditWins } from "../latestEdit";
 import { isTransientSyncFailure, syncFailureKind, syncErrorMessage } from "../local/syncFailures";
 import { queueReferenceChange } from '../local/referenceQueue';
 import { referenceWorkspace, type ReferenceEntry } from '../local/referenceOverlay';
@@ -17,7 +17,7 @@ import { LEGACY_MINISTER } from "../../lib/ministers";
 import { applicantConflictMessage, applicantDatabaseConflictMessage } from "../applicantConflict";
 import { DEPARTMENTS, inferInstitutionType, normalizeInstitution } from '../../lib/institutions';
 import { numberToFrenchWords } from "../../lib/numberToFrenchWords";
-import { OfflineConflict, mergeOfflinePatch, contractEditFields, dossierEditFields } from "./offlineConflict";
+import { OfflineConflict, mergedEditTime, mergeOfflinePatch, contractEditFields, dossierEditFields } from "./offlineConflict";
 import { flushLocalDbWrites, refreshLocalDb, getLocalStorageError, loadDb, saveDb, selectDb } from "../local/localDb";
 import { withBrowserLock } from "../../lib/browserLock";
 import { outboxKeys, outboxWriteKeys, discardableContractChanges } from "../local/outboxDependencies";
@@ -249,7 +249,7 @@ function sameQueuedContract(remote: Contract, local: Contract): boolean {
     && fields.every((field) => (remote[field] || null) === (local[field] || null));
 }
 
-function applicantChanges(input: UpsertApplicantInput & { baseApplicant?: Applicant | null }, existing: Applicant, nif: string) {
+function applicantChanges(input: UpsertApplicantInput & { baseApplicant?: Applicant | null }, existing: Applicant, nif: string, older = false) {
   const desired = buildApplicantInsertPayload(input, formatFirstName(input.firstName), formatLastName(input.lastName));
   const fields = { prenom: "firstName", nom: "lastName", sexe: "gender", ninu: "ninu", telephone: "phone", adresse: "address" } as const;
   const normalize = (value: unknown) => String(value ?? "").trim().replace(/\s+/g, " ").toLocaleLowerCase("fr");
@@ -260,6 +260,7 @@ function applicantChanges(input: UpsertApplicantInput & { baseApplicant?: Applic
     const next = desired[column as keyof typeof desired];
     if (normalize(next) === normalize(existing[field])) continue;
     if (input.baseApplicant && normalize(next) === normalize(input.baseApplicant[field])) continue;
+    if (older && normalize(existing[field]) !== normalize(input.baseApplicant?.[field])) continue;
     changes[column] = next;
   }
   if (nif !== existing.nif) changes.nif = nif;
@@ -283,19 +284,23 @@ class SupabaseApplicantRepository implements ApplicantRepository {
       Boolean(target.modifiedAt) && editTime(target.modifiedAt) === editTime(modifiedAt)
       ? target : undefined;
     const existing = source ?? renamedSource ?? (!renamed ? target : undefined);
-    if (existing && !localEditWins(modifiedAt, existing)) return existing;
+    const older = Boolean(existing && !localEditWins(modifiedAt, existing));
+    if (existing && older && (!input.baseApplicant || existing.deletedAt || renamedSource)) return existing;
+    // A primary-key change cannot be promoted to a new clock without losing
+    // its replay identity. Keep it available for an explicit resolution.
+    if (existing && older && renamed) throw new OfflineConflict(["nif"], existing);
     if (target && target !== existing) throw new Error(applicantConflictMessage("NIF", nif, target));
     if (renamed && !existing && input.baseApplicant !== null) {
       throw new Error("La fiche d’identification à modifier est introuvable. Actualisez les données avant de réessayer.");
     }
-    const otherNinu = input.ninu?.trim() && matches.find((applicant) =>
+    const changes = existing ? applicantChanges(input, existing, nif, older) : null;
+    const otherNinu = (!changes || "ninu" in changes) && input.ninu?.trim() && matches.find((applicant) =>
       applicant.id !== existing?.id && applicant.ninu?.trim() === input.ninu!.trim());
     if (otherNinu) throw new Error(applicantConflictMessage("NINU", input.ninu!.trim(), otherNinu));
-    if (existing) {
-      const changes = applicantChanges(input, existing, nif);
+    if (existing && changes) {
       if (Object.keys(changes).length === 0) return existing;
       let update = getSupabaseClient().from("identification")
-        .update({ ...changes, modified_at: modifiedAt } as any)
+        .update({ ...changes, modified_at: mergedEditTime(modifiedAt, existing) } as any)
         .eq("workspace_id", input.workspaceId).eq("nif", existing.nif || existing.id);
       update = existing.remoteUpdatedAt === null ? update.is("updated_at", null)
         : update.eq("updated_at", existing.remoteUpdatedAt ?? existing.updatedAt);
@@ -622,10 +627,11 @@ class SupabaseDossierRepository implements DossierRepository {
   async syncOfflineUpdate(input: UpdateDossierInput & { baseDossier?: Dossier }, modifiedAt: string): Promise<Dossier> {
     const remote = await this.getById(input.id, true);
     if (!remote) throw new Error("Dossier introuvable.");
-    if (!localEditWins(modifiedAt, remote)) return remote;
+    if (remote.workspaceId !== input.workspaceId) throw new Error("Dossier introuvable.");
+    if (remote.deletedAt && !localEditWins(modifiedAt, remote)) return remote;
     const patch = mergeOfflinePatch<Dossier>(input, input.baseDossier, remote, dossierEditFields, modifiedAt);
     if (!Object.keys(patch).length && !remote.deletedAt) return remote;
-    return this.update({ id: input.id, workspaceId: input.workspaceId, ...patch }, remote, modifiedAt);
+    return this.update({ id: input.id, workspaceId: input.workspaceId, ...patch }, remote, mergedEditTime(modifiedAt, remote));
   }
 
   async update(input: UpdateDossierInput, expected?: Dossier, modifiedAt?: string): Promise<Dossier> {
@@ -966,26 +972,11 @@ class SupabaseContractRepository implements ContractRepository {
   async syncOfflineUpdate(input: UpdateContractInput & { baseContract?: Contract }, modifiedAt: string): Promise<Contract> {
     const remote = await this.getById(input.id, true);
     if (!remote) throw new Error("Contrat introuvable.");
-    let effectiveModifiedAt = modifiedAt;
-    if (!localEditWins(modifiedAt, remote)) {
-      const base = input.baseContract;
-      const requestedNif = input.applicantId || input.nif;
-      const cascadedRename = Boolean(base && requestedNif && requestedNif !== (base.applicantId || base.nif) &&
-        requestedNif === (remote.applicantId || remote.nif));
-      // Renaming identification cascades to contrat and advances its server clock.
-      // Rebase only when no contractual values diverged from the reviewed base;
-      // this also preserves later queued edits after our own cascade replay.
-      const unchangedBase = base && !remote.deletedAt && base.workspaceId === remote.workspaceId &&
-        contractEditFields.every(field => cascadedRename && (field === "nif" || field === "applicantId") ||
-          // Older cached records omit the empty alert arrays returned by the server.
-          JSON.stringify(base[field] ?? (field === "documentAlerts" || field === "identifierAlerts" ? [] : null)) ===
-          JSON.stringify(remote[field] ?? (field === "documentAlerts" || field === "identifierAlerts" ? [] : null)));
-      if (!unchangedBase) return remote;
-      effectiveModifiedAt = new Date(Math.max(Date.now(), editTime(latestEditAt(remote)) + 1)).toISOString();
-    }
-    const patch = mergeOfflinePatch<Contract>(input, input.baseContract, remote, contractEditFields, effectiveModifiedAt);
+    if (input.baseContract && input.baseContract.workspaceId !== remote.workspaceId) throw new Error("Contrat introuvable.");
+    if (remote.deletedAt && !localEditWins(modifiedAt, remote)) return remote;
+    const patch = mergeOfflinePatch<Contract>(input, input.baseContract, remote, contractEditFields, modifiedAt);
     if (!Object.keys(patch).length && !remote.deletedAt) return remote;
-    return this.update({ id: input.id, ...patch }, remote, effectiveModifiedAt);
+    return this.update({ id: input.id, ...patch }, remote, mergedEditTime(modifiedAt, remote));
   }
 
   async update(input: UpdateContractInput, expected?: Contract, modifiedAt?: string): Promise<Contract> {
@@ -1071,7 +1062,7 @@ class SupabaseContractRepository implements ContractRepository {
     workspaceId: string,
     id: string,
     status: ContractStatus,
-    _previousStatus?: ContractStatus,
+    previousStatus?: ContractStatus,
     changedAt?: string
   ): Promise<Contract> {
     const existing = await this.getById(id, true);
@@ -1080,7 +1071,10 @@ class SupabaseContractRepository implements ContractRepository {
     }
     // A lost response may mean this exact transition already reached the server.
     if (existing.status === status && !existing.deletedAt) return existing;
-    if (changedAt && !localEditWins(changedAt, existing)) return existing;
+    if (changedAt && !localEditWins(changedAt, existing)) {
+      if (existing.deletedAt || existing.status !== previousStatus) return existing;
+      changedAt = mergedEditTime(changedAt, existing);
+    }
     const auditHistory = appendContractAuditEntry(existing.auditHistory, {
       action: "status",
       changes: buildContractAuditChanges(existing, { status }),
@@ -1589,6 +1583,9 @@ class OfflineFirstPrintJobRepository implements PrintJobRepository {
 export type SupabaseSyncState = {
   isOnline: boolean;
   isSyncing: boolean;
+  incremental?: boolean;
+  additionalErrors?: string[];
+  checkingPending?: boolean;
   pendingCount: number;
   lastSyncedAt: string | null;
   lastFullSyncedAt?: string | null;
@@ -1622,6 +1619,7 @@ export function getSupabaseSyncState(workspaceId: string): SupabaseSyncState {
   return {
     isOnline: typeof navigator === "undefined" ? true : navigator.onLine,
     isSyncing: activeSyncOperations > 0,
+    incremental: isChangeCursor(metadata.remoteRevision),
     pendingCount: getPendingOutboxCount(workspaceId),
     lastSyncedAt: metadata.lastSyncedAt ?? null,
     lastError: getLocalStorageError() ?? selectDb(db => db.outbox.find(item => !item.syncedAt && item.workspaceId === workspaceId && item.lastError)?.lastError) ?? metadata.lastError ?? null,
@@ -2145,6 +2143,10 @@ export function syncSupabaseWorkspace(
         }
       }
       if (!options.force && currentMetadata.snapshotVersion === 1 && remoteRevision && currentMetadata.lastFullSyncedAt && currentMetadata.lastTrashSyncedAt && currentMetadata.remoteRevision === remoteRevision) {
+        // An idle incremental check must not clone, persist and broadcast the
+        // entire local database every few seconds just to advance a timestamp.
+        if (isChangeCursor(remoteRevision) && !currentMetadata.lastError && !getPendingOutboxCount(workspaceId) &&
+          Date.now() - Date.parse(currentMetadata.lastSyncedAt ?? "") < 30_000) return false;
         setWorkspaceSyncMetadata(workspaceId, { lastSyncedAt: new Date().toISOString(),
           lastError: getPendingOutbox().find(item => item.workspaceId === workspaceId && item.lastError)?.lastError ?? null });
         await flushLocalDbWrites();

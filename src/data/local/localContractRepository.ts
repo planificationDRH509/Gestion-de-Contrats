@@ -24,7 +24,7 @@ import {
 import { createId } from "../../lib/uuid";
 import { loadDb, saveDb, selectDb, flushLocalDbWrites, type LocalDb } from "./localDb";
 import { appendOutbox, notifyOutboxQueued, queueOutbox } from "./localOutbox";
-import { applyApplicantOffline, recordApplicantIdentityEdit, getPendingContractIds, removeCachedContract } from "./offlineStore";
+import { applyApplicantOffline, recordApplicantIdentityEdit, recordIdentityBatch, getPendingContractIds, removeCachedContract } from "./offlineStore";
 import { getContractFiscalYear, matchesContractDateFilter } from "../../lib/contractDateFilters";
 import { formatFirstName, formatLastName } from "../../lib/format";
 import { matchesContractSearch, prepareSearchQuery } from "../../lib/personSearch";
@@ -293,7 +293,14 @@ export async function importCreationsOffline(inputs: ImportCreation[]): Promise<
     return null;
   }
   saveDb(db);
-  saved.forEach(({ applicant }, i) => recordApplicantIdentityEdit(inputs[i].applicant, applicant, db));
+  const identities = new Map<string, (string | null | undefined)[]>();
+  saved.forEach(({ applicant }, i) => {
+    const input = inputs[i].applicant;
+    const keys = identities.get(input.workspaceId) ?? [];
+    keys.push(input.id, input.nif, applicant.id, applicant.nif);
+    identities.set(input.workspaceId, keys);
+  });
+  identities.forEach((keys, workspaceId) => recordIdentityBatch(workspaceId, keys, db));
   await flushLocalDbWrites();
   notifyOutboxQueued();
   return saved;

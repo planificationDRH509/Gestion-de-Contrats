@@ -119,7 +119,7 @@ const COLUMNS: SpreadsheetColumn[] = [
   { key: "assignment", label: "Affectation", width: 214, min: 164 },
   { key: "salaryNumber", label: "Salaire (HTG)", width: 146, min: 132 },
   { key: "durationMonths", label: "Mois", width: 80, min: 60 },
-  { key: "phone", label: "Téléphone", width: 136, min: 136 }
+  { key: "phone", label: "Téléphone", width: 160, min: 152 }
 ];
 
 const EMPTY_DRAFT: SpreadsheetDraft = {
@@ -978,8 +978,13 @@ export function ContractsSpreadsheetView({
       return Math.max(0.5, Math.min(2, zoomPercent / 100));
     }
     if (!sheetViewportWidth) return 1;
-    return Math.max(0.35, Math.min(1, sheetViewportWidth / sheetGridWidth));
+    // Keep the text legible on narrow screens and scroll the remaining columns.
+    const minimum = sheetViewportWidth < 900 ? 0.9 : 0.35;
+    return Math.max(minimum, Math.min(1, sheetViewportWidth / sheetGridWidth));
   }, [sheetGridWidth, sheetViewportWidth, zoomMode, zoomPercent]);
+  const identityWidth = STATUS_COLUMN_WIDTH + ACTIONS_COLUMN_WIDTH +
+    columnWidths.nif + columnWidths.firstName + columnWidths.lastName;
+  const freezeIdentity = sheetViewportWidth - identityWidth * effectiveZoom >= 150;
 
   const rowOrder = [
     ...newRows.map(row => getNewRowKey(row.id)),
@@ -1956,6 +1961,7 @@ export function ContractsSpreadsheetView({
   return (
     <div
       className="contracts-sheet-wrapper contracts-data-sheet"
+      data-freeze-identity={freezeIdentity}
       ref={sheetRootRef}
       onPaste={handleSheetPaste}
       onFocusCapture={event => {

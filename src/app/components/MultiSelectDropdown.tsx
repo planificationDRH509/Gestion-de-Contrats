@@ -6,6 +6,7 @@ export interface MultiSelectDropdownProps {
   selectedValues: string[];
   onChange: (values: string[]) => void;
   placeholder: string;
+  compactPlaceholder?: string;
   searchable?: boolean;
   fullWidth?: boolean;
   toolbarIcon?: string;
@@ -26,7 +27,7 @@ function normalizeSearch(value: string) {
 
 const defaultOptionLabel = (value: string) => value;
 
-export function MultiSelectDropdown({ label, options, selectedValues, onChange, placeholder, searchable = false, fullWidth = false, toolbarIcon, disabled = false, displayValue, getOptionLabel = defaultOptionLabel, allOptionsLabel = "Toutes" }: MultiSelectDropdownProps) {
+export function MultiSelectDropdown({ label, options, selectedValues, onChange, placeholder, compactPlaceholder, searchable = false, fullWidth = false, toolbarIcon, disabled = false, displayValue, getOptionLabel = defaultOptionLabel, allOptionsLabel = "Toutes" }: MultiSelectDropdownProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const containerRef = useRef<HTMLDivElement>(null);
@@ -144,6 +145,7 @@ export function MultiSelectDropdown({ label, options, selectedValues, onChange, 
     onChange(tokens.length ? selectedValues.filter(value => !visible.has(value)) : []);
   };
 
+  const shortPlaceholder = !displayValue && !selectedValues.length ? compactPlaceholder : undefined;
   const displayText = useMemo(() => {
     if (selectedValues.length === 0) return placeholder;
     if (uniqueOptions.length > 0 && selectedValues.length === uniqueOptions.length && uniqueOptions.every(value => selected.has(value))) return allOptionsLabel;
@@ -176,7 +178,7 @@ export function MultiSelectDropdown({ label, options, selectedValues, onChange, 
         }}
         aria-expanded={isOpen}
         aria-controls={isOpen ? menuId : undefined}
-        aria-label={toolbarIcon ? `${label}: ${displayText}` : undefined}
+        aria-label={toolbarIcon || shortPlaceholder ? `${label}: ${displayText}` : undefined}
         title={toolbarIcon ? displayText : undefined}
         className={toolbarIcon ? `toolbar-action-button ${selectedValues.length > 0 ? "active" : ""}` : "accent-select"}
         style={toolbarIcon ? undefined : {
@@ -202,7 +204,7 @@ export function MultiSelectDropdown({ label, options, selectedValues, onChange, 
       >
         {toolbarIcon && <span className="material-symbols-rounded" aria-hidden="true">{toolbarIcon}</span>}
         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', marginRight: toolbarIcon ? undefined : '8px' }}>
-          {displayValue ?? (toolbarIcon ? label : displayText)}
+          {displayValue ?? (toolbarIcon ? label : shortPlaceholder ?? displayText)}
         </span>
         {!toolbarIcon && <span className="material-symbols-rounded" style={{ fontSize: '18px', color: 'var(--ink-muted)' }}>
           {isOpen ? 'expand_less' : 'expand_more'}

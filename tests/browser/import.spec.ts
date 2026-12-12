@@ -132,6 +132,7 @@ async function mockImportData(page: Page) {
     const request = route.request(); const url = new URL(request.url());
     const table = url.pathname.split('/').at(-1);
     let rows: any[] = [];
+    if (table === 'read_restriction_snapshot') return route.fulfill({ json: { revision: 'empty', rows: [] } });
     const source = table === 'identification' ? identities : table === 'contrat' ? contracts : null;
     if (source) {
       const idField = table === 'contrat' ? 'id_contrat' : 'nif';
@@ -229,7 +230,7 @@ test('saves import errors, corrects them from Reports and preserves a subsequent
   await expect(report.getByText('1 importée(s)', { exact: true })).toBeVisible();
   await report.getByRole('button', { name: 'Fermer', exact: true }).last().click();
   await expect(report).toHaveCount(0);
-  await page.getByRole('link', { name: /description Contrats/ }).click();
+  await page.getByRole('navigation').getByRole('link', { name: /\bContrats$/ }).click();
   await expect(page.getByRole('status', { name: 'Nombre de contrats' })).toHaveText('2');
   await expect(page.getByRole('checkbox', { name: 'Sélectionner Anne PIERRE' })).toBeVisible();
   await page.getByRole('button', { name: 'Importer', exact: true }).click();
@@ -272,9 +273,12 @@ test('synchronizes an offline report and its corrections between two browsers', 
   await page.context().setOffline(true);
   await modal.getByRole('button', { name: 'Enregistrer le rapport' }).click();
   await expect(modal.getByRole('button', { name: 'Rapport enregistré' })).toBeVisible();
+  await expect(page.locator('.offline-notice')).toContainText('1 modification en attente');
+  await expect(page.locator('.sidebar-mode')).not.toContainText('Données synchronisées');
   expect(cloud.size).toBe(0);
   await page.context().setOffline(false);
   await expect.poll(() => cloud.size).toBe(1);
+  await expect(page.locator('.sidebar-mode')).toContainText('Données synchronisées');
 
   const second = await browser.newContext();
   try {

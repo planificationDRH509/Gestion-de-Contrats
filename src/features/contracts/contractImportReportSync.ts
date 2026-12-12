@@ -11,6 +11,20 @@ type SyncState = { revision: string; change: string | null };
 type Scope = { workspaceId: string; userId: string };
 const openEditors = new Set<string>();
 
+/** Inspect the revision tokens only. Report drafts may contain thousands of rows. */
+export function pendingImportReports({ workspaceId, userId }: Scope) {
+  return withImportStorage(async store => {
+    const prefix = reportPrefix(workspaceId, userId);
+    const keys = await store.listKeys(prefix);
+    if (!keys.length) return 0;
+    const [bases, changes] = await Promise.all([
+      store.readMany<SyncState>(keys.map(key => `sync:${key}`)),
+      store.readMany<string>(keys.map(key => `${importDraftKey(workspaceId, userId, key.slice(prefix.length))}:change`))
+    ]);
+    return bases.filter((base, i) => !base || base.change !== (changes[i] ?? null)).length;
+  });
+}
+
 // A download may advance the draft revision. Defer it while an editor holds the report.
 export function holdReportEditor(scope: Scope, id: string) {
   const key = importDraftKey(scope.workspaceId, scope.userId, id);

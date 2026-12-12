@@ -34,6 +34,35 @@ test.beforeEach(async ({ page }) => {
   await page.goto('http://127.0.0.1:5179/app/contrats');
 });
 
+test('keeps row actions aligned and navigation and filters within the viewport', async ({ page }) => {
+  const row = page.locator('.contracts-row').first();
+  await expect(row).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  const drift = await row.evaluate(card => {
+    const center = (selector: string) => {
+      const rect = card.querySelector(selector)!.getBoundingClientRect();
+      return rect.top + rect.height / 2;
+    };
+    return Math.abs(center('.contracts-cell') - center('.contracts-actions'));
+  });
+  expect(drift).toBeLessThan(1);
+
+  await page.getByRole('searchbox', { name: 'Rechercher par nom, NIF ou NINU' }).fill('Jean');
+  await expect(page.locator('.contracts-reset-button')).toBeVisible();
+  const links = page.locator('.sidebar-nav a');
+  await expect(links).toHaveCount(7);
+  for (const width of [1370, 960, 390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect.poll(() => links.evaluateAll(items => items.every(item => {
+      const rect = item.getBoundingClientRect();
+      return rect.top >= 0 && rect.bottom <= innerHeight && rect.left >= 0 && rect.right <= innerWidth;
+    }))).toBe(true);
+    await expect.poll(() => page.locator('.contracts-controls-row').evaluate(bar =>
+      [bar, ...bar.querySelectorAll('[role="group"]')].every(group => group.scrollWidth <= group.clientWidth + 1)
+    )).toBe(true);
+  }
+});
+
 test('selects the current page first and optionally all results in its scope', async ({ page }, testInfo) => {
   const selectPage = page.getByRole('checkbox', { name: 'Sélectionner cette page' });
   const selectResults = page.getByRole('button', { name: 'Sélectionner 246', exact: true });
@@ -136,12 +165,17 @@ test('restores search, controls, selection and scroll after both kinds of return
   await checked.check();
   await rows.nth(14).scrollIntoViewIfNeeded();
   await expect(checked).toBeChecked();
+  const viewButton = rows.nth(14).getByLabel('Voir le contrat');
+  await expect.poll(() => viewButton.evaluate(button => {
+    const rect = button.getBoundingClientRect();
+    return button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+  })).toBe(true);
   const top = await main.evaluate(el => el.scrollTop);
   expect(top).toBeGreaterThan(500);
   for (const action of ['browser', 'button', 'reload']) {
     if (action === 'reload') await page.reload();
     else {
-      await rows.nth(14).getByLabel('Voir le contrat').click();
+      await viewButton.click();
       await expect(page).toHaveURL(/contract-42$/);
       if (action === 'browser') await page.goBack();
       else await page.getByRole('button', { name: /Retour/ }).click();

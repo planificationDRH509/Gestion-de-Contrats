@@ -45,8 +45,8 @@ export function RestrictionsPage() {
     return next;
   }) };
   return <section className="page-container lists-hub restriction-page">
-    <header className="lists-page-heading">
-      <h1>Liste de restriction</h1>
+    <header className="section-header lists-page-heading">
+      <h1 className="section-title">Liste de restriction</h1>
       {can("contracts.import") && <button type="button" className="btn btn-primary" onClick={() => { setMessage(""); setImporting(true); }}>
         <ListIcon name="content_paste" />Importer depuis Excel
       </button>}

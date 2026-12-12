@@ -90,7 +90,8 @@ begin
     jsonb_build_object('base',jsonb_build_object('created_at',i.created_at,'updated_at',i.updated_at,
       'changes',jsonb_build_object('adresse','Updated')))
     into pair from public.identification i where i.nif=nif2;
-  pair:=jsonb_set(pair,'{applicant,modified_at}',to_jsonb(now()+interval '1 day'));
+  -- The stored base matches even when this device's clock is behind.
+  pair:=jsonb_set(pair,'{applicant,modified_at}',to_jsonb(now()-interval '1 day'));
   bad:=jsonb_set(pair,'{contract,identifier_alerts}','["invalid"]'::jsonb);
   assert public.sync_import_creations(w,actor,jsonb_build_array(bad))='[]'::jsonb,'invalid contract rolled back';
   assert (select adresse from public.identification where nif=nif2)='Test','no partial identity';

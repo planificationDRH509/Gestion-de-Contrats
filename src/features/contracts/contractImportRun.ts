@@ -213,6 +213,9 @@ async function runImport(provider: ImportProvider, input: ImportRunInput) {
       createdBy: existing ? existing.createdBy : responsibleUserId
     };
   };
+  // The local journal can commit several server batches together. The outbox
+  // still sends and acknowledges at most 50 pairs per request.
+  let localGroupSize = 200;
   for (let index = 0; index < ready.length; index++) {
     const row = ready[index];
     let request = requests.get(row.contractId);
@@ -255,7 +258,7 @@ async function runImport(provider: ImportProvider, input: ImportRunInput) {
         }
         if (!duplicate && input.batchId && input.userId && provider.contracts.importCreations) {
           const group: Row[] = [];
-          for (const next of ready.slice(index, index + 50)) {
+          for (const next of ready.slice(index, index + localGroupSize)) {
             if (next.duplicateResolution || requests.has(next.contractId)) break;
             group.push(next);
           }
@@ -292,6 +295,13 @@ async function runImport(provider: ImportProvider, input: ImportRunInput) {
               else for (const result of results) await onRowResult?.(result);
               index += group.length - 1;
               onProgress?.({ phase: "contracts", completed: contracts.length + skipped.length, total: rows.length });
+              continue;
+            }
+            // A rejected snapshot has published no rows. Narrow the group
+            // before falling back so one conflict cannot slow 200 creations.
+            if (group.length > 50) {
+              localGroupSize = 50;
+              index--;
               continue;
             }
             // Preflight rejected the snapshot. Reuse the exact journal for the individual retries.

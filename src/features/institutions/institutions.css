@@ -1,11 +1,6 @@
-.institutions-page { padding:24px; }
 .institutions-heading, .institutions-toolbar, .institutions-actions { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
-.institutions-heading { justify-content:space-between; margin-bottom:24px; }
-.institutions-heading h1 { margin:0; }
-.institutions-toolbar { margin-bottom:20px; }
 .institutions-toolbar .input { width:auto; min-width:160px; }
 .institutions-toolbar input.input { flex:1; min-width:220px; }
-.institutions-count { white-space:nowrap; font-size:13px; }
 .institutions-table { overflow:auto; border:1px solid var(--border); border-radius:12px; }
 .institutions-table table { width:100%; border-collapse:collapse; font-size:13px; }
 .institutions-table th, .institutions-table td { padding:13px 16px; border-bottom:1px solid var(--border); text-align:left; }
@@ -17,9 +12,20 @@
 .institutions-editor label { display:grid; gap:6px; font-size:13px; font-weight:500; }
 .institutions-actions { justify-content:flex-end; }
 .institutions-editor .institution-preposition-row { grid-template-columns:minmax(0,1fr) 120px; align-items:center; gap:12px; }
-@media(max-width:600px) { .institutions-page { padding:12px; } .institutions-editor { padding:18px; } .institutions-toolbar .input { width:100%; } }
+@media(max-width:600px) { .institutions-editor { padding:18px; } .institutions-toolbar .input { width:100%; } }
 
-.institutions-table td:last-child .btn + .btn { margin-left: 6px; }
+@media (max-width: 420px) {
+  .institutions-heading .institutions-actions { justify-content: flex-start; gap: 6px; }
+  .institutions-page .institutions-heading .btn { padding-inline: 10px; }
+}
+@container (max-width: 460px) {
+  .institutions-table table:has(.catalog-actions-cell) :is(th, td):first-child {
+    min-width: calc(100cqi - 88px);
+    max-width: calc(100cqi - 88px);
+    overflow-wrap: anywhere;
+  }
+}
+
 .institution-delete { color: var(--danger, #b42318); }
 .institution-delete:hover:not(:disabled) { background: color-mix(in srgb, var(--danger, #b42318) 10%, var(--panel)); }
 .institution-delete-dialog { width: min(440px, calc(100vw - 40px)); padding: 24px; border: 1px solid var(--border); border-radius: 16px; background: var(--panel); color: var(--ink); }

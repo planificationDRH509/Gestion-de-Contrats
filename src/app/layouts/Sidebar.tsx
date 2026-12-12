@@ -77,12 +77,14 @@ export function Sidebar({ collapsed, onToggle, onResizeStart, isResizing, isOnli
           to="/app/taches"
           icon="checklist"
           label="Mes tâches"
+          shortLabel="Tâches"
           collapsed={collapsed}
         />
         <NavItem 
           to="/app/statistiques" 
           icon="analytics" 
           label="Statistiques" 
+          shortLabel="Stats"
           collapsed={collapsed} 
         />
         {can("identification.manage") ? (
@@ -90,6 +92,7 @@ export function Sidebar({ collapsed, onToggle, onResizeStart, isResizing, isOnli
             to="/app/identification"
             icon="badge"
             label="Identification"
+            shortLabel="Identité"
             collapsed={collapsed}
           />
         ) : null}
@@ -100,6 +103,7 @@ export function Sidebar({ collapsed, onToggle, onResizeStart, isResizing, isOnli
           to="/app/parametres"
           icon="settings"
           label="Paramètres"
+          shortLabel="Réglages"
           collapsed={collapsed}
         />
       </nav>
@@ -128,6 +132,7 @@ function NavItem({ to, icon, label, shortLabel, collapsed, end }: { to: string, 
     <NavLink
       to={to}
       end={end}
+      aria-label={label}
       className={({ isActive }) => `nav-item ${isActive ? "active" : ""}`}
       data-tooltip={collapsed ? label : undefined}
       data-tooltip-placement="right"
@@ -155,6 +160,9 @@ function SidebarFooter({ user, collapsed, mode, isOnline, isLocked, syncState, o
     const timer = window.setTimeout(() => setShowSyncing(true), 500);
     return () => window.clearTimeout(timer);
   }, [syncState.isSyncing]);
+
+  const synchronized = isOnline && !isLocked && !syncState.checkingPending && !showSyncing &&
+    !syncState.pendingCount && !syncState.lastError && Boolean(syncState.lastFullSyncedAt);
 
   return (
     <div className="sidebar-footer">
@@ -203,7 +211,7 @@ function SidebarFooter({ user, collapsed, mode, isOnline, isLocked, syncState, o
 
       {issuesOpen && !isLocked && <SyncIssuesModal key={`${user.id}:${user.workspaceId}`} workspaceId={user.workspaceId}
         isOnline={isOnline} isSyncing={syncState.isSyncing} pendingCount={syncState.pendingCount}
-        onSync={onSync} onClose={() => setIssuesOpen(false)} />}
+        additionalErrors={syncState.additionalErrors} onSync={onSync} onClose={() => setIssuesOpen(false)} />}
       
       {!collapsed ? (
         <div className="user-menu-shell">
@@ -248,8 +256,8 @@ function SidebarFooter({ user, collapsed, mode, isOnline, isLocked, syncState, o
           )}
           
           <div className="sidebar-mode">
-            <span className={`sidebar-mode-dot${isOnline ? " is-online" : ""}`} />
-            {mode === "supabase" ? "Données synchronisées" : "Données locales"}
+            <span className={`sidebar-mode-dot${(mode === "supabase" ? synchronized : isOnline) ? " is-online" : ""}`} />
+            {mode === "supabase" && synchronized ? "Données synchronisées" : "Données locales"}
           </div>
         </div>
       ) : (

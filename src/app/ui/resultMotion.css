@@ -1,6 +1,8 @@
 .result-rows { display: contents; }
 .result-count { display: inline-grid; vertical-align: baseline; font-variant-numeric: tabular-nums; }
 .result-count > span { grid-area: 1 / 1; }
+/* Let the number supply the baseline, including between animations. */
+.result-count > [aria-hidden]:not([data-frame]) { display: none; }
 @media screen and (prefers-reduced-motion: no-preference) {
   .result-count > [data-frame]::before { content: attr(data-frame); }
   .result-count > [data-frame] + span { opacity: 0; }

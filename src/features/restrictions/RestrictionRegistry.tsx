@@ -10,6 +10,8 @@ type Registry = {
   byNif: Map<string, string[]>;
   downloaded: boolean;
   pending: number;
+  loading: boolean;
+  syncing: boolean;
   notice?: string;
   unavailable: boolean;
   error: string;
@@ -17,7 +19,7 @@ type Registry = {
 };
 const emptyRows: RestrictionEntry[] = [];
 const RegistryContext = createContext<Registry>({
-  rows: emptyRows, byNif: new Map(), downloaded: false, pending: 0, unavailable: false, error: "", refresh: () => {}
+  rows: emptyRows, byNif: new Map(), downloaded: false, pending: 0, loading: false, syncing: false, unavailable: false, error: "", refresh: () => {}
 });
 
 export function RestrictionRegistry({ children }: { children: ReactNode }) {
@@ -65,6 +67,7 @@ export function RestrictionRegistry({ children }: { children: ReactNode }) {
   const error = local.isError ? "Lecture de la copie hors ligne impossible." :
     shared.isError ? "Synchronisation de la liste de restriction impossible." : "";
   return <RegistryContext.Provider value={{
+    loading: local.isPending, syncing: shared.isFetching,
     rows, byNif, downloaded: Boolean(local.data?.downloaded), pending: local.data?.pending ?? 0, notice: local.data?.notice,
     unavailable: Boolean(error || (!local.data?.downloaded && !online)), error,
     refresh: () => { void local.refetch(); if (navigator.onLine) void shared.refetch({ cancelRefetch: false }); }

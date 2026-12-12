@@ -91,6 +91,7 @@ test("applies one category to a three-column import offline and shares the batch
     "NIF\tNom\tPrénom\tSexe\tSalaire\tPoste\tAffectation\n0123456789\tJean\tLise\tFemme\t30000\tAgent\tMSPP"
   );
   await expect(contracts.getByText(/Ligne 2 · NIF sur la liste de restriction/)).toContainText("Bannissement");
+  await contracts.getByLabel("Durée par défaut (mois)").selectOption("7");
   await expect(contracts.getByRole("button", { name: "Importer 1 contrat(s)" })).toBeEnabled();
   const other = await browser.newContext({ viewport: { width: 390, height: 844 } });
   try {
