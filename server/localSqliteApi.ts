@@ -1483,7 +1483,7 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
     const color = asString(body.color).trim() || tagColor(name);
 
     if (!workspaceId || !name) {
-      throw new HttpError(400, "workspaceId et nom du tag sont obligatoires.");
+      throw new HttpError(400, "workspaceId et nom du hashtag sont obligatoires.");
     }
 
     const existing = db
@@ -1568,7 +1568,7 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
       `)
       .get({ tag_id: tagId, workspace_id: workspaceId }) as RawRecord | undefined;
     if (!contract || !tag) {
-      throw new HttpError(404, "Contrat ou tag introuvable.");
+      throw new HttpError(404, "Contrat ou hashtag introuvable.");
     }
 
     db.prepare(`

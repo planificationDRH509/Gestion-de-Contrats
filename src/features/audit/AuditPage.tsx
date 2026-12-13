@@ -1,3 +1,4 @@
+import { commentText } from "../../lib/comments";
 import { useSessionState } from "../../lib/navigationState";
 import { AnimatedCount, ResultRows } from "../../app/ui/resultMotion";
 import { useMemo } from "react";
@@ -49,6 +50,7 @@ const STATUS_LABELS: Record<string, string> = {
 
 function formatValue(field: string, value: ContractAuditChange["newValue"]) {
   if (value === null || value === "") return "Vide";
+  if (field === "commentaire") return commentText(String(value));
   if (field === "status") return STATUS_LABELS[String(value)] ?? String(value);
   if (field === "salaryNumber") {
     return `${Number(value).toLocaleString("fr-HT")} HTG`;

@@ -1,3 +1,4 @@
+import { readComments, userComment, writeComments } from "../../lib/comments";
 import "../../test/importStorage";
 import { cacheDrafts } from "../settings/draftsCache";
 import { LEGACY_DRAFT } from "../../lib/drafts";
@@ -117,12 +118,18 @@ describe("resumable import", () => {
 
   it("replaces the duplicate with new data and preserves the old contract in a note", async () => {
     const provider = createLocalProvider();
-    const [old] = (await runContractImport(provider, input([{ ...row(0), commentaire: "Ancienne remarque" }]))).contracts;
-    const result = await runContractImport(provider, input([{
+    const [old] = (await runContractImport(provider, { ...input([{ ...row(0), commentaire: "Ancienne remarque" }]),
+      userId: "first", userName: "Luc" })).contracts;
+    const result = await runContractImport(provider, { ...input([{
       ...row(0), contractId: "replacement", salaryNumber: 50000, position: "Directeur", address: "Jacmel", commentaire: "Nouvelle remarque",
       duplicateResolution: { contractId: old.id, action: "replace" }
-    }]));
+    }]), userId: "second", userName: "Marie" });
     expect(result.failures).toEqual([]);
+    expect(JSON.parse(result.contracts[0].commentaire!)).toMatchObject([
+      { text: "Ancienne remarque", authorId: "first", authorName: "Luc" },
+      { text: "Nouvelle remarque", authorId: "second", authorName: "Marie" },
+      { text: expect.stringContaining("Ancien contrat remplacé"), kind: "system", authorName: "Système", authorId: null }
+    ]);
     expect(result.contracts[0]).toMatchObject({ id: old.id, salaryNumber: 50000, position: "Directeur", address: "Jacmel" });
     const note = result.contracts[0].commentaire;
     for (const text of ["Nouvelle remarque", "Ancienne remarque", "Salaire : 30000", "Poste : Agent", "Adresse : Delmas", old.createdAt]) expect(note).toContain(text);
@@ -142,6 +149,27 @@ describe("resumable import", () => {
     expect(retry.failures).toEqual([]);
     expect(retry.contracts[0].commentaire).toContain("Adresse : Delmas");
     expect(update).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps intervening comments before and after retrying a replacement", async () => {
+    const provider = createLocalProvider();
+    const [old] = (await runContractImport(provider, input())).contracts;
+    const attempt = input([{ ...row(0), contractId: "replacement", commentaire: "Import",
+      duplicateResolution: { contractId: old.id, action: "replace" } }]);
+    const update = vi.spyOn(provider.contracts, "update").mockRejectedValueOnce(new Error("Refusé"));
+    expect((await runContractImport(provider, attempt)).failures).toHaveLength(1);
+    const actor = { id: "a", name: "Anne" };
+    const first = userComment("Avant la reprise", actor);
+    await provider.contracts.update({ id: old.id, commentaire: writeComments([first]) });
+    const [retried] = (await runContractImport(provider, attempt)).contracts;
+    const saved = readComments(retried.commentaire);
+    expect(saved).toMatchObject([first, { text: "Import" }, { kind: "system" }]);
+    const after = writeComments([...saved, userComment("Après la reprise", actor)]);
+    await provider.contracts.update({ id: old.id, commentaire: after });
+    update.mockClear();
+    const [confirmed] = (await runContractImport(provider, attempt)).contracts;
+    expect(confirmed.commentaire).toBe(after);
+    expect(update).not.toHaveBeenCalled();
   });
 
   it("recovers a lost update response without replacing twice or duplicating the note", async () => {

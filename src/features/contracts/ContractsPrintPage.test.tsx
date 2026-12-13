@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("react-router-dom", () => ({
   useNavigate: () => mocks.navigate,
+  useLocation: () => ({ pathname: "/app/contrats/print" }),
   useSearchParams: () => [new URLSearchParams(mocks.searchParams)]
 }));
 
@@ -214,7 +215,7 @@ describe("ContractsPrintPage", () => {
     expect(screen.getByRole("status")).toHaveTextContent("2 contrats → Impression partielle");
     expect(mocks.mutate).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Page 2" }));
-    act(() => vi.advanceTimersByTime(6000));
+    act(() => vi.advanceTimersByTime(9000));
     expect(mocks.mutate).toHaveBeenCalledWith({
       workspaceId: "workspace-1",
       contractIds: ["contract-1", "contract-2"],
@@ -239,7 +240,7 @@ describe("ContractsPrintPage", () => {
     act(() => window.dispatchEvent(new Event("afterprint")));
     expect(mocks.appendPrintHistory).toHaveBeenCalledWith("user-1", "workspace-1", [mocks.contracts[0]], { partial: false });
     fireEvent.click(screen.getByRole("button", { name: "Réintégrer contract-2" }));
-    act(() => vi.advanceTimersByTime(6000));
+    act(() => vi.advanceTimersByTime(9000));
     expect(mocks.mutate).toHaveBeenCalledWith({ workspaceId: "workspace-1", contractIds: ["contract-1"], status: "imprime" });
     expect(screen.getAllByTestId("contract-document").map(element => element.getAttribute("data-contract-id"))).toEqual(["contract-1", "contract-2"]);
   });
@@ -292,7 +293,7 @@ describe("ContractsPrintPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Imprimer la Liste" }));
     expect(mocks.printList).toHaveBeenCalledWith([mocks.contracts[0]], expect.any(Function));
     act(() => window.dispatchEvent(new Event("afterprint")));
-    act(() => vi.advanceTimersByTime(6000));
+    act(() => vi.advanceTimersByTime(9000));
     expect(window.confirm).not.toHaveBeenCalled();
     expect(mocks.mutate).not.toHaveBeenCalled();
     expect(mocks.appendPrintHistory).not.toHaveBeenCalled();
@@ -303,21 +304,22 @@ describe("ContractsPrintPage", () => {
     expect(screen.getByRole("button", { name: "Imprimer la Liste" })).toBeDisabled();
   });
 
-  it("changes the step once after six seconds, even after returning to the list", () => {
+  it("changes the step once after nine seconds, even after returning to the list", () => {
     const view = render(<ContractsPrintPage />);
 
     act(() => window.dispatchEvent(new Event("afterprint")));
     act(() => window.dispatchEvent(new Event("afterprint")));
     expect(window.confirm).not.toHaveBeenCalled();
     expect(screen.getByRole("status")).toHaveTextContent("1 contrat → Imprimé");
-    expect(screen.getByRole("timer")).toHaveTextContent("6 s");
+    expect(screen.getByRole("timer")).toHaveTextContent("9 s");
     act(() => vi.advanceTimersByTime(2000));
     view.rerender(<div>Liste</div>);
-    act(() => vi.advanceTimersByTime(3999));
+    act(() => vi.advanceTimersByTime(6999));
     expect(screen.getByRole("timer")).toHaveTextContent("1 s");
     expect(mocks.mutate).not.toHaveBeenCalled();
     act(() => vi.advanceTimersByTime(1));
     expect(screen.queryByRole("timer")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Revenir à l’impression" })).not.toBeInTheDocument();
     expect(mocks.mutate).toHaveBeenCalledOnce();
     expect(mocks.mutate).toHaveBeenCalledWith({
       workspaceId: "workspace-1",
@@ -331,10 +333,14 @@ describe("ContractsPrintPage", () => {
     render(<ContractsPrintPage />);
 
     act(() => window.dispatchEvent(new Event("afterprint")));
-    act(() => vi.advanceTimersByTime(5999));
+    act(() => vi.advanceTimersByTime(8999));
     fireEvent.click(screen.getByRole("button", { name: "Annuler" }));
     expect(screen.queryByRole("timer")).not.toBeInTheDocument();
-    act(() => vi.advanceTimersByTime(7000));
+    act(() => vi.advanceTimersByTime(10000));
+    expect(screen.getByRole("button", { name: "Revenir à l’impression" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Retirer le raccourci d’impression" }));
+    expect(screen.queryByRole("button", { name: "Revenir à l’impression" })).not.toBeInTheDocument();
+    expect(mocks.navigate).not.toHaveBeenCalled();
 
     expect(mocks.mutate).not.toHaveBeenCalled();
     expect(mocks.appendPrintHistory).toHaveBeenCalledOnce();
@@ -347,7 +353,7 @@ describe("ContractsPrintPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Page 1" }));
     act(() => window.dispatchEvent(new Event("afterprint")));
     fireEvent.click(screen.getAllByRole("button", { name: "Annuler" })[0]);
-    act(() => vi.advanceTimersByTime(5999));
+    act(() => vi.advanceTimersByTime(8999));
     expect(mocks.mutate).not.toHaveBeenCalled();
     act(() => vi.advanceTimersByTime(1));
     expect(mocks.mutate).toHaveBeenCalledOnce();
@@ -358,7 +364,7 @@ describe("ContractsPrintPage", () => {
     const view = render(<ContractsPrintPage />);
     act(() => window.dispatchEvent(new Event("afterprint")));
     view.unmount();
-    act(() => vi.advanceTimersByTime(6000));
+    act(() => vi.advanceTimersByTime(9000));
     expect(mocks.mutate).not.toHaveBeenCalled();
   });
 
@@ -368,7 +374,7 @@ describe("ContractsPrintPage", () => {
 
     act(() => window.dispatchEvent(new Event("afterprint")));
     expect(screen.queryByRole("timer")).not.toBeInTheDocument();
-    act(() => vi.advanceTimersByTime(6000));
+    act(() => vi.advanceTimersByTime(9000));
 
     expect(window.confirm).not.toHaveBeenCalled();
     expect(mocks.mutate).not.toHaveBeenCalled();

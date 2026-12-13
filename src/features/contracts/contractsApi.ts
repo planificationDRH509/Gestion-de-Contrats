@@ -1,3 +1,4 @@
+import { readComments, userComment, writeComments } from "../../lib/comments";
 import { sameImportContract, undoContractImport } from "./contractImportBatch";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../auth/auth";
@@ -306,16 +307,17 @@ export function useUpdateContract() {
 }
 
 export function useAppendContractComments() {
+  const { user } = useAuth();
   const queryClient = useQueryClient();
   return useMutation({
     networkMode: "always",
     retry: false,
     mutationFn: async ({ workspaceId, ids, text }: { workspaceId: string; ids: string[]; text: string }) => {
+      if (!user || user.workspaceId !== workspaceId || !text.trim()) return new Set<string>();
       const contracts = await provider.contracts.getByIds(ids, workspaceId);
       const saved = new Set<string>();
       for (const contract of contracts) {
-        const previous = contract.commentaire;
-        const commentaire = previous?.trim() ? `${previous}\n***\n${text}` : text;
+        const commentaire = writeComments([...readComments(contract.commentaire, contract.auditHistory), userComment(text, user)]);
         try {
           await provider.contracts.update({ id: contract.id, workspaceId, commentaire }, contract);
           saved.add(contract.id);
@@ -340,8 +342,8 @@ export function useUpdateContractComment() {
   const queryClient = useQueryClient();
   return useMutation({
     networkMode: "always",
-    mutationFn: ({ id, workspaceId, commentaire }: { id: string; workspaceId: string; commentaire: string | null }) =>
-      provider.contracts.update({ id, workspaceId, commentaire }),
+    mutationFn: ({ expected, commentaire }: { expected: Contract; commentaire: string | null }) =>
+      provider.contracts.update({ id: expected.id, workspaceId: expected.workspaceId, commentaire }, expected),
     onMutate: async (newComment) => {
       // Cancel any outgoing refetches (so they don't overwrite our optimistic update)
       await queryClient.cancelQueries({ queryKey: ["contracts"] });
@@ -354,7 +356,7 @@ export function useUpdateContractComment() {
         queryClient.setQueryData<ContractListResult>(["contracts"], {
           ...previousData,
           items: previousData.items.map(c => 
-            c.id === newComment.id ? { ...c, commentaire: newComment.commentaire } : c
+            c.id === newComment.expected.id ? { ...c, commentaire: newComment.commentaire } : c
           )
         });
       }
@@ -367,8 +369,8 @@ export function useUpdateContractComment() {
         queryClient.setQueryData(["contracts"], context.previousData);
       }
     },
-    onSettled: () => {
-      // Always refetch after error or success to keep server and client in sync
+    onSettled: (_data, _error, { expected }) => {
+      queryClient.invalidateQueries({ queryKey: ["contract", expected.id] });
       queryClient.invalidateQueries({ queryKey: ["contracts"] });
       queryClient.invalidateQueries({ queryKey: ["contract-lists"] });
       queryClient.invalidateQueries({ queryKey: ["nif-lookup"] });

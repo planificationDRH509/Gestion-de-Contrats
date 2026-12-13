@@ -79,7 +79,7 @@ export function ContractActionsMenu(props: Props) {
       <div className="contract-menu-label">Suivi</div>
       {showAlerts && <Action icon="warning" label={props.alertsLabel ?? "Alertes"} onClick={showAlerts} />}
       {showStatus && <Action icon="rule" label="Changer l’étape" submenu onClick={props.onStatus} />}
-      {showTags && <Action icon="label" label={single ? "Ajouter un tag" : "Gérer les tags"} submenu onClick={props.onTags} />}
+      {showTags && <Action icon="tag" label={single ? "Ajouter un hashtag" : "Gérer les hashtags"} submenu onClick={props.onTags} />}
       {onDuration && <Action icon="timer" label="Modifier la durée" submenu onClick={onDuration} />}
     </div>}
     {(singleAvailable || showPrint || (can("contracts.export") && props.onExport)) && <div className="contract-menu-group" role="group" aria-label="Documents">

@@ -1,5 +1,6 @@
 import type { AutocompleteItem } from "../../app/ui/AutocompleteField";
 import type { PositionSuggestion } from "../../data/local/suggestionsDb";
+import { gridPositions, salaryGroupForPosition, type SalaryGridEntry } from "../salary-grid/salaryGrid";
 
 export type PositionSalaryAutocompleteItem = AutocompleteItem & {
   positionId: string;
@@ -39,6 +40,17 @@ export function buildPositionSalaryItems(
       salaryNumber: salary,
     }));
   });
+}
+
+export function otherSalaryChoices(
+  grid: SalaryGridEntry[], position: string, gender: string, currentSalary: number
+) {
+  const group = salaryGroupForPosition(grid, position, currentSalary);
+  const choices = buildPositionSalaryItems(gridPositions(group, gender)).filter(
+    (item): item is PositionSalaryAutocompleteItem & { salaryNumber: number } => item.salaryNumber !== undefined
+  );
+  if (new Set(choices.map(item => item.salaryNumber)).size < 2) return [];
+  return choices.filter(item => Math.round(item.salaryNumber * 100) !== Math.round(currentSalary * 100));
 }
 
 export function findFeaturedPositionSalaryItem(

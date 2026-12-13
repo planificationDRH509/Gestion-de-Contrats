@@ -7,10 +7,11 @@ import { NavigationScope, useSessionState } from "../../lib/navigationState";
 import { AnimatedCount, ResultRows, useSearchSnapshot } from "../../app/ui/resultMotion";
 import {
   ArrowLeftRight, BriefcaseBusiness, CalendarDays, Check, ChevronDown, Clock3, EllipsisVertical,
-  Eye, Folder, FolderPlus, Landmark, Layers, ListFilter, ListPlus, Map as MapIcon, MapPin,
-  MessageSquare, Pencil, Pin, Plus, Printer, TriangleAlert
+  Eye, Folder, FolderPlus, Hash, Landmark, Layers, ListFilter, ListPlus, Map as MapIcon, MapPin,
+  MessageSquare, Pencil, Pin, Printer, TriangleAlert
 } from "lucide-react";
-import { restrictionWarning, useRestrictions } from "../restrictions/RestrictionRegistry";
+import { normalizeNif } from "./contractImport";
+import { useRestrictions } from "../restrictions/RestrictionRegistry";
 import { contractMandateWarning } from "./ContractMandateAlert";
 import { useFiscalYearFilter } from "../../lib/useFiscalYearFilter";
 import { useMinisters } from "../settings/ministersApi";
@@ -278,11 +279,30 @@ function ContractResults({ dossier, owner }: { dossier?: string; owner: string }
   const [menuMode, setMenuMode] = useState<"main" | "status">("main");
   const [tagSearch, setTagSearch] = useState("");
   const [expandedIds, setExpandedIds] = useSessionState<string[]>("ContractsListPage.expandedIds", []);
-  const [commentDraft, setCommentDraft] = useSessionState<Record<string, string>>("ContractsListPage.commentDraft", {});
   const [alertsContract, setAlertsContract] = useState<Contract | null>(null);
   const [commentOpen, setCommentOpen] = useSessionState<string | null>("ContractsListPage.commentOpen", null);
   const [importOpen, setImportOpen] = useState(false);
   const contextMenuRef = useRef<HTMLDivElement>(null);
+  const hashtagFilterRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    function openHashtagFilter(event: KeyboardEvent) {
+      // Use the character produced by the keyboard layout, including AltGr and Option.
+      if (event.key !== "#" || event.defaultPrevented || event.repeat || event.isComposing ||
+          event.metaKey || (event.ctrlKey && !event.altKey && !event.getModifierState("AltGraph"))) return;
+      const trigger = hashtagFilterRef.current;
+      if (!trigger || document.querySelector('dialog[open], [aria-modal="true"]')) return;
+      const target = event.target;
+      if (target instanceof HTMLElement && (target.isContentEditable ||
+          target.closest('input:not([type="checkbox"], [type="radio"]), textarea, select, [role="textbox"]'))) return;
+
+      event.preventDefault();
+      trigger.focus();
+      trigger.click();
+    }
+    window.addEventListener("keydown", openHashtagFilter);
+    return () => window.removeEventListener("keydown", openHashtagFilter);
+  }, []);
 
   // A new click in Dossiers starts a filtered list. Back and reload restore the visit.
   const navigationType = useNavigationType();
@@ -671,7 +691,7 @@ function ContractResults({ dossier, owner }: { dossier?: string; owner: string }
   }, [appUsers]);
 
   const items = data?.items ?? [];
-  const cardEdit = useContractCardEdit(!isMobile && can("contracts.edit"), items, salaryGrid);
+  const cardEdit = useContractCardEdit(!isMobile && can("contracts.edit"), items, salaryGrid, institutionsData);
   const rowRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (!returnRow || !data || pending || (!selectionView && (wider.loading || isFetching))) return;
@@ -705,20 +725,6 @@ function ContractResults({ dossier, owner }: { dossier?: string; owner: string }
     navigate(`/app/contrats/${id}${edit ? "/modifier" : ""}`, { state: { cursor, owner } });
   }
 
-  const openComment = useCallback((contractId: string, currentComment: string | null) => {
-    setCommentOpen(contractId);
-    setCommentDraft(prev => ({ ...prev, [contractId]: currentComment ?? "" }));
-  }, []);
-
-  const saveComment = useCallback((contractId: string) => {
-    const value = (commentDraft[contractId] ?? "").trim() || null;
-    updateContractComment.mutate({ id: contractId, workspaceId, commentaire: value });
-    setCommentOpen(null);
-  }, [commentDraft, workspaceId, updateContractComment]);
-
-  const handleCommentInput = useCallback((contractId: string, value: string) => {
-    setCommentDraft(prev => ({ ...prev, [contractId]: value }));
-  }, []);
   const contextTargetIds = contextMenu
     ? contractContextTargets(contextMenu.id, selected, contextMenu.scope === "selection") : [];
   const contextContract = contextMenu
@@ -791,6 +797,20 @@ function ContractResults({ dossier, owner }: { dossier?: string; owner: string }
   const hasFilterChips = Boolean(tagFilterId) || (!showAdvancedFilters && (folder.mode || hasExtra ||
     [selectedAssignments, selectedPositions, selectedDurations, selectedDepartments, selectedCommunes, selectedLotIds]
       .some(values => values.length > 0)));
+
+  function applyHashtagFilter(tagId: string | null) {
+    setSelectionView(null);
+    setTagFilterId(tagId);
+    setPage(1);
+    setContextMenu(null);
+  }
+
+  function applyLotFilter(ids: string[]) {
+    setSelectionView(null);
+    setSelectedLotIds(ids);
+    setPage(1);
+    setContextMenu(null);
+  }
 
   function applyDateFilter(mode: ContractDateFilterMode) {
     if (mode === "day") {
@@ -1179,11 +1199,15 @@ function ContractResults({ dossier, owner }: { dossier?: string; owner: string }
     setTagSearch("");
   }
 
-  async function handleChangeTag(tag: Tag, action: "add" | "remove") {
+  function handleChangeTag(tag: Tag, action: "add" | "remove") {
     const assignedIds = tagAssignments.get(tag.id)?.contractIds;
     const contractIds = contextTagTargetIds.filter(id =>
       action === "remove" ? assignedIds?.has(id) : !assignedIds?.has(id)
     );
+    return changeTagsOnContracts(tag, action, contractIds);
+  }
+
+  async function changeTagsOnContracts(tag: Tag, action: "add" | "remove", contractIds: string[]) {
     if (!can("contracts.edit") || contractIds.length === 0) return;
     setActionMessage(null);
     setActionError(null);
@@ -1197,8 +1221,8 @@ function ContractResults({ dossier, owner }: { dossier?: string; owner: string }
       setTagSearch("");
       const count = `${successCount} contrat${successCount > 1 ? "s" : ""}`;
       setActionMessage(action === "remove"
-        ? `Tag « ${tag.name} » retiré de ${count}.`
-        : `Tag « ${tag.name} » ajouté à ${count}.`);
+        ? `Hashtag « ${tag.name} » retiré de ${count}.`
+        : `Hashtag « ${tag.name} » ajouté à ${count}.`);
       return;
     }
 
@@ -1207,8 +1231,8 @@ function ContractResults({ dossier, owner }: { dossier?: string; owner: string }
     });
     const failures = `${failureCount} contrat${failureCount > 1 ? "s" : ""} sur ${contractIds.length}.`;
     setActionError(action === "remove"
-      ? `Impossible de retirer le tag « ${tag.name} » de ${failures}`
-      : `Impossible d’ajouter le tag « ${tag.name} » à ${failures}`);
+      ? `Impossible de retirer le hashtag « ${tag.name} » de ${failures}`
+      : `Impossible d’ajouter le hashtag « ${tag.name} » à ${failures}`);
   }
 
   async function handleCreateAndAssignTag() {
@@ -1234,7 +1258,7 @@ function ContractResults({ dossier, owner }: { dossier?: string; owner: string }
       await handleChangeTag(newTag, "add");
     } catch (error) {
       console.error(error);
-      setActionError("Impossible de créer et d'ajouter le tag.");
+      setActionError("Impossible de créer et d'ajouter le hashtag.");
     }
   }
 
@@ -1456,8 +1480,10 @@ function ContractResults({ dossier, owner }: { dossier?: string; owner: string }
                 >
                   <span className="material-symbols-rounded" aria-hidden="true">today</span><span>Aujourd'hui</span>
                 </button>
-                <button className={`toolbar-action-button ${tagFilterId ? "active" : ""}`} onClick={(e) => toggleContextMenu(e, "tag-filter-trigger")}>
-                  <span className="material-symbols-rounded">label</span><span>Tag</span>
+                <button ref={hashtagFilterRef} className={`toolbar-action-button ${tagFilterId ? "active" : ""}`}
+                  aria-keyshortcuts="#" aria-haspopup="menu" aria-expanded={contextMenu?.id === "tag-filter-trigger"}
+                  onClick={event => toggleContextMenu(event, "tag-filter-trigger")}>
+                  <span className="material-symbols-rounded" aria-hidden="true">tag</span><span>Hashtag</span>
                 </button>
                 <button className="toolbar-action-button" onClick={(e) => toggleContextMenu(e, "sort-trigger")}>
                   <span className="material-symbols-rounded">sort</span><span>Trier</span>
@@ -1558,7 +1584,7 @@ function ContractResults({ dossier, owner }: { dossier?: string; owner: string }
                   multiFilter(Layers, {
                     label: "Lots", options: [...lotLabels.keys()], getOptionLabel: lotLabel, searchable: true,
                     selectedValues: selectedLotIds, allOptionsLabel: "Tous",
-                    onChange: values => { setSelectedLotIds(values); setPage(1); }
+                    onChange: applyLotFilter
                   }),
                   multiFilter(Clock3, {
                     label: "Durée", options: DURATION_FILTER_OPTIONS, selectedValues: selectedDurations,
@@ -1597,7 +1623,7 @@ function ContractResults({ dossier, owner }: { dossier?: string; owner: string }
               ))}
               {!showAdvancedFilters && selectedLotIds.length > 0 && (
                 <button type="button" className="badge filter-pill" title="Retirer le filtre par lot"
-                  onClick={() => { setSelectedLotIds([]); setPage(1); }}>
+                  onClick={() => applyLotFilter([])}>
                   <span className="material-symbols-rounded" aria-hidden="true">inventory_2</span>
                   {selectedLotIds.length === 1 ? lotLabel(selectedLotIds[0]) : `${selectedLotIds.length} lots`}
                   <span className="material-symbols-rounded" aria-hidden="true">close</span>
@@ -1620,12 +1646,12 @@ function ContractResults({ dossier, owner }: { dossier?: string; owner: string }
                 <button
                   type="button"
                   className="badge filter-pill"
-                  onClick={() => { setTagFilterId(null); setPage(1); }}
-                  title="Retirer le filtre tag"
+                  onClick={() => applyHashtagFilter(null)}
+                  title="Retirer le filtre hashtag"
                 >
-                  <span className="material-symbols-rounded" style={{ fontSize: "16px" }}>label</span>
-                  Tag: {tags.find(t => t.id === tagFilterId)?.name ?? "Sélection"}
-                  <span className="material-symbols-rounded" style={{ fontSize: "16px", marginLeft: "4px" }}>close</span>
+                  <Hash size={16} aria-hidden="true" />
+                  {tags.find(t => t.id === tagFilterId)?.name ?? "Sélection"}
+                  <span className="material-symbols-rounded" aria-hidden="true">close</span>
                 </button>
               ) : null}
 
@@ -1799,6 +1825,8 @@ function ContractResults({ dossier, owner }: { dossier?: string; owner: string }
                   {items.map((contract) => {
                     const edit = cardEdit.activeId === contract.id ? cardEdit : null;
                     const lot = listsByContract.get(contract.id);
+                    const lotName = lot && listName(lot);
+                    const canChangeLot = lot && !lot.sealedAt && !lotUnavailable && can("contracts.edit");
                     const displayedStatus = contract.status;
                     const hasComment = Boolean(contract.commentaire?.trim());
                     const alertCount = contractAlertCount(contract);
@@ -1806,7 +1834,7 @@ function ContractResults({ dossier, owner }: { dossier?: string; owner: string }
                     const mandateWarning = contractMandateWarning(contract, findContractMinister(contract, ministerRegistry));
                     const contractNif =
                       contract.nif?.trim() || contract.applicantId?.trim() || "";
-                    const restriction = restrictionWarning(restrictions.byNif, contractNif);
+                    const restriction = restrictions.byNif.get(normalizeNif(contractNif) ?? "")?.join(" · ");
                     const linkedTasks = contractNif
                       ? privateTasksByNif.get(normalizeContractNif(contractNif)) ?? []
                       : [];
@@ -1839,10 +1867,11 @@ function ContractResults({ dossier, owner }: { dossier?: string; owner: string }
                             <div className="contracts-name" data-contract-field="name">
                               {edit?.input("firstName") ?? contract.firstName} {edit?.input("lastName") ?? contract.lastName}
                             </div>
-                            {(contract.nif || contract.ninu) && (
+                            {(contract.nif || contract.ninu || contract.gender) && (
                               <div className="contracts-ids">
                                 {contract.nif && <span>NIF <strong data-contract-field="nif">{edit?.input("nif") ?? contract.nif}</strong></span>}
                                 {contract.ninu && <span>NINU <strong data-contract-field="ninu">{edit?.input("ninu") ?? contract.ninu}</strong></span>}
+                                {contract.gender && <span className="contract-gender">{contract.gender}</span>}
                               </div>
                             )}
                           </div>
@@ -1858,7 +1887,10 @@ function ContractResults({ dossier, owner }: { dossier?: string; owner: string }
 
                           <div className="contract-position-line">
                             <div className="contracts-top-meta">
-                              <span data-contract-field="position">{edit?.input("position") ?? (contract.position || "—")}</span>
+                              <span>
+                                <BriefcaseBusiness size={14} aria-hidden="true" />
+                                <span data-contract-field="position">{edit?.input("position") ?? (contract.position || "—")}</span>
+                              </span>
                               <span>
                                 <MapPin size={14} aria-hidden="true" />
                                 <span data-contract-field="assignment">{edit?.input("assignment") ?? (contract.assignment || "—")}</span>
@@ -1870,7 +1902,7 @@ function ContractResults({ dossier, owner }: { dossier?: string; owner: string }
                                 <strong data-contract-field="durationMonths">{edit?.input("durationMonths") ?? contract.durationMonths} mois</strong>
                               </span>
                               {(contract.nif || contract.ninu || contract.salaryNumber) ? (
-                                <ContractSalary contract={contract} grid={salaryGridData} input={edit?.input("salaryNumber")} />
+                                <ContractSalary contract={edit?.preview ?? contract} grid={salaryGridData} input={edit?.input("salaryNumber")} />
                               ) : null}
                             </div>
                           </div>
@@ -1889,7 +1921,14 @@ function ContractResults({ dossier, owner }: { dossier?: string; owner: string }
                                   {contractFiscalYear}
                                 </span>
                               ) : null}
-                              {contract.tags?.map(tag => <TagBadge key={tag.id} tag={tag} />)}
+                              {contract.tags?.map(tag => (
+                                <TagBadge key={tag.id} tag={tag} className="contract-hashtag" showTooltip={false}
+                                  onFilter={applyHashtagFilter}
+                                  disabled={changeTag.isPending || createTag.isPending}
+                                  onRemove={can("contracts.edit")
+                                    ? () => void changeTagsOnContracts(tag, "remove", [contract.id])
+                                    : undefined} />
+                              ))}
                             </div>
                           </div>
                           <div className="contracts-meta">
@@ -1978,37 +2017,41 @@ function ContractResults({ dossier, owner }: { dossier?: string; owner: string }
                             )}
 
                             {lot ? (
-                              <button type="button" className={`badge list-contract-badge ${lot.sealedAt ? "list-sealed" : ""}`}
-                                aria-label={`Ouvrir le lot ${listName(lot)}${lot.sealedAt ? " (scellé)" : ""}`}
-                                {...badgeActions(() => navigate(`/app/listes?liste=${lot.id}`),
-                                  can("contracts.edit") && !lot.sealedAt && !lotUnavailable ? () => assignLot(contract.id) : undefined)}>
-                                <span className="material-symbols-rounded" aria-hidden="true">{lot.sealedAt ? "lock" : "inventory_2"}</span>
-                                {listName(lot)}
-                              </button>
+                              <span className={`badge list-contract-badge contract-lot ${lot.sealedAt ? "list-sealed" : ""}`}>
+                                <button type="button" aria-label={`Ouvrir le lot ${lotName}${lot.sealedAt ? " (scellé)" : ""}`}
+                                  onClick={() => navigate(`/app/listes?liste=${lot.id}`)}>
+                                  <span className="material-symbols-rounded" aria-hidden="true">{lot.sealedAt ? "lock" : "inventory_2"}</span>
+                                </button>
+                                <button type="button" className="lot-filter" aria-label={`Filtrer par lot ${lotName}`}
+                                  {...badgeActions(() => applyLotFilter([lot.id]), canChangeLot ? () => assignLot(contract.id) : undefined)}>
+                                  {lotName}
+                                </button>
+                              </span>
                             ) : can("contracts.edit") && (
                               <button type="button" className="badge list-contract-badge" aria-haspopup="dialog"
                                 disabled={lotUnavailable} onClick={() => assignLot(contract.id)}>
                                 <ListPlus size={16} aria-hidden="true" />Lot
                               </button>
                             )}
-                            {can("contracts.edit") ? (
-                              <button
-                                type="button"
-                                className="badge contract-tag-add"
-                                onClick={(event) => toggleContextMenu(event, contract.id, "tags")}
-                                aria-label={`Ajouter un tag au contrat de ${contract.firstName} ${contract.lastName}`}
-                              >
-                                <Plus size={15} aria-hidden="true" />
-                                Tag
-                              </button>
-                            ) : null}
                           </div>
                           <div className="icon-actions">
                             <PersonAttachmentsButton person={contract} showTooltip={false} onClick={() => setAttachmentContract(contract)} />
+                            {can("contracts.edit") && (
+                              <button
+                                type="button"
+                                className="icon-btn contract-tag-add"
+                                onClick={event => toggleContextMenu(event, contract.id, "tags")}
+                                aria-label={`Ajouter un hashtag au contrat de ${contract.firstName} ${contract.lastName}`}
+                                aria-haspopup="menu"
+                                aria-expanded={contextMenu?.id === contract.id && menuView === "tags" && !isBulkTagContext}
+                              >
+                                <Hash size={17} aria-hidden="true" />
+                              </button>
+                            )}
                             {can("contracts.edit") ? (
                               <button
                                 className={`icon-btn comment-trigger ${hasComment ? "has-comment" : ""}`}
-                                onClick={() => openComment(contract.id, contract.commentaire ?? null)}
+                                onClick={() => setCommentOpen(contract.id)}
                                 aria-label={hasComment ? "Voir ou modifier le commentaire" : "Ajouter un commentaire"}
                               >
                                 <MessageSquare size={16} aria-hidden="true" />
@@ -2081,7 +2124,8 @@ function ContractResults({ dossier, owner }: { dossier?: string; owner: string }
                 <div
                   ref={contextMenuRef}
                   className="context-menu contracts-context-menu"
-                  aria-label={contextMenu.scope === "selection" ? `Actions sur ${selected.length} contrats sélectionnés` : "Actions du contrat"}
+                  aria-label={contextMenu.id === "tag-filter-trigger" ? "Filtrer par hashtag"
+                    : contextMenu.scope === "selection" ? `Actions sur ${selected.length} contrats sélectionnés` : "Actions du contrat"}
                   onKeyDown={event => {
                     if (event.key === "Escape") { event.preventDefault(); contextMenu.trigger?.focus({ preventScroll: true }); setContextMenu(null); return; }
                     if (event.key === "Tab") { setContextMenu(null); return; }
@@ -2108,32 +2152,28 @@ function ContractResults({ dossier, owner }: { dossier?: string; owner: string }
                   {contextMenu.id === "tag-filter-trigger" ? (
                     <>
                       <div className="context-menu-header-main" style={{ padding: "8px 12px", borderBottom: "1px solid var(--border)", background: "var(--panel-muted)" }}>
-                        <div style={{ fontSize: "10px", textTransform: "uppercase", color: "var(--ink-muted)", fontWeight: 700, letterSpacing: "0.05em" }}>Filtrer par tag</div>
+                        <div style={{ fontSize: "10px", textTransform: "uppercase", color: "var(--ink-muted)", fontWeight: 700, letterSpacing: "0.05em" }}>Filtrer par hashtag</div>
                       </div>
                       <div className="context-menu-scroll" style={{ padding: "4px" }}>
                         <button
                           className="context-menu-item"
-                          onClick={() => { setTagFilterId(null); setContextMenu(null); setPage(1); }}
+                          onClick={() => applyHashtagFilter(null)}
                           style={{ color: !tagFilterId ? "var(--accent)" : "inherit", fontWeight: !tagFilterId ? 600 : 400 }}
                         >
-                          <span className="material-symbols-rounded" style={{ fontSize: "18px" }}>
+                          <span className="material-symbols-rounded" aria-hidden="true" style={{ fontSize: "18px" }}>
                             {!tagFilterId ? "radio_button_checked" : "radio_button_unchecked"}
                           </span>
-                          Tous les tags
+                          Tous les hashtags
                         </button>
                         {tags.map((tag) => (
                           <button
                             key={tag.id}
                             className="context-menu-item"
-                            onClick={() => {
-                              setTagFilterId(tag.id);
-                              setContextMenu(null);
-                              setPage(1);
-                            }}
+                            onClick={() => applyHashtagFilter(tag.id)}
                             style={{ color: tagFilterId === tag.id ? "var(--accent)" : "inherit", fontWeight: tagFilterId === tag.id ? 600 : 400 }}
                           >
-                            <span className="material-symbols-rounded" style={{ fontSize: "18px", color: tag.color }}>
-                              {tagFilterId === tag.id ? "radio_button_checked" : "label"}
+                            <span className="material-symbols-rounded" aria-hidden="true" style={{ fontSize: "18px", color: tag.color }}>
+                              {tagFilterId === tag.id ? "radio_button_checked" : "tag"}
                             </span>
                             {tag.name}
                           </button>
@@ -2170,7 +2210,7 @@ function ContractResults({ dossier, owner }: { dossier?: string; owner: string }
                     <>
                       <div className="context-menu-header-main contract-tag-menu-header">
                         <div>
-                          <span>{isBulkTagContext ? "Tags de la sélection" : "Tags du contrat"}</span>
+                          <span>{isBulkTagContext ? "Hashtags de la sélection" : "Hashtags du contrat"}</span>
                           <strong>
                             {isBulkTagContext
                               ? `${selected.length} contrat${selected.length === 1 ? " sélectionné" : "s sélectionnés"}`
@@ -2186,7 +2226,7 @@ function ContractResults({ dossier, owner }: { dossier?: string; owner: string }
                             setContextMenu(null);
                             setTagSearch("");
                           }}
-                          aria-label="Fermer le menu des tags"
+                          aria-label="Fermer le menu des hashtags"
                         >
                           <span className="material-symbols-rounded">close</span>
                         </button>
@@ -2220,8 +2260,8 @@ function ContractResults({ dossier, owner }: { dossier?: string; owner: string }
                             setTagSearch(event.target.value);
                             setActionError(null);
                           }}
-                          placeholder="Rechercher ou créer un tag…"
-                          aria-label="Rechercher ou créer un tag"
+                          placeholder="Rechercher ou créer un hashtag…"
+                          aria-label="Rechercher ou créer un hashtag"
                         />
                         {tagSearch ? (
                           <button
@@ -2237,7 +2277,7 @@ function ContractResults({ dossier, owner }: { dossier?: string; owner: string }
                       <div className="context-menu-scroll contract-tag-menu-options">
                         {tagSelectionIncomplete ? (
                           <div className="context-menu-empty" role="status">
-                            {selectedContractsQuery.isFetching ? "Chargement des tags…" : "Impossible de charger tous les contrats sélectionnés."}
+                            {selectedContractsQuery.isFetching ? "Chargement des hashtags…" : "Impossible de charger tous les contrats sélectionnés."}
                           </div>
                         ) : contextTagOptions.map((tag) => (
                           <button
@@ -2250,10 +2290,7 @@ function ContractResults({ dossier, owner }: { dossier?: string; owner: string }
                               void handleChangeTag(tag, "add");
                             }}
                           >
-                            <span
-                              className="contract-tag-color"
-                              style={{ backgroundColor: tag.color }}
-                            />
+                            <Hash size={16} color={tag.color} aria-hidden="true" />
                             <span>{tag.name}</span>
                             <span className="material-symbols-rounded contract-tag-add-icon">
                               add
@@ -2271,15 +2308,15 @@ function ContractResults({ dossier, owner }: { dossier?: string; owner: string }
                             <span className="material-symbols-rounded">
                               {createTag.isPending || changeTag.isPending
                                 ? "progress_activity"
-                                : "new_label"}
+                                : "tag"}
                             </span>
                             Créer et ajouter « {tagSearch.trim()} »
                           </button>
                         ) : contextTagOptions.length === 0 && assignedTags.length === 0 ? (
                           <div className="context-menu-empty">
                             {tags.length === 0
-                              ? "Saisissez un nom pour créer le premier tag."
-                              : "Tous les tags disponibles sont déjà attribués."}
+                              ? "Saisissez un nom pour créer le premier hashtag."
+                              : "Tous les hashtags disponibles sont déjà attribués."}
                           </div>
                         ) : null}
                       </div>
@@ -2510,8 +2547,8 @@ function ContractResults({ dossier, owner }: { dossier?: string; owner: string }
                 {can("contracts.change_status") && <button className="btn btn-outline selection-bar-button" type="button" aria-label="Changer l’étape de la sélection" aria-haspopup="menu" aria-expanded={contextMenu?.id === "selection-actions" && menuView === "status"} onClick={event => toggleContextMenu(event, "selection-actions", "status")}>
                   <span className="material-symbols-rounded" aria-hidden="true">rule</span>Étape<span className="material-symbols-rounded selection-bar-chevron" aria-hidden="true">expand_more</span>
                 </button>}
-                {can("contracts.edit") && <button className="btn btn-outline selection-bar-button" type="button" aria-label="Gérer les tags de la sélection" aria-haspopup="menu" aria-expanded={contextMenu?.id === "selection-actions" && menuView === "tags"} onClick={event => toggleContextMenu(event, "selection-actions", "tags")}>
-                  <span className="material-symbols-rounded" aria-hidden="true">label</span>Tags<span className="material-symbols-rounded selection-bar-chevron" aria-hidden="true">expand_more</span>
+                {can("contracts.edit") && <button className="btn btn-outline selection-bar-button" type="button" aria-label="Gérer les hashtags de la sélection" aria-haspopup="menu" aria-expanded={contextMenu?.id === "selection-actions" && menuView === "tags"} onClick={event => toggleContextMenu(event, "selection-actions", "tags")}>
+                  <span className="material-symbols-rounded" aria-hidden="true">tag</span>Hashtags<span className="material-symbols-rounded selection-bar-chevron" aria-hidden="true">expand_more</span>
                 </button>}
                 {can("contracts.edit") && <form className="selection-bar-duration" onSubmit={event => { event.preventDefault(); void handleApplyBulkDuration(); }}>
                   <input className="input" aria-label="Durée de la sélection en mois" type="number" min="1" max="12" required placeholder="—" value={bulkDuration} onChange={event => setBulkDuration(event.target.value ? Number(event.target.value) : "")} />
@@ -2549,29 +2586,16 @@ function ContractResults({ dossier, owner }: { dossier?: string; owner: string }
 
       {attachmentContract && <PersonAttachmentsDialog person={attachmentContract} onClose={() => setAttachmentContract(null)} />}
       {alertsContract && <SavedContractAlertsDialog contract={alertsContract} readOnly={!can("contracts.edit")} onClose={() => setAlertsContract(null)} />}
-      <ContractCommentModal
-        isOpen={Boolean(activeCommentContract)}
-        contractLabel={
-          activeCommentContract
-            ? `${activeCommentContract.firstName} ${activeCommentContract.lastName}`
-            : ""
-        }
-        value={
-          activeCommentContract
-            ? commentDraft[activeCommentContract.id] ?? activeCommentContract.commentaire ?? ""
-            : ""
-        }
+      {activeCommentContract && <ContractCommentModal
+        key={activeCommentContract.id}
+        contractLabel={`${activeCommentContract.firstName} ${activeCommentContract.lastName}`}
+        sessionKey={`ContractsListPage.commentEditor.${activeCommentContract.id}.`}
+        value={activeCommentContract.commentaire}
+        history={activeCommentContract.auditHistory}
         isSaving={updateContractComment.isPending}
-        onChange={(value) => {
-          if (!activeCommentContract) return;
-          handleCommentInput(activeCommentContract.id, value);
-        }}
         onClose={() => setCommentOpen(null)}
-        onSave={() => {
-          if (!activeCommentContract) return;
-          saveComment(activeCommentContract.id);
-        }}
-      />
+        onSave={commentaire => updateContractComment.mutateAsync({ expected: activeCommentContract, commentaire })}
+      />}
       <ContractsImportModal
         isOpen={importOpen}
         workspaceId={workspaceId}

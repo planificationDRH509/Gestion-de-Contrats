@@ -40,7 +40,7 @@ for (const touch of [false, true]) {
       const toolbar = page.getByRole('group', { name: 'Filtres et tri' });
       const sort = toolbar.getByRole('button', { name: /Trier/ });
       await checkToggle(sort);
-      await checkToggle(toolbar.getByRole('button', { name: /Tag/ }));
+      await checkToggle(toolbar.getByRole('button', { name: 'Hashtag' }));
       await activate(sort);
       await activate(page.getByRole('searchbox', { name: 'Rechercher par nom, NIF ou NINU' }));
       await expect(menu).toBeHidden();
@@ -119,7 +119,7 @@ for (const touch of [false, true]) {
 
       const card = page.locator('.contracts-row').filter({ hasText: 'Marie' });
       const dossier = card.getByRole('button', { name: 'Ajouter au dossier' });
-      const tags = card.getByRole('button', { name: 'Ajouter un tag au contrat de Marie Jean' });
+      const tags = card.getByRole('button', { name: 'Ajouter un hashtag au contrat de Marie Jean' });
       await expect(dossier).toHaveText('Dossier');
       await expect(card.locator('.contracts-main').getByRole('button', { name: 'Saisie' })).toBeVisible();
       await expect(card.locator('.contracts-actions').getByRole('button', { name: 'Ajouter au dossier' })).toBeVisible();
@@ -187,7 +187,7 @@ for (const touch of [false, true]) {
       await activate(assignedActions);
       await expect(menu).toBeHidden();
       await activate(tags);
-      await expect(menu.getByText('Tags du contrat')).toBeVisible();
+      await expect(menu.getByText('Hashtags du contrat')).toBeVisible();
       await activate(tags);
       await expect(menu).toBeHidden();
 
@@ -208,7 +208,7 @@ for (const touch of [false, true]) {
       await expect(menu.getByText("Changer l’étape")).toBeVisible();
       await activate(selectionStatus);
       await expect(menu).toBeHidden();
-      for (const trigger of [button('Gérer les tags de la sélection'), button('Exporter la sélection')]) {
+      for (const trigger of [button('Gérer les hashtags de la sélection'), button('Exporter la sélection')]) {
         await checkToggle(trigger);
       }
 

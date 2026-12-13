@@ -9,6 +9,10 @@ const OPTIONS = [
   { showAll: true, label: "Tous les contrats", icon: Files }
 ];
 
+function shortFiscalYear(year: string) {
+  return year.split("-").map(part => part.slice(-2)).join("–");
+}
+
 export function ContractsScopeButton({ active, showAll, onSelect, fiscalYear, onYearChange, users }: {
   active: boolean;
   showAll: boolean;
@@ -151,11 +155,12 @@ export function ContractsScopeButton({ active, showAll, onSelect, fiscalYear, on
           <MultiSelectOptions {...users} />
         </div>}
         {active && <label className="contracts-fiscal-filter">
-          <span aria-hidden="true">{fiscalYear}</span>
-          <ChevronDown size={13} aria-hidden="true" />
+          <span aria-hidden="true">{shortFiscalYear(fiscalYear)}</span>
           <select aria-label="Exercice fiscal" value={fiscalYear}
             onChange={event => { onYearChange(event.target.value); close(); }}>
-            {getFiscalYearOptions().map(year => <option key={year} value={year}>{year}</option>)}
+            {getFiscalYearOptions().map(year => (
+              <option key={year} value={year} aria-label={year}>{shortFiscalYear(year)}</option>
+            ))}
           </select>
         </label>}
       </div>, document.body

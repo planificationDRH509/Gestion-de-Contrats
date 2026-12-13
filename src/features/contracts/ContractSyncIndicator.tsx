@@ -1,3 +1,4 @@
+import { commentText } from "../../lib/comments";
 import { DiscardContractSyncButton } from "./DiscardContractSyncButton";
 import { useEffect, useRef, useState } from "react";
 import { FloatingOverlay } from "../../app/ui/FloatingOverlay";
@@ -9,6 +10,11 @@ import { formatContractStepError } from "../../lib/contractStepError";
 const fieldLabels: Record<string, string> = { firstName: "Prénom", lastName: "Nom", gender: "Sexe", ninu: "NINU", address: "Adresse", phone: "Téléphone", position: "Poste", assignment: "Affectation", salaryNumber: "Salaire",
   salaryText: "Salaire en lettres", durationMonths: "Durée", dossierId: "Dossier", status: "Étape",
   commentaire: "Commentaire", nif: "NIF", applicantId: "Identification", name: "Nom", deletedAt: "Suppression" };
+
+function fieldValue(field: string, value: unknown) {
+  if (field === "commentaire" || field === "comment") return commentText(String(value ?? "")) || "—";
+  return String(value ?? "—");
+}
 
 export function ContractSyncIndicator({ contract, pending, online, cloudEnabled, onRetry, showTooltip = true }: {
   contract: Contract; pending: OutboxItem[]; online: boolean; cloudEnabled: boolean; onRetry: () => Promise<void>;
@@ -56,8 +62,8 @@ export function ContractSyncIndicator({ contract, pending, online, cloudEnabled,
           {fieldLabels[field] ?? field}
           <select value={choices[field] ?? ""} onChange={event => setChoices({ ...choices, [field]: event.target.value as "local" | "remote" })}>
             <option value="" disabled>Choisir</option>
-            <option value="local">Appareil : {field === "deletedAt" ? "Supprimer" : String(conflict.payload[field] ?? "—")}</option>
-            <option value="remote">Serveur : {field === "deletedAt" ? "Conserver" : String(conflict.conflict!.remote[field] ?? "—")}</option>
+            <option value="local">Appareil : {field === "deletedAt" ? "Supprimer" : fieldValue(field, conflict.payload[field])}</option>
+            <option value="remote">Serveur : {field === "deletedAt" ? "Conserver" : fieldValue(field, conflict.conflict!.remote[field])}</option>
           </select>
         </label>)}
         <button type="button" className="btn btn-outline" disabled={busy || conflict.conflict.fields.some(field => !choices[field])}

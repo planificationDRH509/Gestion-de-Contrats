@@ -1,65 +1,65 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { CommentEditor, useCommentEditor } from "../../app/ui/CommentEditor";
+import type { ContractAuditHistory } from "../../data/types";
 
 type ContractCommentModalProps = {
-  isOpen: boolean;
   contractLabel: string;
-  value: string;
+  value?: string | null;
+  history?: ContractAuditHistory;
+  sessionKey?: string;
   isSaving?: boolean;
-  onChange: (value: string) => void;
   onClose: () => void;
-  onSave: () => void;
+  onSave: (value: string | null) => Promise<unknown> | void;
 };
 
 export function ContractCommentModal({
-  isOpen,
-  contractLabel,
-  value,
-  isSaving = false,
-  onChange,
-  onClose,
-  onSave
+  contractLabel, value, history, sessionKey, isSaving = false, onClose, onSave
 }: ContractCommentModalProps) {
-  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
-
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const editor = useCommentEditor(value, history, sessionKey);
+  const [error, setError] = useState("");
   useEffect(() => {
-    if (!isOpen) return;
-    window.requestAnimationFrame(() => textareaRef.current?.focus());
-  }, [isOpen]);
+    const frame = requestAnimationFrame(() => textareaRef.current?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, []);
 
-  if (!isOpen) return null;
+  function close() {
+    editor.reset();
+    onClose();
+  }
+
+  async function save() {
+    if (!editor.changed || isSaving) return;
+    setError("");
+    try {
+      await onSave(editor.serialize());
+      close();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Impossible d’enregistrer le commentaire.");
+    }
+  }
 
   return (
-    <div
-      className="contract-comment-modal"
-      onMouseDown={onClose}
-      role="dialog"
-      aria-modal="true"
-      aria-label={`Commentaire du contrat ${contractLabel}`}
-    >
-      <div className="contract-comment-modal-card" onMouseDown={(event) => event.stopPropagation()}>
+    <div className="contract-comment-modal" onMouseDown={() => { if (!isSaving) close(); }}
+      role="dialog" aria-modal="true" aria-label={`Commentaire du contrat ${contractLabel}`}
+      onKeyDown={event => {
+        if (event.key === "Escape" || ((event.ctrlKey || event.metaKey) && event.key === "Enter")) {
+          event.preventDefault();
+          event.stopPropagation();
+          if (isSaving) return;
+          if (event.key === "Escape") close();
+          else void save();
+        }
+      }}>
+      <div className="contract-comment-modal-card" onMouseDown={event => event.stopPropagation()}>
         <div className="contract-comment-modal-title">Commentaire · {contractLabel}</div>
-        <textarea
-          ref={textareaRef}
-          className="textarea contract-comment-modal-textarea"
-          value={value}
-          placeholder="Ajouter un commentaire..."
-          onChange={(event) => onChange(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Escape") {
-              event.preventDefault();
-              onClose();
-            }
-            if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
-              event.preventDefault();
-              onSave();
-            }
-          }}
-        />
+        <fieldset disabled={isSaving}>
+          <CommentEditor editor={editor} inputRef={textareaRef} />
+        </fieldset>
+        {error && <p role="alert" className="task-editor-error">{error}</p>}
         <div className="contract-comment-modal-actions">
-          <button type="button" className="btn btn-outline" onClick={onClose} disabled={isSaving}>
-            Annuler
-          </button>
-          <button type="button" className="btn btn-primary" onClick={onSave} disabled={isSaving}>
+          <button type="button" className="btn btn-outline" onClick={close} disabled={isSaving}>Annuler</button>
+          <button type="button" className="btn btn-primary" onClick={() => void save()} disabled={isSaving || !editor.changed}>
             Enregistrer
           </button>
         </div>

@@ -45,7 +45,7 @@ describe("import batch undo", () => {
     expect(result.errors).toEqual([]);
     expect(result.undoneRowIds).toHaveLength(3);
     expect(await p.contracts.getById(kept.id)).toMatchObject({ dossierId: kept.dossierId, createdAt: kept.createdAt });
-    expect(await p.contracts.getById(replaced.id)).toMatchObject({ salaryNumber: 30000, firstName: "Jean", address: "Delmas", commentaire: "Avant", dossierId: replaced.dossierId });
+    expect(await p.contracts.getById(replaced.id)).toMatchObject({ salaryNumber: 30000, firstName: "Jean", address: "Delmas", commentaire: replaced.commentaire, dossierId: replaced.dossierId });
     expect(await p.applicants.getById(replaced.nif!)).toMatchObject({ firstName: "Jean", address: "Delmas" });
     expect(await p.contracts.getById("row-2")).toBeNull();
     expect((await undoContractImport(p, "w", "u", "batch")).undoneRowIds).toEqual([]);

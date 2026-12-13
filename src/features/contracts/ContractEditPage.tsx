@@ -607,7 +607,7 @@ export function ContractEditPage() {
 
           <div className="form-section-heading span-2">
             <span className="material-symbols-rounded">folder</span>
-            <div><h2>Classement</h2><p>Dossier, durée et étiquettes de suivi.</p></div>
+            <div><h2>Classement</h2><p>Dossier, durée et hashtags de suivi.</p></div>
           </div>
 
           <div className="field span-2">
@@ -649,7 +649,7 @@ export function ContractEditPage() {
           </label>
 
           <div className="field span-2" style={{ marginTop: "8px" }}>
-            <span>Tags</span>
+            <span>Hashtags</span>
             <TagSelector 
               workspaceId={workspaceId}
               selectedTags={data?.tags || []}

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../auth/auth';
 import { useSalaryGrid } from './salaryGridApi';
 import { CONTRACT_DRAFTS_2026, type ContractDraftId2026 } from '../../lib/contractDrafts2026';
-import { normalizeTitle, salaryDraftId, salaryEntryGrade, type SalaryGridEntry, type SalaryLevel } from './salaryGrid';
+import { normalizeTitle, salaryDraftId, salaryEntryGrade, salaryGroupKey, type SalaryGridEntry, type SalaryLevel } from './salaryGrid';
 import './salaryGrid.css';
 
 type SalaryGroup = {
@@ -25,9 +25,7 @@ function salaryGroups(entries: SalaryGridEntry[], category: string, search: stri
     if (query && !titles.some(title => normalizeTitle(title).includes(query))) continue;
     const masculine = grade?.masculine ?? entry.masculine;
     const feminine = grade?.feminine ?? entry.feminine;
-    const key = grade
-      ? JSON.stringify([entry.category, entry.jobType, normalizeTitle(masculine), normalizeTitle(feminine)])
-      : entry.id;
+    const key = salaryGroupKey(entry, grade);
     const group: SalaryGroup = groups.get(key) ?? { masculine, feminine, category: entry.category, jobType: entry.jobType, rows: [] };
     group.rows.push({ entry, level: grade?.level });
     groups.set(key, group);

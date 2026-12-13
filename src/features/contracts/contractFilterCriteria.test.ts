@@ -1,3 +1,4 @@
+import { userComment, writeComments } from "../../lib/comments";
 import { describe, expect, it } from "vitest";
 import type { Contract } from "../../data/types";
 import type { SalaryGridEntry } from "../salary-grid/salaryGrid";
@@ -53,6 +54,10 @@ describe("contract filter criteria", () => {
   it("searches only the comment, ignoring accents, case and line breaks", () => {
     expect(matches({ comment: " a VERIFIER " }, { commentaire: "Pièce à\n vérifier demain" })).toBe(true);
     expect(matches({ comment: "Direction" }, { commentaire: null })).toBe(false);
+    const commentaire = writeComments([userComment("École centrale", { id: "abc", name: "Marie" })]);
+    expect(matches({ comment: "ecole" }, { commentaire })).toBe(true);
+    expect(matches({ comment: "authorId" }, { commentaire })).toBe(false);
+    expect(matches({ comment: "Marie" }, { commentaire })).toBe(false);
   });
 
   it("uses inclusive cents, accepts both formats and rejects invalid ranges", () => {

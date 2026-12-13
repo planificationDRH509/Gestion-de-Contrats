@@ -27,7 +27,7 @@ vi.mock("../../lib/usePendingSync", () => ({ usePendingSync: () => mocks.pending
 vi.mock("./DiscardContractSyncButton", () => ({ DiscardContractSyncButton: () => null }));
 vi.mock("../settings/suggestionsApi", () => ({ useAddresses: () => ({ data: mocks.empty }), useInstitutions: () => ({ data: mocks.empty }) }));
 vi.mock("../salary-grid/salaryGridApi", () => ({ useSalaryGrid: () => ({ entries: mocks.salaryGrid() }) }));
-vi.mock("../auth/auth", () => ({ useAuth: () => ({ user: { id: "me", workspaceId: "w" } }) }));
+vi.mock("../auth/auth", () => ({ useAuth: () => ({ user: { id: "me", name: "Jean Pierre", workspaceId: "w" } }) }));
 vi.mock("../dossiers/dossiersApi", () => ({ useDossiersList: () => ({ data: mocks.dossierList() }), useDossierContractMetrics: () => ({ data: {} }) }));
 vi.mock("../settings/settingsApi", async importOriginal => ({ ...await importOriginal<typeof import("../settings/settingsApi")>(), getStoredFiscalYear: () => "2025-2026" }));
 vi.mock("../../data/local/suggestionsDb", () => ({
@@ -181,10 +181,13 @@ describe("spreadsheet editing", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "Ajouter un commentaire" }));
     fireEvent.change(screen.getByPlaceholderText("Ajouter un commentaire..."), { target: { value: "À vérifier" } });
     fireEvent.click(screen.getByRole("button", { name: "Enregistrer" }));
-    await waitFor(() => expect(mocks.comment).toHaveBeenCalledWith({ id: "existing", workspaceId: "w", commentaire: "À vérifier" }));
+    await waitFor(() => expect(mocks.comment).toHaveBeenCalledWith({ expected: existing, commentaire: expect.any(String) }));
+    expect(JSON.parse(mocks.comment.mock.calls[0][0].commentaire)).toMatchObject([
+      { authorId: "me", authorName: "Jean Pierre", text: "À vérifier" }
+    ]);
   });
 
-  it("saves a new row comment in its draft and preserves it when a later edit is cancelled", () => {
+  it("saves a new row comment in its draft and preserves it when a later edit is cancelled", async () => {
     setup();
     fireEvent.change(cell(0, 1), { target: { value: "Marie" } });
     fireEvent.change(cell(0, 2), { target: { value: "Jean" } });
@@ -196,15 +199,36 @@ describe("spreadsheet editing", () => {
     expect(screen.getByRole("dialog", { name: /^Commentaire du contrat Marie Jean$/i })).toBeVisible();
     fireEvent.change(screen.getByPlaceholderText("Ajouter un commentaire..."), { target: { value: "Pièce à compléter" } });
     fireEvent.click(screen.getByRole("button", { name: "Enregistrer" }));
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     openComment();
-    expect(screen.getByPlaceholderText("Ajouter un commentaire...")).toHaveValue("Pièce à compléter");
+    expect(screen.getByText("Pièce à compléter")).toBeVisible();
+    expect(screen.getByPlaceholderText("Ajouter un commentaire...")).toHaveValue("");
     fireEvent.change(screen.getByPlaceholderText("Ajouter un commentaire..."), { target: { value: "Modification annulée" } });
     fireEvent.click(screen.getByRole("button", { name: "Annuler" }));
     openComment();
-    expect(screen.getByPlaceholderText("Ajouter un commentaire...")).toHaveValue("Pièce à compléter");
+    expect(screen.getByText("Pièce à compléter")).toBeVisible();
+    expect(screen.getByPlaceholderText("Ajouter un commentaire...")).toHaveValue("");
     expect(mocks.create).not.toHaveBeenCalled();
     expect(mocks.comment).not.toHaveBeenCalled();
+  });
+
+  it("signs the default and added comments separately on a new row", async () => {
+    setup();
+    fireEvent.click(screen.getByRole("button", { name: "Valeurs par défaut" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Activer commentaire par défaut" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Commentaire par défaut" }), { target: { value: "Par défaut" } });
+    paste(cell(0, 0), validRow());
+    fireEvent.click(screen.getAllByRole("button", { name: "Actions de la ligne" })[0]);
+    fireEvent.click(screen.getByRole("menuitem", { name: /commentaire/ }));
+    expect(screen.getByText("Par défaut")).toBeVisible();
+    fireEvent.change(screen.getByPlaceholderText("Ajouter un commentaire..."), { target: { value: "Deuxième" } });
+    fireEvent.click(screen.getByRole("button", { name: "Enregistrer" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "Enregistrer les lignes collées (1)" }));
+    await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(1));
+    expect(JSON.parse(mocks.create.mock.calls[0][0].commentaire)).toMatchObject([
+      { text: "Par défaut", authorId: "me", authorName: "Jean Pierre" }, { text: "Deuxième", authorId: "me" }
+    ]);
   });
 
   it("keeps default fields visible and updates inherited blank rows while preserving started rows", () => {

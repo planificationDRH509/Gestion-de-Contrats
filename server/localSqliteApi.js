@@ -1112,7 +1112,7 @@ function handleApiRequest(req, res) {
                     name_2 = normalizeTagName(asString(body.name));
                     color = asString(body.color).trim() || tagColor(name_2);
                     if (!workspaceId || !name_2) {
-                        throw new HttpError(400, "workspaceId et nom du tag sont obligatoires.");
+                        throw new HttpError(400, "workspaceId et nom du hashtag sont obligatoires.");
                     }
                     existing = db
                         .prepare("\n        SELECT *\n        FROM tags\n        WHERE workspace_id = :workspace_id\n          AND name = :name COLLATE NOCASE\n          AND deleted_at IS NULL\n        LIMIT 1\n      ")
@@ -1153,7 +1153,7 @@ function handleApiRequest(req, res) {
                         .prepare("\n        SELECT id\n        FROM tags\n        WHERE id = :tag_id\n          AND workspace_id = :workspace_id\n          AND deleted_at IS NULL\n        LIMIT 1\n      ")
                         .get({ tag_id: tagId, workspace_id: workspaceId });
                     if (!contract || !tag) {
-                        throw new HttpError(404, "Contrat ou tag introuvable.");
+                        throw new HttpError(404, "Contrat ou hashtag introuvable.");
                     }
                     db.prepare("\n      INSERT OR IGNORE INTO contract_tags (contract_id, tag_id, created_at)\n      VALUES (:contract_id, :tag_id, :created_at)\n    ").run({
                         contract_id: contractId,

@@ -2,15 +2,15 @@ import { useSessionState } from "../../lib/navigationState";
 import { useDrafts } from "../settings/draftsApi";
 import { useSalaryGrid } from "../salary-grid/salaryGridApi";
 import { resolveContractDraft, salaryGridForDocuments, usesSalaryGridDraft } from "./contractDraftSelection";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useMinisters } from "../settings/ministersApi";
 import { findContractMinister } from "../../lib/ministers";
 import { PanelLeftClose, PanelLeftOpen, Plus } from "lucide-react";
 import { printContractList } from "./printContractList";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth/auth";
 import { useContractsByIds } from "./contractsApi";
-import { useSchedulePrintStatus } from "./PrintStatusProvider";
+import { useSchedulePrintStatus, type PrintOptions } from "./PrintStatusProvider";
 import {
   ContractDocuments,
   CONTRACT_PAGES,
@@ -26,6 +26,7 @@ export function ContractsPrintPage() {
   const { registry: ministers } = useMinisters();
   const { data: grid, error: salaryError, fetchStatus } = useSalaryGrid();
   const [searchParams, setSearchParams] = useSearchParams();
+  const resumePrint: PrintOptions | undefined = useLocation().state?.resumePrint;
   const navigate = useNavigate();
   const { user, can } = useAuth();
   const workspaceId = user?.workspaceId ?? "";
@@ -44,6 +45,14 @@ export function ContractsPrintPage() {
   const [forceLegacyDraft, setForceLegacyDraft] = useState(false);
   const [excludedIds, setExcludedIds] = useState<Set<string>>(() => new Set());
   const [activeContractId, setActiveContractId] = useState<string | null>(null);
+
+  useLayoutEffect(() => {
+    if (!resumePrint) return;
+    setPageSelection(resumePrint.pageSelection);
+    setForceLegacyDraft(resumePrint.forceLegacyDraft);
+    setExcludedIds(new Set());
+    if (documentsRef.current) documentsRef.current.scrollTop = 0;
+  }, [resumePrint, setPageSelection]);
 
   const idsParam = searchParams.get("ids") ?? "";
   const ids = useMemo(() => idsParam.split(",").map((id) => id.trim()).filter(Boolean), [idsParam]);
@@ -182,7 +191,7 @@ export function ContractsPrintPage() {
           workspaceId,
           contractIds: printableContracts.map(contract => contract.id),
           status: isPartialPrint ? "impression_partiel" : "imprime"
-        });
+        }, { pageSelection, forceLegacyDraft });
       }
       if (user) {
         appendPrintHistory(user.id, workspaceId, printableContracts, {
@@ -192,7 +201,7 @@ export function ContractsPrintPage() {
     };
     window.addEventListener("afterprint", handleAfterPrint);
     return () => window.removeEventListener("afterprint", handleAfterPrint);
-  }, [printableContracts, workspaceId, schedulePrintStatus, user, can, pageSelection, documentsReady]);
+  }, [printableContracts, workspaceId, schedulePrintStatus, user, can, pageSelection, forceLegacyDraft, documentsReady]);
 
   if (isLoading) {
     return <div className="card print-stack no-print">Chargement des contrats…</div>;

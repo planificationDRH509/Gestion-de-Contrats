@@ -1,3 +1,5 @@
+import { useAuth } from "../auth/auth";
+import { parseCommentArray, userComment, writeComments } from "../../lib/comments";
 import { RestrictionWarning } from "../restrictions/RestrictionRegistry";
 import { isContractCorrection, isCorrectionQueued } from "../../data/local/syncFailures";
 import { ContractSyncIndicator } from "./ContractSyncIndicator";
@@ -574,6 +576,7 @@ export function ContractsSpreadsheetView({
   zoomMode = "custom",
   zoomPercent = 100
 }: ContractsSpreadsheetViewProps) {
+  const { user } = useAuth();
   const pendingSync = usePendingSync();
   const cloudEnabled = (import.meta.env.VITE_DATA_PROVIDER ?? "local") === "supabase";
   const createContract = useCreateContract();
@@ -669,8 +672,7 @@ export function ContractsSpreadsheetView({
   const [alertsContract, setAlertsContract] = useState<Contract | null>(null);
   const [alertsRowId, setAlertsRowId] = useState<string | null>(null);
   const [commentOpenContractId, setCommentOpenContractId] = useState<string | null>(null);
-  const [commentOpenNewRowId, setCommentOpenNewRowId] = useState<string | null>(null);
-  const [commentDraftById, setCommentDraftById] = useState<Record<string, string>>({});
+  const [newRowComment, setNewRowComment] = useState<{ id: string; value: string | null } | null>(null);
   const [columnWidths, setColumnWidths] = useState<Record<SpreadsheetFieldKey, number>>(
     () =>
       COLUMNS.reduce((acc, column) => {
@@ -1572,8 +1574,7 @@ export function ContractsSpreadsheetView({
         assignment: editedDraft.assignment,
         salaryNumber: salaryNumberValue,
         salaryText: editedDraft.salaryText,
-        durationMonths: parseInt(editedDraft.durationMonths) || 12,
-        commentaire: editedDraft.comment
+        durationMonths: parseInt(editedDraft.durationMonths) || 12
       });
 
       saveLastChoice("durationMonths", editedDraft.durationMonths);
@@ -1712,7 +1713,7 @@ export function ContractsSpreadsheetView({
         durationMonths: parseInt(candidate.durationMonths) || 12,
         documentAlerts: candidate.documentAlerts,
         identifierAlerts: candidate.identifierAlerts,
-        commentaire: candidate.comment
+        commentaire: newRowComments(candidate.comment)
       });
 
       setCreatedContractIds(previous => [...previous, created.id]);
@@ -1751,38 +1752,22 @@ export function ContractsSpreadsheetView({
     }
   }
 
-  function openCommentDialog(contract: Contract) {
-    setCommentOpenContractId(contract.id);
-    setCommentDraftById((prev) => ({
-      ...prev,
-      [contract.id]: getRowDraft(contract).comment
-    }));
+  // New-row defaults are plain user input. Comments already saved in a
+  // draft retain their individual IDs and original dates through creation.
+  function newRowComments(value: string) {
+    if (!value.trim()) return null;
+    const stored = parseCommentArray(value);
+    if (stored?.length && stored.every(entry => entry.authorId === userId)) return value;
+    return writeComments([userComment(value, user ?? { id: userId })]);
   }
 
-  function openNewRowComment(row: SpreadsheetNewRow) {
-    setCommentOpenContractId(null);
-    setCommentOpenNewRowId(row.id);
-    setCommentDraftById(previous => ({ ...previous, [getNewRowKey(row.id)]: row.draft.comment }));
-  }
-
-  async function saveComment(contractId: string) {
-    const commentValue = (commentDraftById[contractId] ?? "").trim() || null;
-    try {
-      await updateContractComment.mutateAsync({
-        id: contractId,
-        workspaceId,
-        commentaire: commentValue
-      });
-      const draft = draftByIdRef.current[contractId];
-      if (draft) {
-        const drafts = { ...draftByIdRef.current, [contractId]: { ...draft, comment: commentValue ?? "" } };
-        draftByIdRef.current = drafts;
-        setDraftById(drafts);
-      }
-      setCommentOpenContractId(null);
-    } catch (error) {
-      console.error(error);
-      window.alert("Impossible d'enregistrer le commentaire.");
+  async function saveComment(expected: Contract, commentaire: string | null) {
+    await updateContractComment.mutateAsync({ expected, commentaire });
+    const draft = draftByIdRef.current[expected.id];
+    if (draft) {
+      const drafts = { ...draftByIdRef.current, [expected.id]: { ...draft, comment: commentaire ?? "" } };
+      draftByIdRef.current = drafts;
+      setDraftById(drafts);
     }
   }
 
@@ -1915,7 +1900,7 @@ export function ContractsSpreadsheetView({
                 hasComment: Boolean(contract.commentaire?.trim()),
                 alertsCount: contractAlertCount(contract),
                 onAlertsClick: (canEdit || contractAlertCount(contract)) && !saving ? () => setAlertsContract(contract) : undefined,
-                onCommentClick: () => openCommentDialog(contract),
+                onCommentClick: () => setCommentOpenContractId(contract.id),
                 onDeleteClick: canDelete
                   ? () => {
                       if (window.confirm("Supprimer ce contrat ?")) {
@@ -1956,7 +1941,7 @@ export function ContractsSpreadsheetView({
     ? visibleContracts.find((contract) => contract.id === commentOpenContractId) ?? null
     : null;
   const alertsRow = newRows.find(row => row.id === alertsRowId);
-  const activeCommentNewRow = newRows.find(row => row.id === commentOpenNewRowId);
+  const activeCommentNewRow = newRows.find(row => row.id === newRowComment?.id);
 
   return (
     <div
@@ -2120,7 +2105,7 @@ export function ContractsSpreadsheetView({
                     hasComment: Boolean(row.draft.comment.trim()),
                     alertsCount: contractAlertCount(row.draft),
                     onAlertsClick: !creating ? () => setAlertsRowId(row.id) : undefined,
-                    onCommentClick: () => openNewRowComment(row),
+                    onCommentClick: () => setNewRowComment({ id: row.id, value: newRowComments(row.draft.comment) }),
                     onAddClick: !hasValues && !creating ? () => insertNewRowAfter(row.id) : undefined,
                     addLabel: "Ajouter une ligne en dessous",
                     onSaveClick: hasValues && !creating && !nifChecking && !isBlocked
@@ -2365,33 +2350,22 @@ export function ContractsSpreadsheetView({
           newRowsRef.current = rows;
           setNewRows(rows);
         }} />}
-      <ContractCommentModal
-        isOpen={Boolean(activeCommentContract || activeCommentNewRow)}
-        contractLabel={
-          activeCommentContract
-            ? `${activeCommentContract.firstName} ${activeCommentContract.lastName}`
-            : activeCommentNewRow ? `${activeCommentNewRow.draft.firstName} ${activeCommentNewRow.draft.lastName}` : ""
-        }
-        value={
-          activeCommentContract
-            ? commentDraftById[activeCommentContract.id] ?? activeCommentContract.commentaire ?? ""
-            : activeCommentNewRow ? commentDraftById[getNewRowKey(activeCommentNewRow.id)] ?? activeCommentNewRow.draft.comment : ""
-        }
-        isSaving={Boolean(activeCommentContract && updateContractComment.isPending)}
-        onChange={(value) => {
-          const key = activeCommentContract?.id ?? (activeCommentNewRow ? getNewRowKey(activeCommentNewRow.id) : null);
-          if (!key) return;
-          setCommentDraftById((prev) => ({ ...prev, [key]: value }));
-        }}
-        onClose={() => { setCommentOpenContractId(null); setCommentOpenNewRowId(null); }}
-        onSave={() => {
-          if (activeCommentContract) void saveComment(activeCommentContract.id);
-          else if (activeCommentNewRow) {
-            setNewField(activeCommentNewRow.id, "comment", (commentDraftById[getNewRowKey(activeCommentNewRow.id)] ?? activeCommentNewRow.draft.comment).trim());
-            setCommentOpenNewRowId(null);
-          }
-        }}
-      />
+      {activeCommentContract && <ContractCommentModal
+        key={activeCommentContract.id}
+        contractLabel={`${activeCommentContract.firstName} ${activeCommentContract.lastName}`}
+        value={activeCommentContract.commentaire}
+        history={activeCommentContract.auditHistory}
+        isSaving={updateContractComment.isPending}
+        onClose={() => setCommentOpenContractId(null)}
+        onSave={value => saveComment(activeCommentContract, value)}
+      />}
+      {activeCommentNewRow && <ContractCommentModal
+        key={activeCommentNewRow.id}
+        contractLabel={`${activeCommentNewRow.draft.firstName} ${activeCommentNewRow.draft.lastName}`}
+        value={newRowComment?.value}
+        onClose={() => setNewRowComment(null)}
+        onSave={value => setNewField(activeCommentNewRow.id, "comment", value ?? "")}
+      />}
       {/* ── Modal MSPP ──────────────────────────────────── */}
       {msppModalOpen && (
         <div

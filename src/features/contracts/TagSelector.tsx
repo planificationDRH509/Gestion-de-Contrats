@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { Tag, useTags, useCreateTag } from './tagsApi';
 import { TagBadge } from './TagBadge';
-import { Plus, Loader2 } from 'lucide-react';
+import { Hash, Loader2 } from 'lucide-react';
 
 interface TagSelectorProps {
   workspaceId: string;
@@ -66,7 +66,7 @@ export function TagSelector({ workspaceId, selectedTags, onAssignTag, onRemoveTa
         <div className="relative contract-tag-selector-control">
           <input
             type="text"
-            placeholder="Ajouter un tag..."
+            placeholder="Ajouter un hashtag…"
             value={search}
             onChange={(e) => {
               setSearch(e.target.value);
@@ -95,10 +95,7 @@ export function TagSelector({ workspaceId, selectedTags, onAssignTag, onRemoveTa
                         setIsOpen(false);
                       }}
                     >
-                      <span
-                        className="w-3 h-3 rounded-full"
-                        style={{ backgroundColor: tag.color }}
-                      />
+                      <Hash size={16} color={tag.color} aria-hidden="true" />
                       {tag.name}
                     </button>
                   ))}
@@ -115,9 +112,9 @@ export function TagSelector({ workspaceId, selectedTags, onAssignTag, onRemoveTa
                       {createTag.isPending ? (
                         <Loader2 className="w-4 h-4 animate-spin" />
                       ) : (
-                        <Plus className="w-4 h-4" />
+                        <Hash size={16} aria-hidden="true" />
                       )}
-                      Créer le tag "{search.trim()}"
+                      Créer le hashtag "{search.trim()}"
                     </button>
                   )}
                 </>

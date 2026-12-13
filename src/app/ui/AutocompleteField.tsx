@@ -1,6 +1,6 @@
 import "./AutocompleteField.css";
 import { FloatingOverlay } from "./FloatingOverlay";
-import { memo, useCallback, useEffect, useRef, useState, useMemo } from "react";
+import { memo, useCallback, useEffect, useId, useRef, useState, useMemo } from "react";
 import {
   getPinnedChoices,
   getRecentChoices,
@@ -71,6 +71,13 @@ interface AutocompleteFieldProps {
   dataSheetRow?: string;
   /** Optional column index used by spreadsheet keyboard navigation. */
   dataSheetCol?: number;
+  /** Suggest existing values as the user edits in place, keeping focus on the field. */
+  inlineEdit?: {
+    original: string;
+    inputRef: (input: HTMLInputElement | null) => void;
+    alternatives?: AutocompleteItem[];
+    placement?: "top" | "bottom";
+  };
 }
 
 function normalize(str: string): string {
@@ -111,10 +118,11 @@ function renderHighlightedLabel(item: AutocompleteDisplayItem) {
 }
 
 const AutocompleteOption = memo(function AutocompleteOption({
-  item, index, shortcutKey, active, pinned, pinCategory, onChoose, onHighlight
+  item, index, optionId, shortcutKey, active, pinned, pinCategory, onChoose, onHighlight
 }: {
   item: AutocompleteDisplayItem;
   index: number;
+  optionId?: string;
   shortcutKey: number | null;
   active: boolean;
   pinned: boolean;
@@ -125,6 +133,7 @@ const AutocompleteOption = memo(function AutocompleteOption({
   const isFeatured = Boolean(item.isFeatured);
   return (
     <div
+      id={optionId}
       role="option"
       aria-selected={active}
       className={`autocomplete-item search-options-enter${active ? " active" : ""}${isFeatured ? " featured" : ""}${item.isCustom ? " custom" : ""}`}
@@ -193,17 +202,22 @@ export function AutocompleteField({
   enableArrowNavigationInMenu = true,
   dataSheetRow,
   dataSheetCol,
+  inlineEdit,
   multiline = false,
 }: AutocompleteFieldProps) {
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const [choicesVersion, setChoicesVersion] = useState(0);
   const containerRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<AutocompleteInputElement>(null);
+  const inputRef = useRef<AutocompleteInputElement | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const listId = useId();
+  const inline = Boolean(inlineEdit);
 
   const q = open ? normalize(value) : "";
-  const activeItems = open && (q || showAllOnFocus) ? items : undefined;
+  const alternatives = inlineEdit && value === inlineEdit.original ? inlineEdit.alternatives : undefined;
+  const canSuggest = inlineEdit ? q.length >= 2 && value !== inlineEdit.original : q || showAllOnFocus;
+  const activeItems = open && canSuggest ? items : undefined;
 
   useEffect(() => {
     if (!open || !pinCategory) return;
@@ -245,11 +259,13 @@ export function AutocompleteField({
   }, [activeItems, featuredItem]);
 
   const visibleItems = useMemo<AutocompleteDisplayItem[]>(() => {
+    if (alternatives?.length) return alternatives;
     if (!activeItems) return [];
     const scored: { candidate: SearchCandidate; score: number; matchStart: number; isRecent: boolean }[] = [];
     let exactMatch = false;
     for (const candidate of candidates) {
       const { item, label, words, isFeatured } = candidate;
+      if (inline && item.label === value.trim() && !("salaryNumber" in item)) continue;
       const matchStart = q ? label.indexOf(q) : -1;
       if (q && matchStart < 0) continue;
       if (q && label === q) exactMatch = true;
@@ -277,12 +293,25 @@ export function AutocompleteField({
       result.push({
         ...candidate.item, isFeatured: candidate.isFeatured, isRecent, matchStart, matchLength: q.length
       });
+      if (inline && result.length === 8) break;
     }
-    if (q && !exactMatch) {
+    if (!inline && q && !exactMatch) {
       result.push({ id: `__custom_${q}`, label: value.trim(), sublabel: "Nouvelle valeur", isCustom: true });
     }
     return result;
-  }, [activeItems, candidates, pinnedIds, recentIds, q, value]);
+  }, [activeItems, candidates, pinnedIds, recentIds, q, value, inline, alternatives]);
+
+  useEffect(() => {
+    if (!inline || !open) return;
+    const closeOnScroll = (event: Event) => {
+      const input = inputRef.current;
+      if (input && event.target instanceof Node && event.target !== input && event.target.contains(input)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener("scroll", closeOnScroll, true);
+    return () => document.removeEventListener("scroll", closeOnScroll, true);
+  }, [inline, open]);
 
   // Close on outside click
   useEffect(() => {
@@ -321,6 +350,7 @@ export function AutocompleteField({
     }
     setOpen(false);
     setActiveIndex(-1);
+    if (inline) return;
     
     setTimeout(() => {
       if (onAfterSelect) {
@@ -356,7 +386,7 @@ export function AutocompleteField({
       const currentIndex = focusableFields.indexOf(input);
       focusableFields[currentIndex + 1]?.focus();
     }, 0);
-  }, [onChange, onSelect, onAfterSelect, pinCategory, dataSheetRow, dataSheetCol]);
+  }, [onChange, onSelect, onAfterSelect, pinCategory, dataSheetRow, dataSheetCol, inline]);
 
   function handleKeyDown(e: React.KeyboardEvent) {
     const shortcutCodeMatch = /^(?:Digit|Numpad)([0-9])$/.exec(e.code);
@@ -420,17 +450,21 @@ export function AutocompleteField({
         setActiveIndex(-1);
         if (visibleItems.length > 0) {
           e.preventDefault();
+          if (inline) e.stopPropagation();
         }
         break;
     }
   }
 
   const dropdown = open && visibleItems.length > 0 ? (
-    <div className="autocomplete-dropdown" ref={listRef}>
+    <div className={alternatives?.length ? "autocomplete-dropdown has-alternatives" : "autocomplete-dropdown"} ref={listRef}
+      id={inline ? listId : undefined} role={inline ? "listbox" : undefined}
+      aria-label={inline ? ariaLabel : undefined}>
       {visibleItems.map((item, index) => (
         <AutocompleteOption
           key={JSON.stringify([item.id, item.label, item.sublabel])}
           item={item}
+          optionId={inline ? `${listId}-${index}` : undefined}
           index={index}
           active={index === activeIndex}
           shortcutKey={index < Math.min(maxShortcuts, 10) ? (index + 1) % 10 : null}
@@ -443,8 +477,9 @@ export function AutocompleteField({
     </div>
   ) : null;
 
+  const Container = inline ? "span" : "div";
   return (
-    <div
+    <Container
       className="autocomplete-container"
       ref={containerRef}
       onBlur={(event) => {
@@ -492,7 +527,13 @@ export function AutocompleteField({
         />
       ) : (
         <input
-          ref={inputRef as React.RefObject<HTMLInputElement>}
+          ref={inlineEdit ? node => {
+            inputRef.current = node;
+            inlineEdit.inputRef(node);
+          } : inputRef as React.RefObject<HTMLInputElement>}
+          aria-autocomplete={inline ? "list" : undefined}
+          aria-controls={inline && dropdown ? listId : undefined}
+          aria-activedescendant={inline && dropdown && visibleItems[activeIndex] ? `${listId}-${activeIndex}` : undefined}
           type="text"
           data-sheet-row={dataSheetRow}
           data-sheet-col={dataSheetCol}
@@ -509,9 +550,14 @@ export function AutocompleteField({
             ...(hasError ? { borderColor: "#dc2626", color: "#dc2626", backgroundColor: "rgba(220, 38, 38, 0.06)" } : {}),
           }}
           onFocus={() => {
+            if (inline && !alternatives?.length) return;
             setOpen(true);
             setActiveIndex(0);
           }}
+          onDoubleClick={alternatives?.length ? () => {
+            setOpen(true);
+            setActiveIndex(0);
+          } : undefined}
           onChange={(event) => {
             onChange(event.target.value);
             setOpen(true);
@@ -527,15 +573,16 @@ export function AutocompleteField({
           autoComplete="off"
         />
       )}
-      {dropdown && dataSheetRow !== undefined && inputRef.current ? (
+      {dropdown && (inline || dataSheetRow !== undefined) && inputRef.current ? (
         <FloatingOverlay
           anchor={inputRef.current}
-          horizontalBoundary={inputRef.current.closest<HTMLElement>(".contracts-sheet-scroll")}
-          className="autocomplete-sheet-overlay"
+          placement={inlineEdit?.placement}
+          horizontalBoundary={inputRef.current.closest<HTMLElement>(inline ? ".contracts-row" : ".contracts-sheet-scroll")}
+          className={inline ? "autocomplete-inline-overlay" : "autocomplete-sheet-overlay"}
         >
           {dropdown}
         </FloatingOverlay>
       ) : dropdown}
-    </div>
+    </Container>
   );
 }

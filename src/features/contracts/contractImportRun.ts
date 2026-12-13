@@ -1,3 +1,4 @@
+import { parseCommentArray, readComments, userComment, systemComment, writeComments } from "../../lib/comments";
 import { ImportStorageError, importStorageFailure, withImportStorage, type ImportRecord } from "../../data/local/contractImportStorage";
 import { withBrowserLock } from "../../lib/browserLock";
 import { migrateLegacyDraft } from "../../lib/drafts";
@@ -20,6 +21,7 @@ export type ImportRunInput = {
   workspaceId: string;
   batchId?: string;
   userId?: string;
+  userName?: string;
   dossierId: string | null;
   responsibleUserId: string;
   fiscalYear: string;
@@ -58,11 +60,22 @@ async function saveRequest(input: ImportRequest) {
   await withImportStorage(store => store.write([{ key: journalKey(input.workspaceId, input.id!), value: input }]));
 }
 
+// The system entry is part of the journaled request. Its ID identifies this
+// replacement even if another comment was posted before the retry.
+function replacementNote(request: ImportRequest) {
+  const entries = parseCommentArray(request.duplicateUpdate?.commentaire ?? "");
+  const note = entries?.[entries.length - 1];
+  return note?.kind === "system" ? note : undefined;
+}
+
 async function duplicateUpdateApplied(provider: ImportProvider, contract: Contract | null | undefined, request: ImportRequest) {
   const patch = request.duplicateUpdate;
   if (!contract || contract.deletedAt || !patch || contract.workspaceId !== request.workspaceId ||
-    Date.parse(contract.createdAt) !== Date.parse(patch.createdAt!) ||
-    (patch.commentaire !== undefined && contract.commentaire !== patch.commentaire)) return false;
+    Date.parse(contract.createdAt) !== Date.parse(patch.createdAt!)) return false;
+  if (patch.commentaire !== undefined && contract.commentaire !== patch.commentaire) {
+    const note = replacementNote(request);
+    if (!note || !readComments(contract.commentaire).some(entry => entry.id === note.id)) return false;
+  }
   if (contract.dossierId === patch.dossierId) return true;
   if (!patch.dossierId) return false;
   const dossier = await provider.dossiers.getById(patch.dossierId);
@@ -77,8 +90,7 @@ function previousContractNote(contract: Contract) {
     ["Salaire", contract.salaryNumber], ["Durée (mois)", contract.durationMonths],
     ["Année fiscale", getContractFiscalYear(contract)], ["Étape", contract.status],
     ["Dossier", contract.dossierId], ["Créé le", contract.createdAt], ["Modifié le", contract.updatedAt],
-    ["Responsable", contract.createdBy], ["Ministre", contract.minister?.fullName || contract.ministerId],
-    ["Commentaire", contract.commentaire]
+    ["Responsable", contract.createdBy], ["Ministre", contract.minister?.fullName || contract.ministerId]
   ];
   return ["Ancien contrat remplacé à l’import", ...values.map(([label, value]) => `${label} : ${value ?? "—"}`)].join("\n");
 }
@@ -100,7 +112,7 @@ async function runImport(provider: ImportProvider, input: ImportRunInput) {
       preparedIds.add(rowId);
     }
   };
-  const receipt = async (rowId: string, contract: Contract) => {
+  const receipt = async (rowId: string, contract: Contract, plannedComments?: string | null) => {
     const previous = !preparedIds.has(rowId) && input.batchId && input.userId
       ? await loadImportEntry(workspaceId, input.userId, input.batchId, rowId) : undefined;
     if (preparedIds.has(rowId) || previous) {
@@ -112,7 +124,8 @@ async function runImport(provider: ImportProvider, input: ImportRunInput) {
         lastName: formatLastName(person.lastName), phone: person.phone?.trim() || null,
         ninu: person.ninu?.trim() || null, deletedAt: null
       } : undefined;
-      await record(rowId, { after: previous?.after ?? contract, ...(expected ? { afterApplicant: expected } : {}) });
+      const after = plannedComments === undefined ? contract : { ...contract, commentaire: plannedComments };
+      await record(rowId, { after: previous?.after ?? after, ...(expected ? { afterApplicant: expected } : {}) });
     }
     await onRowResult?.({ contractId: rowId, contract });
     onProgress?.({ phase: "contracts", completed: contracts.length + skipped.length, total: rows.length });
@@ -201,7 +214,10 @@ async function runImport(provider: ImportProvider, input: ImportRunInput) {
       status: "saisie", gender: row.gender, firstName: row.firstName, lastName: row.lastName,
       nif: row.nif, ninu: row.ninu, address: row.address, position: row.position, assignment: row.assignment,
       salaryNumber: row.salaryNumber, salaryText: row.salaryText, durationMonths: row.durationMonths,
-      commentaire: row.commentaire, createdBy: responsibleUserId
+      commentaire: row.commentaire?.trim() && row.duplicateResolution?.action !== "keep"
+        ? writeComments([input.userId ? userComment(row.commentaire, { id: input.userId, name: input.userName }) : systemComment(row.commentaire)])
+        : null,
+      createdBy: responsibleUserId
     };
   };
   const buildApplicant = (row: Row): UpsertApplicantInput | undefined => {
@@ -227,7 +243,7 @@ async function runImport(provider: ImportProvider, input: ImportRunInput) {
         catch (error) { uncertainOutcome = true; throw error; }
         if (saved && (!request.duplicateUpdate || await duplicateUpdateApplied(provider, saved, request))) {
           contracts.push(saved);
-          await receipt(row.contractId, saved);
+          await receipt(row.contractId, saved, request.duplicateUpdate?.commentaire);
           continue;
         }
         dossierId = request.dossierId ?? dossierId;
@@ -323,7 +339,11 @@ async function runImport(provider: ImportProvider, input: ImportRunInput) {
                 gender: row.gender, firstName: row.firstName, lastName: row.lastName,
                 nif: row.nif, ninu: row.ninu, address: row.address, position: row.position,
                 assignment: row.assignment, salaryNumber: row.salaryNumber, durationMonths: row.durationMonths,
-                commentaire: [row.commentaire, oldNote].filter(Boolean).join("\n\n")
+                commentaire: writeComments([
+                  ...readComments(duplicate.commentaire, duplicate.auditHistory),
+                  ...readComments(request.commentaire),
+                  systemComment(oldNote)
+                ])
               };
         }
         request.applicantUpdate = buildApplicant(row);
@@ -349,7 +369,15 @@ async function runImport(provider: ImportProvider, input: ImportRunInput) {
             identityDigits(current.nif || current.applicantId) !== identityDigits(row.nif) || getContractFiscalYear(current) !== fiscalYear) {
             throw new Error("Le contrat en doublon n’est plus disponible pour cet import.");
           }
-          contract = await provider.contracts.update(request.duplicateUpdate);
+          const patch = { ...request.duplicateUpdate };
+          const note = replacementNote(request);
+          if (note) {
+            const existing = readComments(current.commentaire, current.auditHistory);
+            const ids = new Set(existing.map(entry => entry.id));
+            const additions = [...readComments(request.commentaire), note].filter(entry => !ids.has(entry.id));
+            patch.commentaire = writeComments([...existing, ...additions]);
+          }
+          contract = await provider.contracts.update(patch, current);
         } else {
           const { applicantUpdate: _applicant, duplicateUpdate: _duplicate, ...createInput } = request;
           contract = await provider.contracts.create({ ...createInput, skipFiscalYearDuplicate: true });
@@ -375,7 +403,7 @@ async function runImport(provider: ImportProvider, input: ImportRunInput) {
         continue;
       }
       contracts.push(contract);
-      await receipt(row.contractId, contract);
+      await receipt(row.contractId, contract, request.duplicateUpdate?.commentaire);
     } catch (error) {
       const storageError = importStorageFailure(error);
       if (storageError) { interrupted = storageError.message; uncertainOutcome = true; break; }

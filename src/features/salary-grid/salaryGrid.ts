@@ -41,6 +41,12 @@ export function salaryEntryGrade(entry: Pick<SalaryGridEntry, 'masculine' | 'fem
   return { masculine: masculine.base, feminine: feminine.base, level: masculine.level };
 }
 
+export function salaryGroupKey(entry: SalaryGridEntry, grade = salaryEntryGrade(entry)) {
+  return grade
+    ? JSON.stringify([entry.category, entry.jobType, normalizeTitle(grade.masculine), normalizeTitle(grade.feminine)])
+    : entry.id;
+}
+
 export function normalizeTitle(value: string) {
   const title = normalizeSuggestionGrammarValue(stripSuggestionPrefix(value, 'position').replace(/[-‐‑–]/g, ' ')).replace(/\.+$/, '');
   const grade = salaryTitleGrade(title);
@@ -86,6 +92,16 @@ function salaryMatches(matches: SalaryGridEntry[], salary: number) {
   return matches.filter(entry => entry.salaries.some(amount =>
     Math.round(amount * 100) === Math.round(salary * 100)
   ));
+}
+
+/** Only offer levels from the same grid group, including for older titles without a level. */
+export function salaryGroupForPosition(entries: SalaryGridEntry[], position: string, salary: number) {
+  const active = entries.filter(entry => entry.active);
+  const { matches } = positionCandidates(active, position);
+  const priced = salaryMatches(matches, salary);
+  const groups = new Set((priced.length ? priced : matches).map(entry => salaryGroupKey(entry)));
+  if (groups.size !== 1) return [];
+  return active.filter(entry => groups.has(salaryGroupKey(entry)));
 }
 
 function bestSalaryMatches(matches: SalaryGridEntry[], salary: number) {

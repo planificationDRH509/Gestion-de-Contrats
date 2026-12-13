@@ -1260,7 +1260,7 @@ class SupabaseTagRepository implements TagRepository {
       .order("id", { ascending: true });
     const data = await fetchAllPages(async (from, to) => {
       const { data, error, count } = await query.range(from, to);
-      if (error || !data) throw repositoryError("Impossible de charger les tags.", error);
+      if (error || !data) throw repositoryError("Impossible de charger les hashtags.", error);
       return { items: data, total: count };
     });
     return data.map(mapTag);
@@ -1270,7 +1270,7 @@ class SupabaseTagRepository implements TagRepository {
     const client = getSupabaseClient();
     const name = normalizeTagName(input.name);
     if (!name) {
-      throw new Error("Le nom du tag est obligatoire.");
+      throw new Error("Le nom du hashtag est obligatoire.");
     }
 
     const { data: existing, error: existingError } = await (client
@@ -1282,7 +1282,7 @@ class SupabaseTagRepository implements TagRepository {
       .limit(1)
       .maybeSingle();
     if (existingError) {
-      throw repositoryError("Impossible de vérifier le tag.", existingError);
+      throw repositoryError("Impossible de vérifier le hashtag.", existingError);
     }
     if (existing) {
       return mapTag(existing);
@@ -1302,7 +1302,7 @@ class SupabaseTagRepository implements TagRepository {
       .single();
 
     if (error || !data) {
-      throw repositoryError("Impossible de créer le tag.", error);
+      throw repositoryError("Impossible de créer le hashtag.", error);
     }
     return mapTag(data);
   }
@@ -1319,7 +1319,7 @@ class SupabaseTagRepository implements TagRepository {
       }) as any);
 
     if (error) {
-      throw repositoryError("Impossible d'ajouter le tag au contrat.", error);
+      throw repositoryError("Impossible d'ajouter le hashtag au contrat.", error);
     }
   }
 
@@ -1333,7 +1333,7 @@ class SupabaseTagRepository implements TagRepository {
       .eq("tag_id", tagId);
 
     if (error) {
-      throw repositoryError("Impossible de retirer le tag du contrat.", error);
+      throw repositoryError("Impossible de retirer le hashtag du contrat.", error);
     }
   }
 }
@@ -2054,7 +2054,7 @@ export async function readSyncResolutionRecord(kind: "contract" | "applicant" | 
   else if (kind === "dossier") record = await new SupabaseDossierRepository().getById(id, true);
   else {
     const { data, error } = await getSupabaseClient().from("tags").select("*").eq("id", id).eq("workspace_id", workspaceId).maybeSingle();
-    if (error) throw repositoryError("Impossible de charger le tag.", error);
+    if (error) throw repositoryError("Impossible de charger le hashtag.", error);
     record = data ? mapTag(data) : null;
   }
   if (record && record.workspaceId !== workspaceId) throw new Error("Donnée inaccessible dans cet espace.");

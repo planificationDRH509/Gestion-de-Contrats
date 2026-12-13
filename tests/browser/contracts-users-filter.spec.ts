@@ -54,7 +54,14 @@ test('filters contracts by several users on desktop and mobile', async ({ page }
   const menu = page.locator('.contracts-scope-menu');
   await expect(menu.getByRole('searchbox')).toHaveCount(0);
   await expect(menu).not.toContainText('Exercice fiscal');
-  await expect(menu.locator('.contracts-fiscal-filter:last-child')).toBeVisible();
+  const period = menu.locator('.contracts-fiscal-filter:last-child');
+  await expect(period.locator('span')).toHaveText(`${String(year).slice(-2)}–${String(year + 1).slice(-2)}`);
+  await expect(period.locator('svg')).toHaveCount(0);
+  const leftInset = await period.evaluate(row =>
+    row.querySelector('span')!.getBoundingClientRect().left - row.getBoundingClientRect().left);
+  expect(leftInset).toBeGreaterThanOrEqual(0);
+  expect(leftInset).toBeLessThanOrEqual(12);
+  await expect(period).toHaveCSS('border-top-width', '0px');
   await page.getByRole('checkbox', { name: 'Alice Jean', exact: true }).check();
   await expect(scope).toHaveAccessibleName('Alice Jean');
   await expect(scope).not.toContainText(`${year}-${year + 1}`);

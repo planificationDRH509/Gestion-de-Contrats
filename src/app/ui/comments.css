@@ -1,0 +1,39 @@
+.comment-thread { min-width: 0; display: grid; gap: 8px; }
+.comment-entry {
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel-muted);
+  overflow-wrap: anywhere;
+}
+.comment-entry header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  color: var(--ink);
+  font-size: 13px;
+}
+.comment-entry time { font-size: 12px; color: var(--ink-muted); font-weight: 400; }
+.comment-entry header > div { display: flex; margin-left: auto; }
+.comment-entry header button {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+  color: var(--ink-muted);
+  cursor: pointer;
+}
+.comment-entry header button:hover { color: var(--ink); background: var(--accent-soft); }
+.comment-entry p { margin: 5px 0 0; white-space: pre-wrap; font: 400 14px/1.5 var(--font-body); color: var(--ink); }
+.comment-input, .comment-entry textarea { display: block; width: 100%; resize: vertical; }
+.contract-comment-modal-card { min-width: 0; max-height: calc(100dvh - 32px); overflow-y: auto; overflow-wrap: anywhere; }
+.contract-comment-modal-card fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.contract-comment-modal-card .comment-thread { max-height: 44dvh; overflow-y: auto; margin-bottom: 12px; }
+@media (pointer: coarse) {
+  .comment-entry header button { width: 44px; height: 44px; }
+}

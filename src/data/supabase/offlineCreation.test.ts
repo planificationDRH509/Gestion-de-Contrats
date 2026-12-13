@@ -588,7 +588,7 @@ describe("sync recovery", () => {
       return chain;
     });
     if (loseReply) {
-      await expect(syncSupabaseOutbox()).rejects.toThrow(/ajouter le tag/);
+      await expect(syncSupabaseOutbox()).rejects.toThrow(/ajouter le hashtag/);
       expect(getPendingOutbox()).toMatchObject([{ type: 'tag.assign', failureKind: 'temporary' }]);
     }
     await syncSupabaseOutbox();

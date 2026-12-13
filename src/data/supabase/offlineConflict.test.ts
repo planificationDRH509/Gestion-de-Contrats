@@ -1,3 +1,4 @@
+import { readComments, userComment, systemComment, writeComments } from "../../lib/comments";
 import { expect, it } from "vitest";
 import { mergeOfflinePatch, OfflineConflict } from "./offlineConflict";
 
@@ -40,4 +41,27 @@ it("automatically resolves a legacy operation without a base when its edit date 
 it("keeps the persisted value on identical clocks", () => {
   expect(mergeOfflinePatch({ salary: 150 }, undefined, { salary: 200, modifiedAt: "2026-01-01T10:00:00Z" }, ["salary"], "2026-01-01T10:00:00Z"))
     .toEqual({});
+});
+
+it.each(["commentaire", "comment"])("keeps independent %s additions on both devices and deduplicates on replay", field => {
+  const initial = "Ancienne note";
+  const mine = userComment("Même texte", { id: "a", name: "Marie" });
+  const theirs = userComment("Même texte", { id: "b", name: "Marie" });
+  const local = { [field]: writeComments([...readComments(initial), mine]) };
+  const remote = { [field]: writeComments([...readComments(initial), theirs]), modifiedAt: "2026-11-01" };
+  const patch = mergeOfflinePatch(local, { [field]: initial, modifiedAt: "2026-09-01" }, remote, [field], "2026-10-01");
+  expect(readComments(patch[field])).toEqual([...readComments(initial), theirs, mine]);
+  expect(mergeOfflinePatch(local, { [field]: initial, modifiedAt: "2026-09-01" }, { ...remote, ...patch }, [field], "2026-10-01")).toEqual({});
+});
+
+it("keeps unrelated server comments when editing or clearing a thread offline", () => {
+  const first = userComment("A", { id: "u", name: "Marie" });
+  const other = systemComment("B");
+  const base = { commentaire: writeComments([first]), modifiedAt: "2026-09-01" };
+  const remote = { commentaire: writeComments([first, other]), modifiedAt: "2026-11-01" };
+  expect(mergeOfflinePatch({ commentaire: null }, base, remote, ["commentaire"], "2026-10-01"))
+    .toEqual({ commentaire: writeComments([other]) });
+  const edited = { ...first, text: "Correction" };
+  expect(mergeOfflinePatch({ commentaire: writeComments([edited]) }, base, remote, ["commentaire"], "2026-10-01"))
+    .toEqual({ commentaire: writeComments([edited, other]) });
 });

@@ -703,6 +703,7 @@ ${stored} → ${validEntered}`)) return;
         workspaceId,
         batchId,
         userId: currentUserId,
+        userName: currentUserName,
         dossierId: selectedDossierId || null,
         onDossierCreated: async (id) => {
           draftRef.current = { ...draftRef.current, selectedDossierId: id };

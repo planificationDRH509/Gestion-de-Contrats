@@ -1,3 +1,4 @@
+import { CommentEditor, useCommentEditor } from "../../app/ui/CommentEditor";
 import { FormEvent, useMemo, useState } from "react";
 import { Dossier } from "../../data/types";
 import { dossierColors, dossierTrail, getDossierColor, normalizeDossierName } from "../../lib/dossier";
@@ -31,7 +32,8 @@ export function DossierForm({ workspaceId, dossier, dossiers, parentId, onClose,
   const [duration, setDuration] = useState(String(dossier?.defaultDurationMonths || ""));
   const [focalPoint, setFocalPoint] = useState(dossier?.focalPoint ?? "");
   const [roadmap, setRoadmap] = useState(dossier?.roadmapSheetNumber ?? "");
-  const [comment, setComment] = useState(dossier?.comment ?? "");
+  const current = dossiers?.find(item => item.id === dossier?.id) ?? dossier;
+  const comments = useCommentEditor(current?.comment);
   const [ephemeral, setEphemeral] = useState(dossier?.isEphemeral ?? false);
   const [error, setError] = useState("");
 
@@ -55,7 +57,7 @@ export function DossierForm({ workspaceId, dossier, dossiers, parentId, onClose,
       ...(!dossier || color !== getDossierColor(dossier) ? { color } : {}),
       contractTargetCount: Number(target) || 0, defaultDurationMonths: duration ? Number(duration) : null,
       focalPoint: focalPoint.trim() || null, roadmapSheetNumber: roadmap.trim() || null,
-      comment: comment.trim() || null, isEphemeral: ephemeral
+      ...(!dossier || comments.changed ? { comment: comments.serialize() } : {}), isEphemeral: ephemeral
     };
     try {
       const saved = dossier ? await update.mutateAsync({ ...input, id: dossier.id })
@@ -109,9 +111,10 @@ export function DossierForm({ workspaceId, dossier, dossiers, parentId, onClose,
             <label className="dossiers-field">Feuille de route
               <input className="input" value={roadmap} onChange={e => setRoadmap(e.target.value)} />
             </label>
-            <label className="dossiers-field dossiers-field-full">Commentaire
-              <textarea className="textarea" rows={3} value={comment} onChange={e => setComment(e.target.value)} />
-            </label>
+            <div className="dossiers-field dossiers-field-full">
+              <span>Commentaire</span>
+              <CommentEditor editor={comments} />
+            </div>
             <label className="dossiers-checkbox dossiers-field-full">
               <input type="checkbox" checked={ephemeral} onChange={e => setEphemeral(e.target.checked)} /> Dossier éphémère
             </label>

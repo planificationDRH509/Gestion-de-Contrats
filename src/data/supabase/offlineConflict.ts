@@ -1,3 +1,4 @@
+import { mergeComments } from "../../lib/comments";
 import { editTime, latestEditAt, localEditWins } from "../latestEdit";
 export class OfflineConflict extends Error {
   constructor(public fields: string[], public remote: Record<string, unknown>, message?: string) {
@@ -26,6 +27,11 @@ export function mergeOfflinePatch<T extends object>(
     const next = JSON.stringify(local[field] ?? empty);
     const current = JSON.stringify(remote[field] ?? empty);
     if (base && next === before || next === current) continue;
+    if (base && modifiedAt && current !== before && (field === "commentaire" || field === "comment")) {
+      const merged = mergeComments(String(base[field] ?? ""), String(local[field] ?? ""), String(remote[field] ?? ""), !older);
+      if (merged !== (remote[field] ?? null)) changes[field] = merged as T[keyof T];
+      continue;
+    }
     if (older && current !== before) continue;
     // Legacy callers without an edit clock retain the explicit conflict path.
     if (!modifiedAt && (!base || current !== before)) {

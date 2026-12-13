@@ -334,12 +334,12 @@ describe("contract list filters", () => {
   });
   it("resets the tag even when it is the only active filter", async () => {
     setup();
-    await userEvent.click(screen.getByRole("button", { name: /label Tag/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Hashtag" }));
     await userEvent.click(screen.getByRole("button", { name: /Urgent/ }));
     expectParams({ tagId: "urgent" });
     await userEvent.click(screen.getByRole("button", { name: "Réinitialiser" }));
     expectParams({ tagId: undefined, page: 1 });
-    expect(screen.queryByTitle("Retirer le filtre tag")).not.toBeInTheDocument();
+    expect(screen.queryByTitle("Retirer le filtre hashtag")).not.toBeInTheDocument();
   });
 
   it("filters by feminine job titles and partial printing status", async () => {

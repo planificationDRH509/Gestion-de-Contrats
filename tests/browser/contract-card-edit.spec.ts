@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { getFiscalYearForDate } from '../../src/lib/contractDateFilters';
 
-async function openCard(page: Page, role = 'admin', lot?: 'open' | 'sealed') {
+async function openCard(page: Page, role = 'admin', lot?: 'open' | 'sealed', position = 'Secrétaire') {
   const date = new Date();
   const workspaceId = 'workspace_default';
   const user = { id: 'card-editor', workspaceId, role, name: 'Test', username: 'test', taskSessionToken: 'fixture' };
@@ -11,7 +11,7 @@ async function openCard(page: Page, role = 'admin', lot?: 'open' | 'sealed') {
     createdAt: date.toISOString(), updatedAt: date.toISOString()
   };
   const contract = {
-    ...person, id: 'test-card', applicantId: person.id, status: 'saisie', position: 'Secrétaire',
+    ...person, id: 'test-card', applicantId: person.id, status: 'saisie', position,
     assignment: 'Direction sanitaire', annee_fiscale: getFiscalYearForDate(date),
     durationMonths: 6, salaryNumber: 35000, salaryText: 'TRENTE CINQ MILLE'
   };
@@ -22,11 +22,16 @@ async function openCard(page: Page, role = 'admin', lot?: 'open' | 'sealed') {
     const contractLists = lot ? [{ id: 'lot-1', workspaceId: user.workspaceId, createdAt: contract.createdAt,
       history: [], members: [contract], durationMonths: contract.durationMonths, version: 1,
       sealedAt: lot === 'sealed' ? contract.createdAt : null }] : [];
-    localStorage.setItem('contribution_local_db', JSON.stringify({ contracts: [contract], applicants: [person], contractLists }));
+    const other = { ...person, id: '321-654-987-0', nif: '321-654-987-0', ninu: '1234567890', firstName: 'Paul' };
+    const outside = { ...contract, ...other, id: 'outside-lot', applicantId: other.id };
+    localStorage.setItem('contribution_local_db', JSON.stringify({
+      contracts: lot ? [contract, outside] : [contract], applicants: lot ? [person, other] : [person], contractLists
+    }));
   }, { user, person, contract, lot });
   await page.route('**/*.supabase.co/**', route => route.abort('internetdisconnected'));
   await page.goto('http://127.0.0.1:5179/app/contrats');
-  const card = page.locator('.contracts-row');
+  const cards = page.locator('.contracts-row');
+  const card = lot ? cards.filter({ has: page.locator('.contracts-name', { hasText: 'Marie Anne' }) }) : cards;
   await expect(card).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
   return card;
@@ -113,6 +118,187 @@ test('le curseur suit le double-clic et seul Valider enregistre la correction', 
   await expect(card.getByRole('textbox')).toHaveCount(0);
   await expect(card.locator('.contract-card-pay strong')).toHaveText('35,000.00');
   await expect(card.getByRole('button', { name: 'Modifier le contrat', exact: true })).toBeVisible();
+});
+
+test('un titre suggéré prévisualise puis enregistre le salaire du palier choisi', async ({ page }) => {
+  await page.addInitScript(() => {
+    const positions = ['Infirmière', 'Infirmière de ligne', 'Infirmière auxiliaire', 'Infirmière retraitée'].map((feminine, i) => ({
+      id: 'poste-' + i, feminine, masculine: feminine.replace('Infirmière', 'Infirmier'),
+      active: i < 3, category: 'Soins', jobType: 'Technique', aliases: [], salaries: i ? [40000] : [35000, 45000]
+    }));
+    localStorage.setItem('contribution_salary_grid_v1:remote', JSON.stringify(positions));
+  });
+  const card = await openCard(page);
+  const before = await card.boundingBox();
+  const title = card.locator('.contracts-top-meta [data-contract-field="position"]');
+  await doubleClickAt(page, title, 4);
+  const input = card.getByRole('textbox', { name: 'Poste' });
+  const menu = page.getByRole('listbox', { name: 'Poste' });
+  await checkCaret(input, 4);
+  await expect(menu).toHaveCount(0);
+  await input.fill('i');
+  await expect(menu).toHaveCount(0);
+  await input.fill('infirmiere');
+  await expect(menu.getByRole('option')).toHaveCount(4);
+  await expect(menu.locator('.autocomplete-item-label')).toHaveText([
+    'Infirmière', 'Infirmière', 'Infirmière de ligne', 'Infirmière auxiliaire'
+  ]);
+  await expect(menu).not.toContainText('retraitée');
+  await expect(menu).toBeInViewport({ ratio: 1 });
+  expect(await card.boundingBox()).toEqual(before);
+  await input.press('Escape');
+  await expect(menu).toHaveCount(0);
+  await expect(input).toHaveValue('infirmiere');
+  await input.fill('infirm');
+  await input.press('ArrowDown');
+  await input.press('ArrowDown');
+  await input.press('Enter');
+  await expect(menu).toHaveCount(0);
+  await expect(input).toHaveValue('Infirmière de ligne');
+  await expect(input).toBeFocused();
+  const salary = card.locator('.contract-card-pay strong');
+  await expect(salary).toHaveText('40,000.00');
+  await expect(salary.locator('.contract-auto-change')).toHaveCSS('animation-iteration-count', '3');
+  await expect(salary.locator('.contract-auto-change')).toHaveCSS('animation-duration', '1s');
+  expect(await card.boundingBox()).toEqual(before);
+  await card.getByRole('button', { name: 'Valider' }).click();
+  await expect(title).toHaveText('Infirmière de ligne');
+  await expect(salary).toHaveText('40,000.00');
+  await expect(input).toHaveCount(0);
+  await page.reload();
+  await expect(title).toHaveText('Infirmière de ligne');
+  await expect(salary).toHaveText('40,000.00');
+});
+
+async function openGradedCard(page: Page, position = 'Opératrice informatique 1') {
+  await page.addInitScript(() => {
+    const grid = [35000, 42000, 28000, 23500].map((price, index) => ({
+      id: String(index), masculine: 'Opérateur informatique ' + (index + 1),
+      feminine: 'Opératrice informatique ' + (index + 1), category: 'Administration',
+      jobType: 'Technique', active: index !== 3, aliases: [], salaries: [price]
+    }));
+    grid.push({ ...grid[0], id: 'ing', masculine: 'Ingénieur', feminine: 'Ingénieure', salaries: [35000, 75000] });
+    localStorage.setItem('contribution_salary_grid_v1:remote', JSON.stringify(grid));
+  });
+  return openCard(page, 'admin', undefined, position);
+}
+
+test('un autre salaire adapte le numéro du titre sans imposer un montant à la saisie libre', async ({ page }) => {
+  const card = await openGradedCard(page);
+  const title = card.locator('.contracts-top-meta [data-contract-field="position"]');
+  const salary = card.locator('.contract-card-pay strong');
+  const menu = page.getByRole('listbox', { name: 'Salaire' });
+  const input = card.getByRole('textbox', { name: 'Salaire' });
+  await doubleClickAt(page, salary, 3);
+  await checkCaret(input, 3);
+  await expect(menu.locator('.autocomplete-item-label')).toHaveText(['42,000.00', '28,000.00']);
+  await menu.getByRole('option', { name: /28,000/ }).click();
+  await expect(title).toHaveText('Opératrice informatique 3');
+  await expect(title.locator('.contract-auto-change')).toHaveCSS('animation-iteration-count', '3');
+  await expect(input).toHaveValue('28,000.00');
+  await card.hover();
+  await card.getByRole('button', { name: 'Annuler' }).click();
+  await expect(title).toHaveText('Opératrice informatique 1');
+  await expect(salary).toHaveText('35,000.00');
+  await salary.dblclick();
+  await menu.getByRole('option', { name: /42,000/ }).click();
+  await card.hover();
+  await card.getByRole('button', { name: 'Valider' }).click();
+  await expect(input).toHaveCount(0);
+  await page.reload();
+  await expect(title).toHaveText('Opératrice informatique 2');
+  await expect(salary).toHaveText('42,000.00');
+  await salary.dblclick();
+  await input.fill('39123.45');
+  await expect(menu).toHaveCount(0);
+  await card.getByRole('button', { name: 'Valider' }).click();
+  await expect(salary).toHaveText('39,123.45');
+  await expect(title).toHaveText('Opératrice informatique 2');
+});
+
+test('un retour au palier initial ne laisse pas de modification en attente', async ({ page }) => {
+  const card = await openGradedCard(page);
+  const salary = card.locator('.contract-card-pay strong');
+  await salary.dblclick();
+  await page.getByRole('option', { name: /28,000/ }).click();
+  await card.getByRole('textbox', { name: 'Salaire' }).dblclick();
+  await expect(page.getByRole('listbox').locator('.autocomplete-item-label')).toHaveText(['35,000.00', '42,000.00']);
+  await page.getByRole('option', { name: /35,000/ }).click();
+  await page.mouse.wheel(0, 40);
+  await expect(card.getByRole('textbox')).toHaveCount(0);
+  await expect(card.locator('.contracts-top-meta [data-contract-field="position"]')).toHaveText('Opératrice informatique 1');
+  await expect(salary).toHaveText('35,000.00');
+});
+
+test('une suggestion à titre identique peut modifier seulement le salaire', async ({ page }) => {
+  const card = await openGradedCard(page, 'Ingénieure');
+  const title = card.locator('.contracts-top-meta [data-contract-field="position"]');
+  const salary = card.locator('.contract-card-pay strong');
+  await title.dblclick();
+  await page.getByRole('listbox', { name: 'Poste' }).getByRole('option', { name: /Ingénieure/ }).click();
+  await expect(salary).toHaveText('75,000.00');
+  await card.hover();
+  await card.getByRole('button', { name: 'Valider' }).click();
+  await expect(title).toHaveText('Ingénieure');
+  await expect(salary).toHaveText('75,000.00');
+});
+
+test('le palier peut être ajusté avant validation et une correction libre retire le salaire suggéré', async ({ page }) => {
+  const card = await openGradedCard(page, 'Secrétaire');
+  const title = card.locator('.contracts-top-meta [data-contract-field="position"]');
+  const salary = card.locator('.contract-card-pay strong');
+  await title.dblclick();
+  const field = card.getByRole('textbox', { name: 'Poste' });
+  await field.fill('opéra');
+  await page.getByRole('option', { name: /informatique 2/ }).click();
+  await expect(salary).toHaveText('42,000.00');
+  await field.fill('Saisie libre');
+  await expect(salary).toHaveText('35,000.00');
+  await field.fill('opéra');
+  await page.getByRole('option', { name: /informatique 2/ }).click();
+  await salary.dblclick();
+  await page.getByRole('listbox', { name: 'Salaire' }).getByRole('option', { name: /28,000/ }).click();
+  await expect(title).toHaveText('Opératrice informatique 3');
+  await card.hover();
+  await card.getByRole('button', { name: 'Valider' }).click();
+  await expect(salary).toHaveText('28,000.00');
+  await expect(title).toHaveText('Opératrice informatique 3');
+});
+
+test('les affectations restent facultatives et se choisissent à la souris dans la carte et ses détails', async ({ page }) => {
+  await page.addInitScript(() => {
+    const institutions = ['Hôpital de Delmas', 'Hôpital du Cap', 'Hôpital de Jacmel'].map((label, i) => ({
+      id: 'lieu-' + i, label, order: i, addressKeywords: [],
+      commune: ['Delmas', 'Cap-Haïtien', 'Jacmel'][i], department: ['Ouest', 'Nord', 'Sud-Est'][i]
+    }));
+    localStorage.setItem('contribution_suggestions_db:workspace_default:institutions', JSON.stringify(institutions));
+  });
+  await page.setViewportSize({ width: 820, height: 620 });
+  const card = await openCard(page);
+  const assignment = card.locator('.contracts-top-meta [data-contract-field="assignment"]');
+  const field = card.getByRole('textbox', { name: 'Affectation' });
+  const menu = page.getByRole('listbox', { name: 'Affectation' });
+  await assignment.dblclick();
+  await field.fill('Saisie libre');
+  await expect(menu).toHaveCount(0);
+  await field.fill('hop');
+  await expect(menu.getByRole('option')).toHaveCount(3);
+  await expect(menu.getByRole('option').first()).toContainText('Delmas · Ouest');
+  await expect(menu).toBeInViewport({ ratio: 1 });
+  await menu.getByRole('option', { name: /Jacmel/ }).click();
+  await expect(field).toHaveValue('Hôpital de Jacmel');
+  await expect(menu).toHaveCount(0);
+  await card.hover();
+  await card.getByRole('button', { name: 'Annuler' }).click();
+  await expect(assignment).toHaveText('Direction sanitaire');
+  await card.getByRole('button', { name: 'Actions autorisées' }).click();
+  await page.getByText('Afficher les informations', { exact: true }).click();
+  await card.locator('.contracts-meta [data-contract-field="assignment"]').dblclick();
+  await field.fill('hop');
+  await menu.getByRole('option', { name: /Delmas/ }).click();
+  await card.hover();
+  await card.getByRole('button', { name: 'Valider' }).click();
+  await expect(assignment).toHaveText('Hôpital de Delmas');
 });
 
 test('les noms composés et les montants formatés conservent la position cliquée', async ({ page }) => {
@@ -240,24 +426,35 @@ test('confirmer la sortie abandonne la modification', async ({ page }) => {
   await expect(card.locator('.contract-card-pay strong')).toHaveText('35,000.00');
 });
 
-test('le double-clic et le menu déplacent un contrat, le simple clic ouvre son lot', async ({ page }) => {
+test('le nom filtre par lot sans croix, l’icône ouvre le lot et le double-clic permet de le changer', async ({ page }) => {
   const card = await openCard(page, 'admin', 'open');
-  const badge = card.getByRole('button', { name: /Ouvrir le lot/ });
+  const badge = card.getByRole('button', { name: /Filtrer par lot/ });
   const dialog = page.getByRole('dialog', { name: 'Attribuer la sélection à un lot' });
-  await expect(card.locator('.list-contract-badge')).toHaveCount(1);
+  await expect(page.locator('.contracts-row')).toHaveCount(2);
+  await badge.hover();
+  await expect(card.locator('.list-contract-badge button')).toHaveCount(2);
   await badge.dblclick();
   await expect(dialog).toBeVisible();
   await dialog.getByRole('button', { name: 'Annuler' }).click();
+  await expect(page.getByTitle('Retirer le filtre par lot')).toHaveCount(0);
   await card.getByRole('button', { name: 'Actions autorisées' }).click();
   await page.getByRole('menuitem', { name: 'Changer de lot' }).click();
   await expect(dialog).toBeVisible();
   await dialog.getByRole('button', { name: 'Annuler' }).click();
   await badge.click();
+  await expect(page.getByTitle('Retirer le filtre par lot')).toContainText('LOT-1');
+  await expect(page.locator('.contracts-row')).toHaveCount(1);
+  await expect(card).toBeVisible();
+  await page.getByTitle('Retirer le filtre par lot').click();
+  await expect(page.locator('.contracts-row')).toHaveCount(2);
+  await card.getByRole('button', { name: /Ouvrir le lot/ }).click();
   await expect(page).toHaveURL(/\/app\/listes\?liste=lot-1$/);
 });
 
-test('un lot scellé ne peut pas être changé depuis le menu', async ({ page }) => {
+test('un lot scellé peut être filtré mais ne peut pas être changé depuis le menu', async ({ page }) => {
   const card = await openCard(page, 'admin', 'sealed');
+  await card.getByRole('button', { name: /Filtrer par lot/ }).press('Enter');
+  await expect(page.locator('.contracts-row')).toHaveCount(1);
   await card.getByRole('button', { name: 'Actions autorisées' }).click();
   await expect(page.getByRole('menuitem', { name: 'Changer de lot' })).toBeDisabled();
 });
@@ -273,6 +470,9 @@ test.describe('téléphone', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
   test('le menu de la carte permet de changer de lot au toucher', async ({ page }) => {
     const card = await openCard(page, 'admin', 'open');
+    await card.getByRole('button', { name: /Filtrer par lot/ }).tap();
+    await expect(page.locator('.contracts-row')).toHaveCount(1);
+    await expect(card.locator('.list-contract-badge button')).toHaveCount(2);
     await card.getByRole('button', { name: 'Actions autorisées' }).tap();
     await page.getByRole('menuitem', { name: 'Changer de lot' }).tap();
     await expect(page.getByRole('dialog', { name: 'Attribuer la sélection à un lot' })).toBeVisible();

@@ -10,6 +10,7 @@ import {
   type FormEvent,
   type KeyboardEvent
 } from "react";
+import { MyCommentsSection } from "./MyCommentsSection";
 import { ImportReportsSection } from "./ImportReportsSection";
 import { useAuth } from "../auth/auth";
 import { Link } from "react-router-dom";
@@ -47,6 +48,7 @@ import {
 } from "./tasksApi";
 
 function sectionFromHash() {
+  if (window.location.hash === "#commentaires-heading") return "comments";
   if (window.location.hash === "#rapports-heading") return "reports";
   return window.location.hash === "#notes-heading" ? "notes" : "tasks";
 }
@@ -258,6 +260,7 @@ export function TasksPage() {
   }, []);
 
   const sessionUnavailable = !user?.taskSessionToken;
+  const isTaskOrNote = section === "tasks" || section === "notes";
   const queryError = tasksQuery.error ?? recipientsQuery.error;
   const isBusy = createTask.isPending || setStatus.isPending || deleteTask.isPending || editTask.isPending || pendingCheck !== null;
 
@@ -549,7 +552,7 @@ export function TasksPage() {
         <h1 className="section-title">Mes tâches</h1>
         <div className="tasks-header-actions">
           {!isOnline && <span className="tasks-connectivity is-offline" role="status">Hors ligne</span>}
-          {section !== "reports" && <button
+          {isTaskOrNote && <button
             type="button"
             className="btn btn-outline tasks-sync-button"
             aria-label="Synchroniser"
@@ -561,7 +564,7 @@ export function TasksPage() {
               sync
             </span>
           </button>}
-          {!sessionUnavailable && section !== "reports" && (
+          {!sessionUnavailable && isTaskOrNote && (
             <button type="button" className="btn btn-primary tasks-create" onClick={openCreate} disabled={isBusy}>
               <span className="material-symbols-rounded" aria-hidden="true">add</span>
               {section === "tasks" ? "Nouvelle tâche" : "Nouvelle note"}
@@ -610,7 +613,7 @@ export function TasksPage() {
         </section>
       ) : null}
 
-      {section !== "reports" && (queryError || actionError) ? (
+      {isTaskOrNote && (queryError || actionError) ? (
         <div className="app-toast app-toast-error tasks-toast" role="alert">
           <span className="material-symbols-rounded">error</span>
           <span>{actionError ?? getTaskErrorMessage(queryError)}</span>
@@ -635,6 +638,9 @@ export function TasksPage() {
         </a>
         <a id="notes-heading" href="#notes-heading" aria-current={section === "notes" ? "page" : undefined} onClick={() => setSection("notes")}>
           <span className="material-symbols-rounded" aria-hidden="true">sticky_note_2</span>Notes <span className="tasks-count">{notes.length}</span>
+        </a>
+        <a id="commentaires-heading" href="#commentaires-heading" aria-current={section === "comments" ? "page" : undefined} onClick={() => setSection("comments")}>
+          <span className="material-symbols-rounded" aria-hidden="true">chat_bubble</span>Commentaires
         </a>
         <a id="rapports-heading" href="#rapports-heading" aria-current={section === "reports" ? "page" : undefined} onClick={() => setSection("reports")}>
           <span className="material-symbols-rounded" aria-hidden="true">description</span>Rapports
@@ -836,8 +842,10 @@ export function TasksPage() {
         </form>
       </dialog>
 
+      {!sessionUnavailable && section === "comments" && user &&
+        <MyCommentsSection key={`${user.workspaceId}:${user.id}`} workspaceId={user.workspaceId} userId={user.id} />}
       {!sessionUnavailable && section === "reports" && user && <ImportReportsSection key={`${user.workspaceId}:${user.id}`} user={user} />}
-      {!sessionUnavailable && section !== "reports" && (
+      {!sessionUnavailable && isTaskOrNote && (
         <section className="tasks-content" aria-label={section === "tasks" ? "Tâches" : "Notes"}>
           <div className="tasks-tools">
             <label className="tasks-search-field">

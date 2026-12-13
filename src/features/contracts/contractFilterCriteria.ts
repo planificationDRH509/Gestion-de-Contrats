@@ -1,3 +1,4 @@
+import { readComments } from "../../lib/comments";
 import type { Contract, Gender } from "../../data/types";
 import { alertDocuments } from "./contractAlertDocuments";
 import { contractAlertCount, documentAlertLabels, identifierAlertLabels } from "../../lib/contractDocumentAlerts";
@@ -68,7 +69,7 @@ export function contractExtraMatcher(filters: ExtraFilters, refs: References) {
 
   return (contract: Contract) => {
     if (gender && contract.gender !== gender) return false;
-    if (comment && !fold(contract.commentaire ?? "").includes(comment)) return false;
+    if (comment && !readComments(contract.commentaire).some(entry => fold(entry.text).includes(comment))) return false;
     if (alerts === "without" && contractAlertCount(contract)) return false;
     if (alerts === "with" &&
       !contract.documentAlerts?.some(alert => (!documents.length || documents.includes(alert.document))

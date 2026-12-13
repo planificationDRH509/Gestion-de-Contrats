@@ -6,7 +6,8 @@
 .autocomplete-container .contracts-sheet-input[aria-invalid="true"] {
   box-shadow: inset 0 0 0 1px #dc2626 !important;
 }
-.floating-overlay.autocomplete-sheet-overlay {
+.floating-overlay.autocomplete-sheet-overlay,
+.floating-overlay.autocomplete-inline-overlay {
   padding: 0;
   border: 0;
   background: transparent;
@@ -14,7 +15,8 @@
   max-width: calc(100vw - 16px);
 }
 
-.autocomplete-sheet-overlay .autocomplete-dropdown {
+.autocomplete-sheet-overlay .autocomplete-dropdown,
+.autocomplete-inline-overlay .autocomplete-dropdown {
   position: relative;
   inset: auto;
   width: 100%;
@@ -28,4 +30,44 @@
 .autocomplete-sheet-overlay .autocomplete-item-sublabel {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.contract-inline-field > .autocomplete-container {
+  position: absolute;
+  inset: 0;
+}
+.floating-overlay.autocomplete-inline-overlay {
+  width: 328px;
+  overflow: visible;
+}
+.autocomplete-inline-overlay .autocomplete-dropdown {
+  max-height: min(196px, 42dvh);
+  border-radius: 12px;
+  background: var(--surface-card);
+  box-shadow: 0 8px 24px #151c291a, 0 2px 5px #151c290d;
+  overscroll-behavior: contain;
+}
+.autocomplete-inline-overlay .autocomplete-item {
+  animation: none;
+  min-height: 34px;
+  padding: 7px 9px;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.autocomplete-inline-overlay .autocomplete-item-label {
+  min-width: 0;
+}
+.autocomplete-inline-overlay .has-alternatives .autocomplete-item-sublabel {
+  max-width: 60%;
+  text-wrap: balance;
+}
+.autocomplete-inline-overlay .autocomplete-item-sublabel {
+  max-width: 42%;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--ink-muted);
+  white-space: normal;
+  text-align: right;
+  font-weight: 500;
 }

@@ -21,7 +21,7 @@ const folders: Dossier[] = [
 const create = vi.fn(), update = vi.fn(), remove = vi.fn();
 let account: string, workspaceId: string, canEdit: boolean, metricsError: boolean;
 let entries: Dossier[];
-vi.mock("../auth/auth", () => ({ useAuth: () => ({ user: { id: account, workspaceId }, can: () => canEdit }) }));
+vi.mock("../auth/auth", () => ({ useAuth: () => ({ user: { id: account, name: "Marie Jean", workspaceId }, can: () => canEdit }) }));
 vi.mock("../auth/usersApi", () => ({ useAppUsers: () => ({ data: [
   { id: "me", fullName: "Marie Jean", username: "marie" },
   { id: "colleague", fullName: "Ana Noël", username: "ana" },
@@ -156,8 +156,9 @@ it("refuses duplicates and preserves planning fields, color and the original par
   await user.click(button("Enregistrer"));
   expect(update).toHaveBeenCalledWith(expect.objectContaining({
     id: "c", name: "Direction", defaultDurationMonths: 6, focalPoint: "Marie",
-    roadmapSheetNumber: "123", comment: "À revoir", contractTargetCount: 11, priority: "urgence"
+    roadmapSheetNumber: "123", contractTargetCount: 11, priority: "urgence"
   }));
+  expect(update.mock.calls[0][0]).not.toHaveProperty("comment");
   expect(update.mock.calls[0][0]).not.toHaveProperty("parentId");
   expect(update.mock.calls[0][0]).not.toHaveProperty("color");
 });
@@ -300,4 +301,17 @@ it("hides children by other creators without bypassing deletion and duplicate ch
   await user.click(button("Créer le dossier"));
   expect(screen.getByRole("alert")).toHaveTextContent("existe déjà");
   expect(create).not.toHaveBeenCalled();
+});
+
+it("appends a signed dossier comment while preserving the original note", async () => {
+  mount("/app/dossiers?dossier=c");
+  const user = userEvent.setup();
+  update.mockResolvedValue(child);
+  await user.click(button("Actions du dossier"));
+  await user.click(button("Modifier"));
+  await user.type(screen.getByRole("textbox", { name: "Commentaire" }), "Relancer");
+  await user.click(button("Enregistrer"));
+  expect(JSON.parse(update.mock.calls[0][0].comment)).toMatchObject([
+    { text: "À revoir", authorId: null }, { text: "Relancer", authorId: "me", authorName: "Marie Jean" }
+  ]);
 });

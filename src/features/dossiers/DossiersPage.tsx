@@ -1,3 +1,5 @@
+import { CommentList } from "../../app/ui/CommentEditor";
+import { readComments } from "../../lib/comments";
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
@@ -161,7 +163,7 @@ export function DossiersPage() {
   const activeCount = scoped.filter(d => d.status !== "classified").length;
   const ordered = useMemo(() => {
     const filtered = scoped.filter(d => search ? normalize([
-      ...trails.get(d.id)!.map(p => p.name), d.focalPoint, d.roadmapSheetNumber, d.comment
+      ...trails.get(d.id)!.map(p => p.name), d.focalPoint, d.roadmapSheetNumber, ...readComments(d.comment).map(entry => entry.text)
     ].join(" ")).includes(search) : d.status === status);
     return filtered.sort((a,b) => {
       if (sort === "name") return a.name.localeCompare(b.name, "fr", { numeric: true });
@@ -333,7 +335,7 @@ export function DossiersPage() {
           {!!selected.defaultDurationMonths && <div><dt>Durée par défaut</dt><dd>{selected.defaultDurationMonths} mois</dd></div>}
           <div><dt>Modifié le</dt><dd>{dateLabel(selected.updatedAt || selected.createdAt)}</dd></div>
         </dl>
-        {selected.comment && <section className="dossiers-notes"><h3>Commentaire</h3><p>{selected.comment}</p></section>}
+        {selected.comment && <section className="dossiers-notes"><h3>Commentaires</h3><CommentList entries={readComments(selected.comment)} /></section>}
         {error && <p role="alert" className="dossiers-error">{error}</p>}
       </div>
       {canManage && <footer className="dossiers-detail-actions">
