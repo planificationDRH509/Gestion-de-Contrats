@@ -110,6 +110,13 @@ export function readCachedContracts(params: ContractListParams): ContractListRes
       items = items.filter((contract) => (contract.dossierId ?? null) === dossierId);
     }
 
+    if (params.dossierIds === "any") {
+      items = items.filter((contract) => contract.dossierId != null);
+    } else if (params.dossierIds) {
+      const dossierIds = new Set(params.dossierIds.map(id => resolveDossierId(db, params.workspaceId, id)));
+      items = items.filter((contract) => contract.dossierId != null && dossierIds.has(contract.dossierId));
+    }
+
     if (params.tagId) {
       const linkedContractIds = new Set(
         db.contractTags

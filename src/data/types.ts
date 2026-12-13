@@ -237,6 +237,7 @@ export type ContractListParams = {
   createdByIds?: string[];
   status?: ContractStatus;
   dossierId?: string | null;
+  dossierIds?: "any" | string[];
   fiscalYear?: string;
   dateFilterMode?: ContractDateFilterMode;
   dateFilterDate?: string;

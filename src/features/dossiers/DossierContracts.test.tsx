@@ -77,6 +77,7 @@ describe("DossierContracts", () => {
   it("moves only checked rows across pages to the chosen subfolder", async () => {
     render(panel());
     await userEvent.click(screen.getByLabelText("Sélectionner Marie Jean0"));
+    expect(screen.queryByRole("button", { name: "Voir dans Contrats" })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Page suivante" }));
     await userEvent.click(screen.getByLabelText("Sélectionner Marie Jean6"));
     await userEvent.click(screen.getByRole("button", { name: "Déplacer" }));
@@ -128,11 +129,13 @@ describe("DossierContracts", () => {
     mock.allowed = false;
     const view = render(panel());
     expect(screen.queryByRole("link")).toBeNull();
+    expect(screen.getByRole("button", { name: "Voir dans Contrats" })).toBeVisible();
     expect(screen.queryByRole("checkbox")).toBeNull();
     expect(screen.queryByRole("button", { name: "Ajouter des contrats" })).toBeNull();
     mock.allowed = true;
     view.rerender(panel({ ...folder, status: "classified" }));
     expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.getByRole("button", { name: "Voir dans Contrats" })).toBeVisible();
     expect(screen.getByRole("link", { name: "Modifier le contrat de Marie Jean0" })).toHaveAttribute("href", "/app/contrats/0/modifier");
   });
 });

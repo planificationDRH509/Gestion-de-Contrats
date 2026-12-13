@@ -38,7 +38,7 @@ describe("ContractTaskIndicator", () => {
       name: "3 tâches privées liées à ce contrat"
     });
     expect(indicator).toHaveAttribute(
-      "title",
+      "aria-description",
       "3 tâches privées liées · 1 à faire · 1 en cours · 1 terminée"
     );
     expect(screen.queryByText("Tâche 1 pour #123-456")).not.toBeInTheDocument();

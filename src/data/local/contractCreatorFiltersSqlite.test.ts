@@ -16,7 +16,7 @@ vi.mock("node:sqlite", async () => {
   return createRequire(import.meta.url)("node:sqlite");
 });
 
-it("filters SQLite contracts by creators alongside other filters before counting and paginating", async () => {
+it("filters SQLite contracts by creators and dossiers before counting and paginating", async () => {
   const file = join(mkdtempSync(join(tmpdir(), "contribution-creators-")), "test.sqlite");
   vi.stubEnv("CONTRIBUTION_SQLITE_PATH", file);
   try {
@@ -56,6 +56,18 @@ it("filters SQLite contracts by creators alongside other filters before counting
       expect(result.items.map(item => item.id)).toEqual(["contract-2"]);
       expect((await request("/contracts/list", { ...params, createdByIds: ["missing"] })).total).toBe(0);
       expect((await request("/contracts/list", { ...params, createdByIds: [] })).total).toBe(4);
+      db.exec(`INSERT INTO dossiers (id, workspace_id, name, created_at, updated_at)
+        VALUES ('a', 'workspace_default', 'A', '2026-01-01', '2026-01-01'),
+               ('b', 'workspace_default', 'B', '2026-01-01', '2026-01-01');
+        UPDATE contrat SET dossier_id = 'a' WHERE id_contrat = 'contract-1';
+        UPDATE contrat SET dossier_id = 'b' WHERE id_contrat = 'contract-2';`);
+      const list = (dossierIds: "any" | string[]) =>
+        request("/contracts/list", { ...params, createdByIds: [], dossierIds });
+      expect((await list("any")).total).toBe(2);
+      expect((await list(["a", "b"])).items.map(item => item.id)).toEqual(["contract-2"]);
+      expect((await list(["a"])).total).toBe(1);
+      expect((await list([])).total).toBe(0);
+      expect((await request("/contracts/list", { workspaceId: params.workspaceId, dossierId: null })).total).toBe(3);
     } finally { db.close(); }
   } finally { vi.unstubAllEnvs(); }
 });

@@ -46,16 +46,14 @@ test('shows the applied draft beside the salary in contract cards', async ({ pag
     await expect(salary).toContainText('35,000.00');
     const badge = salary.getByText(example.badge, { exact: true });
     await badge.hover();
-    await expect(page.getByRole('tooltip')).toHaveText(example.tooltip);
+    await expect(page.getByRole('tooltip')).toHaveCount(0);
+    await expect(badge).toHaveAttribute('aria-label', example.tooltip);
     expect(await badge.boundingBox()).toMatchObject(dimensions);
     colors.add(await badge.evaluate(element => getComputedStyle(element).backgroundColor));
   }
   expect(colors.size).toBe(3);
   await page.mouse.move(0, 0);
   const cabinet = badges.filter({ hasText: 'MC' });
-  await cabinet.focus();
-  await expect(page.getByRole('tooltip')).toHaveText('Membre de cabinet');
-  await page.keyboard.press('Escape');
   await expect(page.getByRole('tooltip')).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath('contract-draft-badges-desktop.png') });
 
@@ -65,7 +63,7 @@ test('shows the applied draft beside the salary in contract cards', async ({ pag
 
   await page.setViewportSize({ width: 1280, height: 850 });
   await expect(cabinet).toBeVisible();
-  await page.getByRole('button', { name: /Filtres/ }).click();
+  await page.getByRole('group', { name: 'Vue des contrats' }).getByRole('button').click();
   await page.getByLabel('Exercice fiscal').selectOption('2025-2026');
   await expect(badges).toHaveText(['Ancien']);
   expect(await badges.boundingBox()).toMatchObject(dimensions);

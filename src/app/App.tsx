@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo } from "react";
-import { BrowserRouter } from "react-router-dom";
 import { QueryClient } from "@tanstack/react-query";
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
 import { registerSW } from "virtual:pwa-register";
@@ -78,7 +77,6 @@ export function App({ database, storageReady }: { database: Promise<void>; stora
       }),
     []
   );
-  const basename = import.meta.env.BASE_URL;
   const persister = useMemo(() => ({
     ...cachePersister,
     // React Query can resume restored mutations on reconnect. Keep its cache empty until the vault opens.
@@ -110,10 +108,8 @@ export function App({ database, storageReady }: { database: Promise<void>; stora
       >
         <ThemeProvider>
           <AuthProvider database={database} storageReady={storageReady}>
-            <BrowserRouter basename={basename}>
-              <AppRoutes storageReady={storageReady} />
-              <TooltipLayer />
-            </BrowserRouter>
+            <AppRoutes storageReady={storageReady} />
+            <TooltipLayer />
           </AuthProvider>
         </ThemeProvider>
       </PersistQueryClientProvider>

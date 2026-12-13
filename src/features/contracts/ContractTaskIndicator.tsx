@@ -27,7 +27,7 @@ export function ContractTaskIndicator({
       type="button"
       className="icon-btn contract-task-trigger has-tasks"
       aria-label={`${tasks.length} ${taskLabel} à ce contrat`}
-      title={title}
+      aria-description={title}
       onClick={(event) => {
         event.stopPropagation();
         onOpenTasks();

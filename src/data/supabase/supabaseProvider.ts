@@ -755,6 +755,15 @@ class SupabaseContractRepository implements ContractRepository {
     const to = from + pageSize - 1;
     // A large lot can exceed the request URL limit if all its UUIDs go into one IN filter.
     const maxIdsPerRequest = 100;
+    if (Array.isArray(params.dossierIds) && params.dossierIds.length > maxIdsPerRequest) {
+      const matches: Contract[] = [];
+      for (const dossierIds of chunksOf([...new Set(params.dossierIds)], maxIdsPerRequest)) {
+        const result = await this.list({ ...params, dossierIds, all: true });
+        matches.push(...result.items);
+      }
+      const sorted = sortContracts(matches, params.sort);
+      return { items: params.all ? sorted : sorted.slice(from, to + 1), total: sorted.length, page, pageSize };
+    }
     if (params.includeIds && params.includeIds.length > maxIdsPerRequest) {
       const excluded = new Set(params.excludeIds);
       const ids = [...new Set(params.includeIds)].filter(id => !excluded.has(id));
@@ -829,6 +838,13 @@ class SupabaseContractRepository implements ContractRepository {
       } else {
         query = query.eq("dossier_id", params.dossierId);
       }
+    }
+
+    if (params.dossierIds === "any") {
+      query = query.not("dossier_id", "is", null);
+    } else if (params.dossierIds) {
+      if (!params.dossierIds.length) return { items: [], total: 0, page, pageSize };
+      query = query.in("dossier_id", params.dossierIds);
     }
 
     switch (params.sort) {
@@ -2368,7 +2384,7 @@ class OfflineFirstContractRepository implements ContractRepository {
       const pendingBefore = getPendingContractIds();
       const remoteResult = await this.remote.list(params);
       cacheContracts(remoteResult.items, revision);
-      if (params.deletionState === "deleted" && params.all && !params.query && !params.includeIds && !params.status && params.dossierId === undefined && !params.onlyMine && !params.createdByIds?.length && !params.fiscalYear && (!params.dateFilterMode || params.dateFilterMode === "all") && !params.tagId && !params.assignments?.length && !params.positions?.length && !params.durations?.length && !params.excludeIds?.length) {
+      if (params.deletionState === "deleted" && params.all && !params.query && !params.includeIds && !params.status && params.dossierId === undefined && params.dossierIds === undefined && !params.onlyMine && !params.createdByIds?.length && !params.fiscalYear && (!params.dateFilterMode || params.dateFilterMode === "all") && !params.tagId && !params.assignments?.length && !params.positions?.length && !params.durations?.length && !params.excludeIds?.length) {
         setWorkspaceSyncMetadata(params.workspaceId, { lastTrashSyncedAt: new Date().toISOString() });
         await flushLocalDbWrites();
       }

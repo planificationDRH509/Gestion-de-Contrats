@@ -12,11 +12,11 @@
   gap: 9px;
   min-width: 0;
 }
-.dc-header { margin-bottom: 11px; }
+.dc-header { margin-bottom: 11px; flex-wrap: wrap; }
 .dc-header h3 { font-size: 14px; font-weight: 650; margin: 0; }
 .dc-header strong { font-size: 12px; overflow-wrap: anywhere; }
+.dc-header :is(h3, strong) { flex-grow: 1; }
 .dc-header .btn {
-  margin-left: auto;
   min-height: 36px;
   padding: 7px 11px;
   font-size: 12px;
@@ -128,6 +128,11 @@ a.dc-info:hover strong { text-decoration: underline; text-underline-offset: 3px;
   .dc-copy strong { font-size: 12.5px; }
   .dc-info { gap: 6px; }
   .dc-status { padding: 4px 7px; }
+}
+@container dossier-contracts (max-width: 360px) {
+  .dc-header { gap: 6px; }
+  .dc-header .btn { padding-inline: 8px; }
+  .dc-view svg { display: none; }
 }
 @media (max-width: 760px), (pointer: coarse) {
   .dc-add { padding: 12px 16px; }

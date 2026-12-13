@@ -56,20 +56,39 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+it("shows details only on selection and returns to the same filtered results on close", async () => {
+  const user = userEvent.setup();
+  mount();
+  const detail = () => screen.queryByRole("region", { name: "Dossier ouvert" });
+  expect(detail()).toBeNull();
+  await user.click(book().getByLabelText("Ajouter aux favoris · Service"));
+  expect(detail()).toBeNull();
+  await user.type(screen.getByRole("searchbox"), "service");
+  expect(detail()).toBeNull();
+  await user.click(button("Ouvrir Nord / Service"));
+  expect(detail()).toBeVisible();
+  await user.click(button("Fermer le dossier"));
+  expect(detail()).toBeNull();
+  expect(screen.getByRole("searchbox")).toHaveValue("service");
+  expect(button("Ouvrir Nord / Service")).toHaveAttribute("aria-pressed", "false");
+  expect(creatorButton("Mes dossiers")).toHaveAttribute("aria-pressed", "true");
+});
+
 it("keeps legacy and empty folders visible, with direct counts and stable branches after sorting", async () => {
   const user = userEvent.setup();
   mount();
   await user.click(creatorButton("Tous les dossiers"));
-  expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "75");
   expect(book().getAllByRole("button", { name: /^Ouvrir / })).toHaveLength(3);
   await user.selectOptions(screen.getByLabelText("Trier les dossiers"), "deadline");
   expect(book().getAllByRole("button", { name: /^Ouvrir / })[0]).toHaveAccessibleName("Ouvrir Ouest");
+  expect(screen.queryByRole("progressbar")).toBeNull();
   await user.click(button("Ouvrir Nord / Service"));
   expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "100");
   await user.click(within(screen.getByRole("navigation", { name: "Dossiers parents" })).getByRole("button"));
   expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "75");
   await user.type(screen.getByRole("searchbox"), "cloture");
   expect(button("Ouvrir Clôturé")).toBeVisible();
+  expect(screen.queryByRole("progressbar")).toBeNull();
   expect(update).not.toHaveBeenCalled();
 });
 
@@ -110,6 +129,14 @@ it("allows creation from an empty workspace and keeps input if saving fails", as
   expect(await screen.findByRole("alert")).toHaveTextContent("Écriture impossible");
   expect(input).toHaveValue("Santé");
   expect(create).toHaveBeenCalledWith(expect.objectContaining({ name: "Santé", parentId: null, color: "#087b71" }));
+  create.mockImplementationOnce(async data => {
+    const saved = { ...root, ...data, id: "new" };
+    entries = [saved];
+    return saved;
+  });
+  await user.click(button("Créer le dossier"));
+  expect(button("Ouvrir Santé")).toBeVisible();
+  expect(screen.queryByRole("region", { name: "Dossier ouvert" })).toBeNull();
 });
 
 it("refuses duplicates and preserves planning fields, color and the original parent on rename", async () => {
@@ -138,6 +165,7 @@ it("refuses duplicates and preserves planning fields, color and the original par
 it("changes the status of one dossier only and never deletes a parent", async () => {
   mount();
   const user = userEvent.setup();
+  await user.click(button("Ouvrir Nord"));
   await user.click(button("Actions du dossier"));
   expect(screen.queryByRole("button", { name: "Supprimer le dossier" })).toBeNull();
   update.mockImplementation(async ({ id, status }) => {
@@ -160,7 +188,7 @@ it("changes the status of one dossier only and never deletes a parent", async ()
 
 it("distinguishes missing metrics from zero contracts", () => {
   metricsError = true;
-  mount();
+  mount("/app/dossiers?dossier=p");
   expect(screen.getByRole("alert")).toHaveTextContent("Suivi indisponible");
   expect(screen.getByRole("progressbar")).not.toHaveAttribute("aria-valuenow");
   expect(screen.queryByText("0 contrat")).toBeNull();
@@ -188,6 +216,8 @@ it("filters by each folder's own creator across levels, statuses and search with
   expect(button("Ouvrir Vide")).toBeVisible();
   expect(button("Ouvrir Nord / Service")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Ouvrir Nord" })).toBeNull();
+  expect(screen.queryByRole("region", { name: "Dossier ouvert" })).toBeNull();
+  await user.click(button("Ouvrir Nord / Service"));
   expect(within(screen.getByRole("navigation", { name: "Dossiers parents" })).queryByRole("button")).toBeNull();
   expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "100");
   await user.click(screen.getByRole("button", { name: /Classés/ }));
@@ -260,6 +290,7 @@ it("hides children by other creators without bypassing deletion and duplicate ch
   entries = [{ ...root, createdBy: "me" }, { ...child, createdBy: "colleague" }];
   mount();
   await user.click(creatorButton("Mes dossiers"));
+  await user.click(button("Ouvrir Nord"));
   expect(screen.queryByText("Sous-dossiers")).toBeNull();
   await user.click(button("Actions du dossier"));
   expect(screen.queryByRole("button", { name: "Supprimer le dossier" })).toBeNull();

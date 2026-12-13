@@ -10,8 +10,9 @@ const fieldLabels: Record<string, string> = { firstName: "Prénom", lastName: "N
   salaryText: "Salaire en lettres", durationMonths: "Durée", dossierId: "Dossier", status: "Étape",
   commentaire: "Commentaire", nif: "NIF", applicantId: "Identification", name: "Nom", deletedAt: "Suppression" };
 
-export function ContractSyncIndicator({ contract, pending, online, cloudEnabled, onRetry }: {
+export function ContractSyncIndicator({ contract, pending, online, cloudEnabled, onRetry, showTooltip = true }: {
   contract: Contract; pending: OutboxItem[]; online: boolean; cloudEnabled: boolean; onRetry: () => Promise<void>;
+  showTooltip?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -41,7 +42,7 @@ export function ContractSyncIndicator({ contract, pending, online, cloudEnabled,
   }, [open]);
   return <span className="contract-sync-indicator" onClick={(event) => event.stopPropagation()}>
     <button ref={triggerRef} type="button" className={`badge ${info.pending ? "warning" : "success"}`}
-      aria-label={info.label} title={`${info.label} — ${info.detail}`} aria-expanded={open}
+      aria-label={info.label} title={showTooltip ? `${info.label} — ${info.detail}` : undefined} aria-expanded={open}
       onClick={() => setOpen(!open)}>
       <span className="material-symbols-rounded" aria-hidden="true">{info.icon}</span>
     </button>

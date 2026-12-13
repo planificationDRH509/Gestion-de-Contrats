@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import {
   ArchiveRestore, ArrowDownWideNarrow, ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, ChevronUp,
   Ellipsis, FolderOpen, FolderPlus, Plus, Search, Star, X
@@ -50,6 +50,10 @@ function Favorite({ dossier, pinned, toggle }: { dossier: Dossier; pinned: boole
   </button>;
 }
 
+function revealSelection(element: HTMLDivElement | null) {
+  element?.scrollIntoView?.({ block: "nearest" });
+}
+
 function FolderEntry({ dossier, path, pinned, cover, active, metrics, onOpen, toggle, depth, search }: {
   dossier: Dossier; path: string; pinned: boolean; cover: boolean; active: boolean; metrics?: Metrics;
   onOpen: (d: Dossier) => void; toggle: (id: string) => void; depth: number; search: boolean;
@@ -57,6 +61,7 @@ function FolderEntry({ dossier, path, pinned, cover, active, metrics, onOpen, to
   const amount = percent(metrics);
   const meter = metrics && <span className="dx-track"><span style={{ width: amount + "%" }} /></span>;
   return <div className={cover ? "dx-case" : "dx-row"} data-active={active}
+    ref={active ? revealSelection : undefined}
     style={{ ...color(dossier), marginInlineStart: depth ? Math.min(depth, 3) * 15 : undefined }}>
     {cover && <><span className="dx-back" /><span className="dx-paper" /></>}
     <button type="button" className="dx-open" onClick={() => onOpen(dossier)}
@@ -79,9 +84,9 @@ function FolderEntry({ dossier, path, pinned, cover, active, metrics, onOpen, to
   </div>;
 }
 
-function FolderSummary({ dossier, metrics, pinned, toggle, openActions, canManage, addChild }: {
+function FolderSummary({ dossier, metrics, pinned, toggle, openActions, canManage, addChild, onClose }: {
   dossier: Dossier; metrics?: Metrics; pinned: boolean; toggle: (id: string) => void;
-  openActions: () => void; canManage: boolean; addChild: () => void;
+  openActions: () => void; canManage: boolean; addChild: () => void; onClose?: () => void;
 }) {
   const classified = dossier.status === "classified";
   const amount = percent(metrics);
@@ -104,6 +109,8 @@ function FolderSummary({ dossier, metrics, pinned, toggle, openActions, canManag
         {canManage && !classified && <button type="button" className="dossiers-icon-button" onClick={addChild}
           aria-label="Nouveau sous-dossier" title="Nouveau sous-dossier"><FolderPlus size={18} /></button>}
         <button type="button" className="dossiers-icon-button" onClick={openActions} aria-label="Actions du dossier"><Ellipsis size={20} /></button>
+        {onClose && <button type="button" className="dossiers-icon-button" onClick={onClose}
+          aria-label="Fermer le dossier" title="Fermer le dossier"><X size={18} /></button>}
       </div>
     </div>
     <div className="dx-totals">
@@ -125,7 +132,6 @@ export function DossiersPage() {
   const { favorites, toggle } = useDossierFavorites(workspaceId);
   const creator = useDossierCreatorFilter(workspaceId, user?.id ?? "");
   const [params, setParams] = useSearchParams();
-  const navigate = useNavigate();
   const mobile = useIsMobileViewport();
   const [query, setQuery] = useSessionState("dossiers.search", "");
   const [view, setView] = useSessionState<DossierStatus>("dossiers.status", "active");
@@ -187,7 +193,7 @@ export function DossiersPage() {
     return left.length - right.length;
   });
   const visible = showCards ? [...pinned, ...rows] : rows;
-  const current = requested && visible.includes(requested) ? requested : mobile ? undefined : visible[0];
+  const current = requested && visible.includes(requested) ? requested : undefined;
   const children = current ? scoped.filter(d => d.parentId === current.id) : [];
   const selected = actionsId ? index.get(actionsId) : undefined;
   const showList = !mobile || !current;
@@ -205,12 +211,14 @@ export function DossiersPage() {
     setView(d.status);
     setParams({ dossier: d.id }, { replace });
   }
+  function closeFolder() {
+    setParams({}, { replace: true });
+  }
   function changeView(next: DossierStatus) {
-    setView(next); setParams({}, { replace: true }); setQuery("");
+    setView(next); closeFolder(); setQuery("");
   }
   function pin(id: string) {
-    try { toggle(id); } catch { setNotice("Impossible d’enregistrer les favoris."); return; }
-    if (!requested && current) open(current, true);
+    try { toggle(id); } catch { setNotice("Impossible d’enregistrer les favoris."); }
   }
   function closeActions() { setActionsId(null); setConfirm(false); setError(""); }
   async function changeStatus(d: Dossier) {
@@ -228,12 +236,12 @@ export function DossiersPage() {
     if (busy || !canManage || !confirm || dossiers.some(child => child.parentId === d.id)) return;
     try {
       await remove.mutateAsync({ id: d.id, workspaceId });
-      closeActions(); setParams({}, { replace: true });
+      closeActions(); closeFolder();
       setNotice("Dossier supprimé. Les contrats sont conservés.");
     } catch { setError("Impossible de supprimer le dossier."); }
   }
   const entry = (d: Dossier, cover: boolean) => <FolderEntry key={d.id} dossier={d} path={getPath(d)}
-    active={d === current} depth={cover ? 0 : branches.get(d.id)!.length - 1} search={Boolean(search)}
+    active={d === current} depth={cover || !current ? 0 : branches.get(d.id)!.length - 1} search={Boolean(search)}
     pinned={favorites.has(d.id)} cover={cover} toggle={pin} onOpen={open} metrics={getCounts(d)} />;
 
   return <div className="page-container dx-page">
@@ -251,13 +259,13 @@ export function DossiersPage() {
         creator.select(next);
         setView(status);
         if (params.has("dossier") && (!requested || !creator.includes(requested, next))) {
-          setParams({}, { replace: true });
+          closeFolder();
         }
       }} />
       {showList && <div className="dx-filters">
         <label className="dossiers-search"><Search size={17} />
           <input type="search" aria-label="Rechercher un dossier" placeholder="Rechercher un dossier…" value={query}
-            onChange={event => { setQuery(event.target.value); if (requested) setParams({}, { replace: true }); }} />
+            onChange={event => { setQuery(event.target.value); if (params.has("dossier")) closeFolder(); }} />
           {query && <button type="button" className="dossiers-icon-button" aria-label="Effacer la recherche" onClick={() => setQuery("")}><X size={16} /></button>}
         </label>
         <label className="dx-sort"><ArrowDownWideNarrow size={18} />
@@ -273,7 +281,7 @@ export function DossiersPage() {
     {tracking.isError && <div className="dossiers-error" role="alert">Suivi indisponible. <button onClick={() => void tracking.refetch()}>Réessayer</button></div>}
     {list.isLoading ? <div className="dossiers-loading" role="status">Chargement des dossiers…</div> :
       !visible.length ? <div className="dossiers-empty"><FolderOpen /><h2>{search ? "Aucun résultat" : status === "classified" ? "Aucun dossier classé" : "Aucun dossier en cours"}</h2></div> :
-      <div className="dx-split">
+      <div className={current ? "dx-split" : "dx-overview"}>
         {showList && <section className="dx-book" aria-label="Liste des dossiers">
           {pinned.length > 0 && <button type="button" className="dx-fold" aria-expanded={showCards} onClick={() => setFolded(!folded)}>
             <Star size={16} fill="currentColor" />Favoris<span>{pinned.length}</span>{folded ? <ChevronDown size={16} /> : <ChevronUp size={16} />}
@@ -281,11 +289,11 @@ export function DossiersPage() {
           {showCards && <div className="dx-favorites">{pinned.map(d => entry(d, true))}</div>}
           {!!rows.length && <><h3>{search ? rows.length + (rows.length > 1 ? " résultats" : " résultat") :
             showCards ? "Autres dossiers" : status === "classified" ? "Dossiers classés" : "Dossiers en cours"}</h3>
-            {rows.map(d => entry(d, false))}</>}
+            <div className="dx-rows">{rows.map(d => entry(d, false))}</div></>}
         </section>}
         {current && <section className="dx-detail" aria-label="Dossier ouvert" style={color(current)}>
           {mobile && <nav className="dx-mobile" aria-label="Navigation entre dossiers">
-            <button type="button" onClick={() => setParams({}, { replace: true })}><ArrowLeft size={17} /> Dossiers</button>
+            <button type="button" onClick={closeFolder}><ArrowLeft size={17} /> Dossiers</button>
             {visible.length > 1 && <>
               <button type="button" aria-label="Dossier précédent" onClick={() => open(visible[(ordinal + visible.length - 1) % visible.length], true)}><ChevronLeft size={18} /></button>
               {ordinal + 1} / {visible.length}
@@ -299,6 +307,7 @@ export function DossiersPage() {
                 : <button key={parent.id} type="button" onClick={() => open(parent)}>{parent.name}<ChevronRight size={15} /></button>)}
           </nav>}
           <FolderSummary dossier={current} metrics={getCounts(current)} pinned={favorites.has(current.id)} toggle={pin}
+            onClose={mobile ? undefined : closeFolder}
             openActions={() => setActionsId(current.id)} canManage={canManage} addChild={() => setForm({ parentId: current.id })} />
           {!!children.length && <section className="dx-children"><h3>Sous-dossiers</h3>
             {children.map(d => <button key={d.id} type="button" onClick={() => open(d)}>
@@ -314,7 +323,6 @@ export function DossiersPage() {
       </div>}
     {selected && <DossierDialog title={selected.name} onClose={closeActions} busy={busy} drawer>
       <div className="dossiers-detail-body">
-        <button className="btn btn-primary dossiers-view-contracts" onClick={() => navigate("/app/contrats", { state: { dossierView: selected.id } })}>Voir dans Contrats</button>
         {canManage && selected.status !== "classified" && <button className="btn btn-outline dossiers-view-contracts" onClick={() => { closeActions(); setForm({ parentId: selected.id }); }}><FolderPlus size={16} />Nouveau sous-dossier</button>}
         <dl className="dossiers-detail-meta">
           <div><dt>Échéance</dt><dd>{dateLabel(selected.deadlineDate) || "Sans échéance"}</dd></div>
@@ -344,6 +352,11 @@ export function DossiersPage() {
     </DossierDialog>}
     {canManage && form && <DossierForm workspaceId={workspaceId} dossiers={dossiers} dossier={"edit" in form ? form.edit : undefined}
       parentId={"parentId" in form ? form.parentId : undefined} onClose={() => setForm(null)}
-      onSaved={saved => { setForm(null); setQuery(""); open(saved, true); setNotice("edit" in form ? "Dossier mis à jour." : "Dossier créé."); }} />}
+      onSaved={saved => {
+        setForm(null);
+        if (current) { setQuery(""); open(saved, true); }
+        else changeView(saved.status);
+        setNotice("edit" in form ? "Dossier mis à jour." : "Dossier créé.");
+      }} />}
   </div>;
 }

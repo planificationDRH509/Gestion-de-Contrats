@@ -1,6 +1,6 @@
-import { ChevronLeft, ChevronRight, Folder, FolderInput, Plus, Search, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Folder, FolderInput, ListFilter, Plus, Search, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { getDataProvider } from "../../data/dataProvider";
 import type { Contract, ContractStatus, Dossier } from "../../data/types";
 import { getContractFiscalYear } from "../../lib/contractFiscalYear";
@@ -194,6 +194,7 @@ export function DossierContracts(props: PanelProps) {
 
 function ContractPanel({ dossier, canManage, reopenAction }: PanelProps) {
   const { can } = useAuth();
+  const navigate = useNavigate();
   const mobile = useIsMobileViewport();
   const results = useContractPage(dossier.workspaceId, dossier.id);
   const [selected, setSelected] = useState<string[]>([]);
@@ -226,6 +227,9 @@ function ContractPanel({ dossier, canManage, reopenAction }: PanelProps) {
         </button>
       </> : <>
         <h3>Contrats</h3>
+        <button type="button" className="btn btn-outline dc-view" onClick={() => navigate("/app/contrats", { state: { dossierView: dossier.id } })}>
+          <ListFilter size={17} aria-hidden />Voir dans Contrats
+        </button>
         {reopenAction}
         {canSelect && <button type="button" aria-label="Ajouter des contrats" className="btn btn-primary" onClick={() => setDialog("add")}>
           <Plus size={17} aria-hidden /><span>Ajouter<span className="dc-full"> des contrats</span></span>

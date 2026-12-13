@@ -42,7 +42,7 @@ test('shares the colored paperclip across every fiscal period for the same ident
     await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(body),headers:{'content-range':`0-${Math.max(0,count-1)}/${count}`}});
   });
   await page.goto('http://127.0.0.1:5179/app/contrats');
-  await page.getByRole('button',{name:/Filtres/}).click();
+  const scope = page.getByRole('group',{name:'Vue des contrats'}).getByRole('button');
   const fiscalYear = page.getByRole('combobox',{name:'Exercice fiscal'});
   const personRow = page.locator('.contracts-row').filter({hasText:personNif});
   const personButton = personRow.getByRole('button',{name:'Pièces jointes',exact:true});
@@ -51,8 +51,10 @@ test('shares the colored paperclip across every fiscal period for the same ident
 
   async function checkEveryPeriod(colored: boolean) {
     for (const year of years) {
+      await scope.click();
       await fiscalYear.selectOption(year);
-      await expect(personRow.locator('[title="Poste"]').getByText(`Agent ${year}`,{exact:true})).toBeVisible();
+      if (await fiscalYear.isVisible()) await page.keyboard.press('Escape');
+      await expect(personRow.locator('.contracts-top-meta [data-contract-field="position"]')).toHaveText(`Agent ${year}`);
       await expect(personButton).toHaveCount(1);
       if (colored) {
         await expect(personButton).toHaveClass(/has-attachments/);

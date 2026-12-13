@@ -13,7 +13,7 @@ const fixtures = [
   ["class", "Clôturé en 2020", "#8257cc"]
 ];
 
-async function setup(page: Page, role = "admin") {
+async function setup(page: Page, role = "admin", extraFolders = 0) {
   const actor = { id: "dossier-ui-test", workspaceId, username: "test", name: "Marie Jean", role, taskSessionToken: "fixture" };
   const folders = fixtures.map(([id,name,color], i) => ({
     id, workspaceId, name, color, status: id === "class" ? "classified" : "active", priority:"normal",
@@ -26,6 +26,9 @@ async function setup(page: Page, role = "admin") {
     position:["Secrétaire","Technicien","Archiviste","Réceptionniste","Comptable","Chauffeur","Comptable","Agent"][i],
     status:i%3===2?"correction":i%2?"imprime":"final", salaryNumber:32000, durationMonths:6, annee_fiscale:getFiscalYearForDate(new Date())
   })));
+  for (let i = 1; i <= extraFolders; i++) {
+    folders.push({ ...folders[1], id: "extra-" + i, name: "Service régional " + i, updatedAt: "2019-12-11" });
+  }
   await page.addInitScript(({actor,folders,contracts}) => {
     Object.defineProperty(navigator, "onLine", { get: () => false });
     localStorage.setItem("contribution_auth", JSON.stringify(actor));
@@ -40,12 +43,13 @@ async function setup(page: Page, role = "admin") {
   await expect(page.getByRole("heading", { name:"Dossiers", exact:true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Mes dossiers", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator(".dx-row")).toHaveCount(3);
+  await expect(page.locator(".dx-detail, .dc-panel")).toHaveCount(0);
   await page.getByRole("button", { name: "Tous les dossiers", exact: true }).click();
 }
 
 const open = (page: Page, name: string) => page.getByRole("button",{name:"Ouvrir "+name,exact:true}).click();
 const fits = async (page: Page) => {
-  const bad = await page.locator(".dx-page, .dx-tools, .dx-creator, .dx-creator button, .dx-split, .dx-detail, .dx-book, .dx-totals, .dc-panel, .dossiers-dialog").evaluateAll(nodes =>
+  const bad = await page.locator(".dx-page, .dx-tools, .dx-creator, .dx-creator button, .dx-split, .dx-overview, .dx-favorites, .dx-rows, .dx-detail, .dx-book, .dx-totals, .dc-panel, .dossiers-dialog").evaluateAll(nodes =>
     nodes.filter(node => node.scrollWidth > node.clientWidth + 2).map(node => node.className));
   expect(bad).toEqual([]);
 };
@@ -57,7 +61,17 @@ test("shared view, persistent personal stars, global search and two-pane layout"
   const book = page.locator(".dx-book");
   await book.getByLabel("Ajouter aux favoris · Artibonite", {exact:false}).click();
   await book.getByLabel("Ajouter aux favoris · Renouvellement", {exact:false}).click();
+  await expect(page.locator(".dx-detail, .dc-panel")).toHaveCount(0);
+  const fullWidth = await page.locator(".dx-tools").evaluate(node => node.clientWidth);
+  expect(await book.evaluate(node => node.clientWidth)).toBe(fullWidth);
+  for (const selector of [".dx-case", ".dx-row"]) {
+    const tops = await book.locator(selector).evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().top));
+    expect(tops[1]).toBe(tops[0]);
+  }
+  await page.mouse.move(0, 0);
+  await page.screenshot({path:info.outputPath("overview.png"),animations:"disabled"});
   await open(page,"Direction du Nord");
+  expect(await book.evaluate(node => node.clientWidth)).toBeLessThan(fullWidth / 2);
   await expect(page.locator(".dx-summary h2")).toHaveText("Direction du Nord");
   await expect(page.locator(".dc-rows li")).toHaveCount(6);
   await page.reload();
@@ -72,8 +86,14 @@ test("shared view, persistent personal stars, global search and two-pane layout"
   await expect(page.getByLabel("Filtrer les contrats")).toHaveValue("all");
   await page.getByRole("searchbox",{name:"Rechercher un dossier"}).fill("cloture");
   await expect(book.getByText("Clôturé en 2020")).toBeVisible();
+  await expect(page.locator(".dx-detail, .dc-panel")).toHaveCount(0);
+  await open(page,"Clôturé en 2020");
   await expect(page.locator(".dx-summary")).toContainText("Classé");
   await expect(page.getByRole("button",{name:"Rouvrir"})).toBeVisible();
+  await page.getByRole("button",{name:"Fermer le dossier"}).click();
+  await expect(page.locator(".dx-detail, .dc-panel")).toHaveCount(0);
+  expect(await book.evaluate(node => node.clientWidth)).toBe(fullWidth);
+  await expect(page.getByRole("searchbox",{name:"Rechercher un dossier"})).toHaveValue("cloture");
   await page.getByRole("button",{name:/En cours/}).click();
   for (const width of [1280,1024,970,820,768,681,561,560,390,360,320]) {
     await page.setViewportSize({width,height:860});
@@ -96,6 +116,58 @@ test("shared view, persistent personal stars, global search and two-pane layout"
   await expect(book).toBeVisible();
 });
 
+test("opens the full Contracts list filtered to the current folder on every visit", async ({ page }, info) => {
+  await page.setViewportSize({ width: 1440, height: 940 });
+  await setup(page);
+  await open(page, "Direction du Nord");
+  const view = page.getByRole("button", { name: "Voir dans Contrats" });
+  const add = page.getByRole("button", { name: "Ajouter des contrats" });
+  const chip = page.getByTitle("Retirer le filtre dossier");
+  for (const width of [1440, 1024, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: 940 });
+    await expect(view).toBeVisible();
+    await expect(add).toBeVisible();
+    const viewBox = (await view.boundingBox())!;
+    const addBox = (await add.boundingBox())!;
+    expect(viewBox.y).toBe(addBox.y);
+    expect(addBox.x - viewBox.x - viewBox.width).toBeLessThan(12);
+    await fits(page);
+  }
+  await page.setViewportSize({ width: 1440, height: 940 });
+  await view.click();
+  await expect(page).toHaveURL(/\/app\/contrats$/);
+  await expect(chip).toContainText("Direction du Nord");
+  await expect(page.locator(".contracts-row")).toHaveCount(8);
+  await expect(page.locator(".contracts-row .dossier-badge.active")).toHaveCount(8);
+  await page.screenshot({path:info.outputPath("filtered-contracts.png"),animations:"disabled"});
+  await chip.click();
+  await expect(chip).toHaveCount(0);
+  await page.getByRole("searchbox", {name: "Rechercher par nom, NIF ou NINU"}).fill("Michel");
+  await page.reload();
+  await expect(page.getByRole("searchbox", {name: "Rechercher par nom, NIF ou NINU"})).toHaveValue("Michel");
+  await expect(chip).toHaveCount(0);
+  await page.goBack();
+  await expect(page.locator(".dx-summary h2")).toHaveText("Direction du Nord");
+  await view.click();
+  await expect(chip).toContainText("Direction du Nord");
+  await expect(page.locator(".contracts-row")).toHaveCount(8);
+});
+
+test("opens a folder far down the full list and returns to its position", async ({ page }) => {
+  await page.setViewportSize({width:1280,height:720});
+  await setup(page, "admin", 60);
+  const last = page.getByRole("button", {name:"Ouvrir Service régional 60",exact:true});
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeInViewport();
+  await last.click();
+  await expect(page.locator(".dx-summary h2")).toHaveText("Service régional 60");
+  await expect(page.locator(".dx-summary")).toBeInViewport();
+  await expect(last).toBeInViewport();
+  await page.getByRole("button", {name:"Fermer le dossier"}).click();
+  await expect(page.locator(".dx-detail, .dc-panel")).toHaveCount(0);
+  await expect(last).toBeInViewport();
+});
+
 test("filters favorites, details and counts by creator offline and remembers the choice", async ({page}, info) => {
   await page.setViewportSize({ width: 1440, height: 940 });
   await setup(page);
@@ -114,12 +186,15 @@ test("filters favorites, details and counts by creator offline and remembers the
   await mine.click();
   await expect(mine).toHaveAttribute("aria-pressed", "true");
   await counts(3, 1);
-  await expect(page.locator(".dc-rows li")).toHaveCount(5);
+  await expect(page.locator(".dx-detail, .dc-panel")).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("mine-desktop.png"), animations: "disabled" });
   await expect(book.locator(".dx-case")).toHaveText([/Artibonite/]);
   await expect(book.locator(".dx-row")).toHaveCount(2);
+  await open(page, "Artibonite · Nouveau draft");
   await expect(page.locator(".dx-summary h2")).toContainText("Artibonite");
+  await expect(page.locator(".dc-rows li")).toHaveCount(5);
   await fits(page);
+  await page.getByRole("button", { name: "Fermer le dossier" }).click();
 
   await page.setViewportSize({ width: 320, height: 640 });
   await page.screenshot({ path: info.outputPath("mine-mobile.png"), animations: "disabled" });
@@ -216,6 +291,9 @@ test("creates nested folders offline, keeps the original assignments, and moves 
   await expect(page.locator(".dc-rows li")).toHaveCount(2);
   await expect(page.locator(".dc-rows")).toContainText("Joëlle Léger");
   await expect(page.locator(".dc-rows")).toContainText("Marie Jean");
+  await page.getByRole("button", {name:"Voir dans Contrats"}).click();
+  await expect(page.getByTitle("Retirer le filtre dossier")).toContainText("Direction du Nord / Pôle médical / Cap-Haïtien");
+  await expect(page.locator(".contracts-row")).toHaveCount(2);
 });
 
 test("reader can navigate without editing, even on a phone", async ({page}) => {
@@ -228,6 +306,10 @@ test("reader can navigate without editing, even on a phone", async ({page}) => {
   await page.getByLabel("Actions du dossier").click();
   await expect(page.getByRole("button",{name:"Modifier",exact:true})).toHaveCount(0);
   await fits(page);
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", {name:"Voir dans Contrats"}).click();
+  await expect(page.getByTitle("Retirer le filtre dossier")).toContainText("Direction du Nord");
+  await expect(page.locator(".contracts-row")).toHaveCount(8);
 });
 
 test.describe("touch", () => {

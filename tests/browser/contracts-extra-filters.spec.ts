@@ -134,8 +134,7 @@ test("keeps filtered pages, bulk selection, navigation and wider search consiste
   await invert.click();
   await expect(count).toHaveText("33");
   await page.getByRole("button", { name: "Réinitialiser", exact: true }).click();
-  await expect(invert).toBeDisabled();
-  await expect(invert).toHaveAttribute("aria-pressed", "false");
+  await expect(invert).toHaveCount(0);
   await expect(count).toHaveText("60");
   await expect(page.locator(".contracts-active-filters")).toHaveCount(0);
   await expect(page.locator(".selection-actions-head")).toContainText("60 sélectionnés");
@@ -163,12 +162,16 @@ test("inverts the whole filter expression within the current scope and selected 
   const { panel, toggle, menu, shortcut, option } = compactFilters(page);
   const fiscalYear = page.getByRole("combobox", { name: "Exercice fiscal" });
   await expect(names).toHaveText(["Test Current"]);
-  await expect(fiscalYear).toBeVisible();
+  const scope = page.getByRole("group", { name: "Vue des contrats" }).getByRole("button");
+  await expect(scope).not.toContainText(year);
+  await expect(invert).toHaveCount(0);
   await toggle.click();
   await expect(panel.getByText(/Exclure par|Valeurs à exclure/)).toHaveCount(0);
+  await scope.click();
+  await expect(fiscalYear).toHaveValue(year);
   await fiscalYear.selectOption(previousYear);
   await expect(names).toHaveCount(4);
-  await expect(invert).toBeDisabled();
+  await expect(invert).toHaveCount(0);
   await shortcut("Contrat").click();
   await option("Durée").click();
   await menu.getByRole("checkbox", { name: "6 mois", exact: true }).check();
@@ -179,6 +182,8 @@ test("inverts the whole filter expression within the current scope and selected 
   await shortcut("Sexe").click();
   await option("Femme").click();
   await expect(names).toHaveText(["Test Duration", "Test Gender", "Test Neither"]);
+  await expect(scope).not.toContainText(previousYear);
+  await scope.click();
   await expect(fiscalYear).toHaveValue(previousYear);
   await page.reload();
   await expect(invert).toHaveAttribute("aria-pressed", "true");
@@ -194,93 +199,94 @@ test("inverts the whole filter expression within the current scope and selected 
   await expect(names).toHaveText(["Test Duration", "Test Neither"]);
   await shortcut("Sexe").click();
   await option("Tous").click();
-  await expect(invert).toBeDisabled();
-  await expect(invert).toHaveAttribute("aria-pressed", "false");
+  await expect(invert).toHaveCount(0);
   await expect(names).toHaveCount(4);
   await page.getByRole("searchbox", { name: /Rechercher par nom/ }).fill("Neither");
   await expect(names).toHaveText(["Test Neither"]);
   await invert.click();
   await expect(names).toHaveText(["Test Both", "Test Duration", "Test Gender"]);
   await expect(page.getByRole("button", { name: "Voir plus de résultats" })).toBeHidden();
+  await scope.click();
   await fiscalYear.selectOption(year);
   await expect(names).toHaveText(["Test Current"]);
 });
 
-test("filters files before pagination and inverts the matches", async ({ page }) => {
+test("filters folders before pagination and restores the selected paths on return", async ({ page }, testInfo) => {
+  const dossiers = [
+    { id: "parent", name: "Campagne", parentId: null },
+    { id: "child", name: "Santé", parentId: "parent" }
+  ].map(folder => ({
+    ...folder, workspaceId: actor.workspaceId, createdBy: actor.id, status: "active", priority: "normal",
+    createdAt: now.toISOString(), updatedAt: now.toISOString()
+  }));
   const contracts = Array.from({ length: 26 }, (_, index) => {
-    const date = new Date(now.getTime() - index * 60000).toISOString();
-    const nif = "123-456-78" + Math.floor(index / 10) + "-" + index % 10;
+    const date = new Date(now.getTime() - index * 60_000).toISOString();
     return {
-      id: "contract-" + index, workspaceId: actor.workspaceId, createdBy: actor.id, applicantId: nif, nif,
+      id: "contract-" + index, workspaceId: actor.workspaceId, createdBy: actor.id,
+      dossierId: index === 0 ? "parent" : index === 25 ? "child" : null,
       firstName: "Marie", lastName: "Exemple-" + index, gender: "Femme", address: "Delmas",
-      position: "Analyste", assignment: "Direction", status: "saisie", annee_fiscale: year,
-      durationMonths: 6, salaryNumber: 35000, createdAt: date, updatedAt: date
+      position: "Analyste", assignment: "Direction", status: "saisie", nif: String(1234567800 + index),
+      annee_fiscale: year, durationMonths: 6, salaryNumber: 35000, createdAt: date, updatedAt: date
     };
   });
-  const person = contracts[25];
-  const file = { id: "proof", kind: "file", name: "preuve.pdf", size: 5, createdAt: now.toISOString() };
-  // Seed the local attachment store before the app loads, without visiting the second page.
-  await page.goto("http://127.0.0.1:5179/tests/browser/offline.html?worker=1");
-  await page.evaluate(async ({ actor, person, file }) => {
-    const path = "/src/features/attachments/attachmentsRepository.ts";
-    const { remoteAttachments, manageAttachments } = await import(/* @vite-ignore */ path);
-    if (!remoteAttachments) await manageAttachments(actor, person, "add", { ...file, content: "SGVsbG8=" });
-  }, { actor, person, file });
-  await page.route("**/api/local/contracts/list", route => {
-    const { page = 1, pageSize = 25, all } = route.request().postDataJSON();
-    const items = all ? contracts : contracts.slice((page - 1) * pageSize, page * pageSize);
-    return route.fulfill({ json: { items, total: contracts.length, page, pageSize } });
-  });
-  await page.route("**/*.supabase.co/**", async route => {
-    const request = route.request();
-    const endpoint = new URL(request.url());
-    let body: unknown = [];
-    if (endpoint.pathname.endsWith("/app_users") && endpoint.searchParams.has("id")) body = { role: actor.role };
-    if (endpoint.pathname.endsWith("/contrat") && !endpoint.searchParams.get("deleted_at")?.startsWith("not")) {
-      body = contracts.map(c => ({
-        id_contrat: c.id, workspace_id: c.workspaceId, created_by: c.createdBy, nif: c.nif,
-        titre: c.position, lieu_affectation: c.assignment, salaire_en_chiffre: c.salaryNumber,
-        duree_contrat: c.durationMonths, annee_fiscale: year, status: c.status, created_at: c.createdAt,
-        updated_at: c.updatedAt, deleted_at: null, contract_tags: [],
-        identification: { nif: c.nif, nom: c.lastName, prenom: c.firstName, sexe: c.gender, adresse: c.address }
-      }));
-    }
-    if (endpoint.pathname.endsWith("/identification_attachment_presence")) {
-      const { p_workspace_id, p_person_ids } = request.postDataJSON();
-      if (p_workspace_id === actor.workspaceId && p_person_ids.includes(person.nif)) body = [person.nif];
-    }
-    if (endpoint.pathname.endsWith("/manage_identification_attachments") && request.postDataJSON().p_person_id === person.nif) {
-      body = [file];
-    }
-    const count = Array.isArray(body) ? body.length : 1;
-    await route.fulfill({ json: body, headers: { "content-range": "0-" + Math.max(0, count - 1) + "/" + count } });
-  });
+  await page.addInitScript(db => {
+    Object.defineProperty(navigator, "onLine", { get: () => false });
+    localStorage.setItem("contribution_local_db", JSON.stringify(db));
+  }, { contracts, dossiers });
+  await page.route("**/*.supabase.co/**", route => route.abort("internetdisconnected"));
   await page.goto(url);
+
   const count = page.getByRole("status", { name: "Nombre de contrats" });
   const names = page.locator(".contracts-row .contracts-name");
   const invert = page.getByRole("button", { name: "Inverser les filtres" });
   const { toggle, shortcut, option, menu } = compactFilters(page);
+  const folders = shortcut("Dossiers");
+  const parent = menu.getByRole("checkbox", { name: "Campagne", exact: true });
+  const child = menu.getByRole("checkbox", { name: "Campagne / Santé", exact: true });
   await expect(count).toHaveText("26");
   await expect(names).toHaveCount(25);
-  await expect(names.filter({ hasText: person.lastName })).toHaveCount(0);
+  await expect(names.filter({ hasText: "Exemple-25" })).toHaveCount(0);
   await toggle.click();
-  await shortcut("Fichiers").click();
-  await expect(menu).toHaveAccessibleName("Fichiers");
+  await expect(shortcut("Fichiers")).toHaveCount(0);
+  await folders.click();
+  await expect(menu).toHaveAccessibleName("Dossiers");
+  await expect(option("Tous")).toHaveAttribute("aria-pressed", "true");
+  await expect(parent).toBeVisible();
+  await menu.getByRole("searchbox", { name: "Rechercher dans Dossiers" }).fill("sante");
+  await expect(parent).toBeHidden();
+  await child.check();
+  await expect(option("Avec")).toHaveAttribute("aria-pressed", "true");
+  await expect(names).toHaveText(["Marie Exemple-25"]);
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Voir le contrat" }).click();
+  await expect(page).toHaveURL(/contract-25$/);
+  await page.goBack();
+  await expect(names).toHaveText(["Marie Exemple-25"]);
+  await folders.click();
+  await expect(child).toBeChecked();
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(menu).toBeInViewport({ ratio: 1 });
+    await expect(child).toBeInViewport();
+    await page.screenshot({ path: testInfo.outputPath("folders-" + width + ".png") });
+  }
+  await parent.check();
+  await expect(names).toHaveText(["Marie Exemple-0", "Marie Exemple-25"]);
+  await parent.uncheck();
+  await expect(names).toHaveText(["Marie Exemple-25"]);
+  await child.uncheck();
+  await expect(option("Tous")).toHaveAttribute("aria-pressed", "true");
+  await expect(count).toHaveText("26");
   await option("Avec").click();
-  await expect(count).toHaveText("1");
-  await expect(names).toHaveText(["Marie Exemple-25"]);
-  await invert.click();
-  await expect(count).toHaveText("25");
-  await expect(names.filter({ hasText: person.lastName })).toHaveCount(0);
-  await shortcut("Fichiers").click();
+  await expect(names).toHaveText(["Marie Exemple-0", "Marie Exemple-25"]);
   await option("Sans").click();
-  await expect(names).toHaveText(["Marie Exemple-25"]);
+  await expect(count).toHaveText("24");
   await invert.click();
-  await expect(count).toHaveText("25");
-  await shortcut("Fichiers").click();
+  await expect(names).toHaveText(["Marie Exemple-0", "Marie Exemple-25"]);
+  await folders.click();
   await option("Tous").click();
   await expect(count).toHaveText("26");
-  await expect(invert).toBeDisabled();
+  await expect(invert).toHaveCount(0);
 });
 
 test("filters alerts, restrictions and salary with a responsive panel", async ({ page }, testInfo) => {
@@ -389,18 +395,19 @@ test("filters alerts, restrictions and salary with a responsive panel", async ({
         });
     })).toBe(true);
     const shortcuts = panel.locator(".contracts-filter-shortcuts");
-    await expect(shortcuts.getByRole("button")).toHaveCount(9);
+    await expect(shortcuts.getByRole("button")).toHaveCount(8);
     await expect.poll(() => shortcuts.evaluate(node =>
       [...node.querySelectorAll("button")].every(button => button.scrollWidth <= button.clientWidth + 1)
     ), { message: "Largeur des raccourcis à " + width + " px" }).toBe(true);
     const toolbar = page.locator(".contracts-controls-row");
+    await expect(toolbar.locator(".contracts-new-label")).toBeVisible();
     await expect.poll(() => toolbar.evaluate(row => row.scrollWidth - row.clientWidth),
       { message: "Débordement de la barre à " + width + " px" }).toBeLessThanOrEqual(1);
     await expect(invert).toBeVisible();
     await toolbar.scrollIntoViewIfNeeded();
     await page.locator(".contracts-filter-toolbar").screenshot({ path: testInfo.outputPath("filters-" + width + ".png") });
     const height = await panel.evaluate(node => node.offsetHeight);
-    for (const name of ["Alertes", "Restrictions", "Fichiers", "Salaire", "Commentaire"]) {
+    for (const name of ["Alertes", "Restrictions", "Dossiers", "Salaire", "Commentaire"]) {
       await shortcut(name).click();
       await expect(menu).toHaveAccessibleName(name);
       await expect(menu).toBeInViewport({ ratio: 1 });

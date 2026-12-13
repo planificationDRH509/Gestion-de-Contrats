@@ -29,7 +29,7 @@ const defaultOptionLabel = (value: string) => value;
 
 export type MultiSelectOptionsProps = Pick<MultiSelectDropdownProps,
   "label" | "options" | "selectedValues" | "onChange" | "getOptionLabel" | "allOptionsLabel" | "searchable"
-> & { compactActions?: boolean };
+> & { compactActions?: boolean; columns?: 2 | 4 };
 
 function useSelection(options: string[], selectedValues: string[]) {
   const uniqueOptions = useMemo(() => [...new Set(options)], [options]);
@@ -201,7 +201,7 @@ type OptionsListProps = Omit<MultiSelectOptionsProps, "options"> & ReturnType<ty
 };
 
 function OptionsList({
-  label, uniqueOptions, selected, selectedValues, onChange, searchable, compactActions,
+  label, uniqueOptions, selected, selectedValues, onChange, searchable, compactActions, columns,
   getOptionLabel = defaultOptionLabel, allOptionsLabel = "Toutes", menu
 }: OptionsListProps) {
   const [searchQuery, setSearchQuery] = useState('');
@@ -265,17 +265,21 @@ function OptionsList({
           toggleOption(visibleOptions[0]);
           return;
         }
-        if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+        const horizontal = columns && listRef.current?.contains(event.target as Node)
+          && (event.key === "ArrowRight" || event.key === "ArrowLeft");
+        if (!horizontal && event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
         const inputs = listRef.current?.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');
         if (!inputs?.length) return;
         event.preventDefault();
         const index = Array.from(inputs).indexOf(event.target as HTMLInputElement);
-        if (index === 0 && event.key === "ArrowUp" && searchRef.current) {
+        const step = horizontal ? 1 : columns ?? 1;
+        if (index >= 0 && index < step && event.key === "ArrowUp" && searchRef.current) {
           searchRef.current.focus({ preventScroll: true });
           return;
         }
-        const next = event.key === "ArrowDown" ? Math.min(index + 1, inputs.length - 1)
-          : index < 0 ? inputs.length - 1 : Math.max(index - 1, 0);
+        const forward = event.key === "ArrowDown" || event.key === "ArrowRight";
+        const next = forward ? (index < 0 ? 0 : Math.min(index + step, inputs.length - 1))
+          : index < 0 ? inputs.length - 1 : Math.max(index - step, 0);
         inputs[next].focus({ preventScroll: true });
         inputs[next].parentElement?.scrollIntoView?.({ block: "nearest" });
       }}>
@@ -316,9 +320,11 @@ function OptionsList({
           </button>
         </div>
       )}
-      <div className="multi-select-options" ref={listRef} onScroll={event => {
-        if (!searchQuery && !checkedOnly) lastScroll.current = event.currentTarget.scrollTop;
-      }}>
+      <div className={columns ? "multi-select-options multi-select-grid" : "multi-select-options"}
+        style={columns ? { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` } : undefined}
+        ref={listRef} onScroll={event => {
+          if (!searchQuery && !checkedOnly) lastScroll.current = event.currentTarget.scrollTop;
+        }}>
         {visibleOptions.length === 0 && (
           <div role="status" style={{ padding: '8px 10px', color: 'var(--ink-muted)', fontSize: '13px' }}>Aucun résultat</div>
         )}

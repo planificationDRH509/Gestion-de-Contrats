@@ -4,7 +4,6 @@ import type { SalaryGridEntry } from "../salary-grid/salaryGrid";
 import { alertReasons, contractExtraMatcher, emptyExtraFilters, invertContractMatches, type ExtraFilters } from "./contractFilterCriteria";
 
 const refs = {
-  withFiles: new Set(["linked"]),
   restrictions: new Map([["123-456-789-0", ["Transfert", "Déjà nommé"]]]),
   grid: [{ id: "nurse", category: "Santé", jobType: "Technique", version: 1, notes: "", source: "", sourceRows: [],
     active: true, masculine: "Infirmier", feminine: "Infirmière", aliases: [], salaries: [35000, 40000] }] satisfies SalaryGridEntry[]
@@ -26,15 +25,6 @@ describe("contract filter criteria", () => {
   it("keeps the selected gender as a positive filter", () => {
     expect(matches({ gender: "Femme" }, { gender: "Femme" })).toBe(true);
     expect(matches({ gender: "Femme" }, { gender: "Homme" })).toBe(false);
-  });
-
-  it("matches attachment presence before pagination without treating unknown data as missing files", () => {
-    expect(matches({ files: "with" }, { id: "linked" })).toBe(true);
-    expect(matches({ files: "without" }, { id: "linked" })).toBe(false);
-    expect(matches({ files: "without" }, { id: "other" })).toBe(true);
-    expect(matches({ files: "with", gender: "Homme" }, { id: "linked", gender: "Femme" })).toBe(false);
-    const missing = contractExtraMatcher({ ...emptyExtraFilters, files: "without" }, { ...refs, withFiles: undefined });
-    expect(missing({ id: "other" } as Contract)).toBe(false);
   });
 
   it("matches a document and its own reason, including identifier alerts", () => {

@@ -82,7 +82,7 @@ test('creates a subfolder, assigns the selection immediately and finds the path 
   await page.getByRole('button', { name: 'Première page' }).click();
   await expect(card(0)).toContainText('Campagne / Équipe de suivi');
   await expect(card(1).getByRole('button', { name: 'Filtrer par dossier' })).toHaveText('Campagne');
-  await card(2).getByRole('button', { name: 'Changer de dossier' }).click();
+  await card(2).getByRole('button', { name: 'Filtrer par dossier' }).dblclick();
   await dialog.getByRole('searchbox').fill('equipe');
   await dialog.getByRole('button', { name: 'Campagne / Équipe de suivi', exact: true }).click();
   await expect(card(2)).toContainText('Campagne / Équipe de suivi');

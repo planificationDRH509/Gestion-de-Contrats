@@ -75,6 +75,7 @@ type ContractListPayload = {
   createdByIds?: string[];
   status?: string;
   dossierId?: string | null;
+  dossierIds?: "any" | string[];
   fiscalYear?: string;
   dateFilterMode?: ContractDateFilterMode;
   dateFilterDate?: string;
@@ -2277,6 +2278,13 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
     if (payload.dossierId !== undefined) {
       const targetDossier = payload.dossierId ?? null;
       items = items.filter((item) => (item.dossierId ?? null) === targetDossier);
+    }
+
+    if (payload.dossierIds === "any") {
+      items = items.filter((item) => item.dossierId != null);
+    } else if (payload.dossierIds) {
+      const dossierIds = new Set(payload.dossierIds);
+      items = items.filter((item) => item.dossierId != null && dossierIds.has(item.dossierId));
     }
 
     if (payload.tagId) {

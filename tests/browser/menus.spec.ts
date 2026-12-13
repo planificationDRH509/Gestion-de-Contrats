@@ -52,6 +52,10 @@ for (const touch of [false, true]) {
         await expect(sort).toBeFocused();
       }
       await checkToggle(button('Mes contrats'));
+      await activate(button('Mes contrats'));
+      await expect(page.getByRole('combobox', { name: 'Exercice fiscal' })).toBeVisible();
+      await checkToggle(page.getByRole('button', { name: 'Sélectionner des personnes' }), page.getByRole('dialog', { name: 'Utilisateurs' }));
+      await activate(button('Mes contrats'));
       const filters = toolbar.getByRole('button', { name: /Filtres/ });
       await activate(filters);
       const shortcuts = page.locator('#contract-advanced-filters');
@@ -59,7 +63,14 @@ for (const touch of [false, true]) {
       const panel = page.locator('.contract-filter-popover');
       const option = (name: string) => panel.getByRole('button', { name, exact: true });
       await checkToggle(shortcut('Contrat'), panel);
-      await checkToggle(shortcut('Utilisateurs'), panel.getByRole('searchbox', { name: 'Rechercher dans Utilisateurs' }));
+      await expect(shortcut('Utilisateurs')).toHaveCount(0);
+      await activate(shortcut('Dossiers'));
+      await activate(panel.getByRole('checkbox', { name: 'Campagne' }));
+      await expect(page.locator('.contracts-row .contracts-name')).toHaveText(['Paul Louis']);
+      await activate(option('Sans'));
+      await expect(page.locator('.contracts-row .contracts-name')).toHaveText(['Marie Jean']);
+      await activate(option('Effacer ce filtre'));
+      await expect(page.locator('.contracts-row')).toHaveCount(2);
       await activate(shortcut('Affectation'));
       await activate(option('Institution'));
       await expect(panel.getByRole('searchbox', { name: 'Rechercher dans Institution' })).toBeVisible();
@@ -82,18 +93,26 @@ for (const touch of [false, true]) {
       await activate(option('Durée'));
       const list = panel.locator('.multi-select-options');
       await expect(panel).toBeInViewport({ ratio: 1 });
-      await activate(list.getByText('1 mois', { exact: true }));
-      await list.evaluate(el => { el.scrollTop = el.scrollHeight; });
-      await expect.poll(() => list.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
-      const offset = await list.evaluate(el => el.scrollTop);
-      await activate(list.getByText('12 mois', { exact: true }));
+      const month = (n: number) => list.getByRole('checkbox', { name: n + ' mois', exact: true });
+      await expect(list.getByRole('checkbox')).toHaveCount(12);
+      await expect.poll(() => list.evaluate(el => ({
+        rows: new Set([...el.querySelectorAll('label')].map(label => label.offsetTop)).size,
+        fits: el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1
+      }))).toEqual({ rows: 3, fits: true });
+      await activate(month(1));
+      if (!touch) {
+        await month(1).press('ArrowRight');
+        await expect(month(2)).toBeFocused();
+        await page.keyboard.press('ArrowDown');
+        await expect(month(6)).toBeFocused();
+      }
+      await activate(month(12));
       await expect(list.getByRole('checkbox', { checked: true })).toHaveCount(2);
-      await expect.poll(() => list.evaluate(el => el.scrollTop)).toBe(offset);
       const chosen = panel.getByRole('button', { name: 'Afficher la sélection' });
       await activate(chosen);
       await expect(list.getByRole('checkbox')).toHaveCount(2);
       await activate(chosen);
-      await expect.poll(() => list.evaluate(el => el.scrollTop)).toBe(offset);
+      await expect(month(12)).toBeInViewport();
       await activate(panel.getByRole('button', { name: 'Aucun' }));
       await page.keyboard.press('Escape');
       await activate(filters);
@@ -123,33 +142,45 @@ for (const touch of [false, true]) {
       const assignedCard = page.locator('.contracts-row').filter({ hasText: 'Paul Louis' });
       const assignedDossier = assignedCard.getByRole('button', { name: 'Filtrer par dossier' });
       await expect(assignedDossier).toContainText('Campagne');
-      await activate(assignedCard.getByRole('button', { name: 'Changer de dossier' }));
+      await expect(assignedCard.getByRole('button', { name: 'Changer de dossier' })).toHaveCount(0);
+      if (touch) {
+        await activate(assignedCard.getByRole('button', { name: 'Actions autorisées' }));
+        await activate(menu.getByRole('menuitem', { name: 'Changer de dossier' }));
+      } else {
+        await assignedDossier.dblclick();
+      }
       await expect(picker.getByRole('button', { name: 'Retirer du dossier Campagne' })).toBeEnabled();
       await activate(picker.getByRole('button', { name: 'Fermer', exact: true }));
       await expect(assignedCard.locator('.contracts-main').getByRole('button', { name: 'Saisie' })).toBeVisible();
       await expect(assignedCard.locator('.contracts-actions').getByRole('button', { name: 'Filtrer par dossier' })).toBeVisible();
       await expect(assignedCard.getByText('1 alerte', { exact: true })).toBeVisible();
       await expect(assignedCard.getByText('9876543210', { exact: true })).toBeVisible();
+      await expect(assignedCard.locator('.contract-pin-button + .contract-sync-indicator')).toHaveCount(1);
+      await expect(assignedCard.locator('[title], [data-tooltip]')).toHaveCount(0);
       const layout = (row: Locator) => row.evaluate(element => {
+        const name = element.querySelector('.contracts-name')!.getBoundingClientRect();
         const job = element.querySelector('.contracts-top-meta')!.getBoundingClientRect();
+        const terms = element.querySelector('.contract-terms')!.getBoundingClientRect();
         const [nif, ninu] = Array.from(element.querySelectorAll('.contracts-ids strong'), number => number.getBoundingClientRect());
         return {
-          sameLine: nif.top < job.bottom && nif.bottom > job.top,
+          sameLine: nif.top < name.bottom && nif.bottom > name.top,
+          termsTogether: terms.top < job.bottom && terms.bottom > job.top && job.top > nif.bottom,
           aligned: Math.abs(nif.top - ninu.top) < 1 && nif.right < ninu.left,
           fits: element.scrollWidth <= element.clientWidth + 1
         };
       });
-      await expect.poll(() => layout(assignedCard)).toEqual({ sameLine: !touch, aligned: true, fits: true });
+      await expect.poll(() => layout(assignedCard)).toEqual({ sameLine: !touch, termsTogether: !touch, aligned: true, fits: true });
       if (!touch) {
         await page.setViewportSize({ width: 1024, height: 900 });
-        await expect.poll(() => layout(card)).toEqual({ sameLine: true, aligned: true, fits: true });
-        await expect.poll(() => layout(assignedCard)).toEqual({ sameLine: false, aligned: true, fits: true });
+        await expect.poll(() => layout(card)).toEqual({ sameLine: true, termsTogether: true, aligned: true, fits: true });
+        await expect.poll(() => layout(assignedCard)).toEqual({ sameLine: true, termsTogether: false, aligned: true, fits: true });
         await page.setViewportSize({ width: 1440, height: 900 });
       }
       const assignedActions = assignedCard.getByRole('button', { name: 'Actions autorisées' });
       await activate(assignedActions);
       await expect(menu.getByRole('menuitem', { name: 'Alertes (1)', exact: true })).toBeEnabled();
-      await expect(menu.getByRole('menuitem')).toHaveCount(4);
+      await expect(menu.getByRole('menuitem', { name: 'Changer de dossier' })).toBeEnabled();
+      await expect(menu.getByRole('menuitem')).toHaveCount(5);
       for (const name of ['Attribuer à un dossier', 'Créer un dossier…', 'Retirer du dossier']) {
         await expect(menu.getByRole('menuitem', { name })).toHaveCount(0);
       }

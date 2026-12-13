@@ -6,6 +6,8 @@ type Props = {
   singleContractAvailable?: boolean;
   documentActionsAvailable?: boolean;
   card?: Pick<Contract, "dossierId">;
+  cardLot?: { sealedAt?: string | null };
+  lotUnavailable?: boolean;
   label?: string;
   can: (permission: AppPermission) => boolean;
   expanded: boolean;
@@ -39,6 +41,8 @@ export function ContractActionsMenu(props: Props) {
   const single = count === 1;
   const singleAvailable = single && props.singleContractAvailable !== false;
   const card = singleAvailable ? props.card : undefined;
+  const changeDossier = card?.dossierId && can("dossiers.manage");
+  const changeLot = card && props.cardLot && can("contracts.edit");
   const showStatus = !card && can("contracts.change_status");
   const showAlerts = singleAvailable && props.onAlerts;
   const showTags = !card && can("contracts.edit");
@@ -49,6 +53,17 @@ export function ContractActionsMenu(props: Props) {
       <div><strong>{count} contrat{single ? "" : "s"}{single ? "" : " sélectionnés"}</strong><small>{props.label ?? "Actions sur la sélection"}</small></div>
       <button type="button" className="icon-btn" onClick={props.onClose} aria-label="Fermer le menu"><span className="material-symbols-rounded" aria-hidden="true">close</span></button>
     </div>
+    {(changeDossier || changeLot) && (
+      <div className="contract-menu-group">
+        {changeDossier && (
+          <Action icon="folder_open" label="Changer de dossier" onClick={props.onDossiers} />
+        )}
+        {changeLot && (
+          <Action icon="playlist_add" label="Changer de lot" onClick={() => props.onList("assign")}
+            disabled={Boolean(props.cardLot?.sealedAt) || props.lotUnavailable} />
+        )}
+      </div>
+    )}
     {can("contracts.edit") && !card && <div className="contract-menu-group" role="group" aria-label="Lots">
       <div className="contract-menu-label">Lots de contrats</div>
       <Action icon="playlist_add" label="Attribuer à un lot…" onClick={() => props.onList("assign")} />

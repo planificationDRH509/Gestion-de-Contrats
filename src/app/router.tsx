@@ -1,9 +1,9 @@
-import { lazy, Suspense } from "react";
+import { createContext, lazy, Suspense, useContext } from "react";
 import { RestrictionRegistry } from "../features/restrictions/RestrictionRegistry";
 import { RestrictionsPage } from "../features/restrictions/RestrictionsPage";
 import { SalaryGridPage } from "../features/salary-grid/SalaryGridPage";
 import { InstitutionsPage } from "../features/institutions/InstitutionsPage";
-import { Navigate, Route, Routes } from "react-router-dom";
+import { createBrowserRouter, createRoutesFromElements, Navigate, Route, RouterProvider } from "react-router-dom";
 import { AppLayout } from "./layouts/AppLayout";
 import { LoginPage } from "../features/auth/LoginPage";
 import { RequireAuth } from "../features/auth/RequireAuth";
@@ -37,21 +37,23 @@ const StatisticsPage = lazy(() => import("../features/statistics/StatisticsPage"
   ({ StatisticsPage }) => ({ default: StatisticsPage })
 ));
 
-export function AppRoutes({ storageReady }: { storageReady: boolean }) {
-  return (
-    <Routes>
+const StorageReady = createContext(false);
+
+function Workspace() {
+  const ready = useContext(StorageReady);
+  return <RequireAuth>
+    {ready ? <RestrictionRegistry><AppLayout /></RestrictionRegistry> : (
+      <main className="print-stack"><p role="status">Ouverture des données locales…</p></main>
+    )}
+  </RequireAuth>;
+}
+
+// A single data router lets pending edits block links, programmatic navigation and browser history.
+const router = createBrowserRouter(createRoutesFromElements(
+    <>
       <Route path="/login" element={<LoginPage />} />
       <Route path="/" element={<Navigate to="/app/contrats" replace />} />
-      <Route
-        path="/app"
-        element={
-          <RequireAuth>
-            {storageReady ? <RestrictionRegistry><AppLayout /></RestrictionRegistry> : (
-              <main className="print-stack"><p role="status">Ouverture des données locales…</p></main>
-            )}
-          </RequireAuth>
-        }
-      >
+      <Route path="/app" element={<Workspace />}>
         <Route path="contrats" element={<ContractsListPage />} />
         <Route path="contrats/historique-impressions" element={<DesktopOnlyContractFeature><PrintHistoryPage /></DesktopOnlyContractFeature>} />
         <Route path="grille-salariale" element={<Navigate to="/app/parametres/grille-salariale" replace />} />
@@ -87,6 +89,9 @@ export function AppRoutes({ storageReady }: { storageReady: boolean }) {
         <Route path="parametres/corbeille" element={<RequirePermission permission="settings.manage"><TrashPage /></RequirePermission>} />
       </Route>
       <Route path="*" element={<Navigate to="/app/contrats" replace />} />
-    </Routes>
-  );
+    </>
+), { basename: import.meta.env.BASE_URL });
+
+export function AppRoutes({ storageReady }: { storageReady: boolean }) {
+  return <StorageReady.Provider value={storageReady}><RouterProvider router={router} /></StorageReady.Provider>;
 }

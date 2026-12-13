@@ -68,6 +68,10 @@ async function openContractFilter(name: "Étape" | "Date" | "Lots" | "Durée") {
   await userEvent.click(filterButton("Contrat"));
   await userEvent.click(filterButton(name));
 }
+async function openUserFilter(scope = "Mes contrats") {
+  await userEvent.click(filterButton(scope));
+  await userEvent.click(filterButton("Sélectionner des personnes"));
+}
 async function removeFilterChip(title: string) {
   await userEvent.click(screen.getByRole("button", { name: /Filtres/ }));
   await userEvent.click(screen.getByTitle(title));
@@ -82,39 +86,38 @@ describe("contract list filters", () => {
     await userEvent.click(screen.getByRole("button", { name: /Filtres/ }));
     await openContractFilter("Durée");
     await userEvent.click(screen.getByRole("checkbox", { name: "6 mois" }));
-    await userEvent.click(filterButton("Utilisateurs"));
-    await userEvent.type(screen.getByRole("searchbox", { name: "Rechercher dans Utilisateurs" }), "marie");
-    expect(screen.getAllByRole("checkbox")).toHaveLength(2);
+    await openUserFilter();
+    expect(screen.queryByRole("searchbox", { name: "Rechercher dans Utilisateurs" })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("checkbox")).toHaveLength(4);
     await userEvent.click(screen.getByRole("checkbox", { name: "Marie Jean (@marie)" }));
     await waitFor(() => expectParams({ createdByIds: ["marie"], onlyMine: false, query: "Louis", durations: [6], dateFilterMode: "day", page: 1 }));
-    expect(screen.getByRole("button", { name: "Tous les contrats" })).toBeInTheDocument();
-    await userEvent.clear(screen.getByRole("searchbox", { name: "Rechercher dans Utilisateurs" }));
+    expect(filterButton("Marie Jean (@marie)")).toHaveTextContent("Marie Jean (@marie)");
     await userEvent.click(screen.getByRole("checkbox", { name: "Jean Pierre" }));
     await openContractFilter("Étape");
     await userEvent.click(screen.getByRole("button", { name: /Signé/ }));
     expectParams({ createdByIds: ["marie", "jean"], status: "signe", durations: [6], query: "Louis", dateFilterMode: "day" });
-    await removeFilterChip("Retirer le filtre utilisateurs");
+    await userEvent.click(filterButton("2 personnes"));
+    await userEvent.click(screen.getByRole("menuitemradio", { name: "Tous les contrats" }));
     expectParams({ createdByIds: undefined, onlyMine: false, status: "signe", durations: [6], page: 1 });
-    await userEvent.click(filterButton("Utilisateurs"));
+    await openUserFilter("Tous les contrats");
     await userEvent.click(screen.getByRole("checkbox", { name: "Marie Jean (@marie2)" }));
     expectParams({ createdByIds: ["other-marie"] });
     await userEvent.click(screen.getByRole("button", { name: "Réinitialiser" }));
     expectParams({ createdByIds: undefined, status: undefined, durations: undefined, query: undefined, dateFilterMode: undefined, page: 1 });
     await userEvent.click(screen.getByRole("button", { name: /Filtres/ }));
-    expect(screen.queryByTitle("Retirer le filtre utilisateurs")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Utilisateurs" })).not.toBeInTheDocument();
   });
 
   it("clears the creator selection when returning to Mes contrats without clearing other filters", async () => {
     setup();
     await userEvent.click(screen.getByRole("button", { name: "Aujourd'hui" }));
     await userEvent.click(screen.getByRole("button", { name: /Filtres/ }));
-    await userEvent.click(filterButton("Utilisateurs"));
+    await openUserFilter();
     await userEvent.click(screen.getByRole("checkbox", { name: "Jean Pierre" }));
-    await userEvent.click(screen.getByRole("button", { name: "Tous les contrats" }));
     await userEvent.click(screen.getByRole("menuitemradio", { name: "Mes contrats" }));
     expectParams({ onlyMine: true, createdByIds: undefined, dateFilterMode: "day", page: 1 });
     await userEvent.click(screen.getByRole("button", { name: /Filtres/ }));
-    expect(screen.queryByTitle("Retirer le filtre utilisateurs")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Utilisateurs" })).not.toBeInTheDocument();
   });
 
   it("reads the persisted En lot state and filters by status", async () => {
@@ -182,6 +185,7 @@ describe("contract list filters", () => {
     setup();
     const currentYear = getFiscalYearForDate(new Date());
     expectParams({ fiscalYear: currentYear, dateFilterMode: undefined });
+    await userEvent.click(filterButton("Mes contrats"));
     const yearSelect = screen.getByRole("combobox", { name: "Exercice fiscal" });
     expect(yearSelect).toHaveValue(currentYear);
     await userEvent.selectOptions(yearSelect, "2024-2025");
@@ -192,7 +196,30 @@ describe("contract list filters", () => {
     expectParams({ fiscalYear: "2024-2025", dateFilterMode: undefined });
     await userEvent.click(screen.getByRole("button", { name: "Réinitialiser" }));
     expectParams({ fiscalYear: currentYear, dateFilterMode: undefined, page: 1 });
-    expect(yearSelect).toHaveValue(currentYear);
+    expect(filterButton("Mes contrats")).not.toHaveTextContent(currentYear);
+    await userEvent.click(filterButton("Mes contrats"));
+    expect(screen.getByRole("combobox", { name: "Exercice fiscal" })).toHaveValue(currentYear);
+  });
+
+  it("keeps the selected creators when changing years and provides a separate button next to both scopes", async () => {
+    setup();
+    await userEvent.click(filterButton("Mes contrats"));
+    expect(screen.getAllByRole("menuitemradio").map(item => item.textContent)).toEqual(["Mes contrats", "Tous les contrats"]);
+    await userEvent.keyboard("{End}{Tab}");
+    expect(filterButton("Sélectionner des personnes")).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    expectParams({ onlyMine: true, createdByIds: undefined });
+    await userEvent.click(screen.getByRole("checkbox", { name: "Jean Pierre" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Marie Jean (@marie)" }));
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Exercice fiscal" }), "2024-2025");
+    expectParams({ onlyMine: false, createdByIds: ["jean", "marie"], fiscalYear: "2024-2025", page: 1 });
+    expect(filterButton("2 personnes")).not.toHaveTextContent("2024-2025");
+    await userEvent.click(filterButton("2 personnes"));
+    expect(screen.getByRole("combobox", { name: "Exercice fiscal" })).toHaveValue("2024-2025");
+    expect(screen.getByRole("menuitemradio", { name: "Tous les contrats" })).toHaveAttribute("aria-checked", "true");
+    await userEvent.click(screen.getByRole("menuitemradio", { name: "Tous les contrats" }));
+    expectParams({ onlyMine: false, createdByIds: undefined, fiscalYear: "2024-2025" });
+    expect(filterButton("Tous les contrats")).not.toHaveTextContent("2024-2025");
   });
 
   it("shows the total across pages and updates it with filters and scope", async () => {
@@ -210,6 +237,28 @@ describe("contract list filters", () => {
     await waitFor(() => expect(badge).toHaveTextContent("0"));
     await userEvent.click(screen.getByRole("button", { name: "Réinitialiser" }));
     expect(badge).toHaveTextContent("130");
+  });
+
+  it("combines the dossier filter with a date and clears them independently", async () => {
+    setup();
+    await userEvent.click(filterButton("Aujourd'hui"));
+    await userEvent.click(screen.getByRole("button", { name: /Filtres/ }));
+    await userEvent.click(filterButton("Dossiers"));
+    await userEvent.click(filterButton("Avec"));
+    expectParams({ dossierIds: "any", dossierId: undefined, dateFilterMode: "day", page: 1 });
+    await userEvent.click(filterButton("Sans"));
+    expectParams({ dossierIds: undefined, dossierId: null, dateFilterMode: "day" });
+    await userEvent.click(filterButton("Tous"));
+    expectParams({ dossierIds: undefined, dossierId: undefined, dateFilterMode: "day" });
+    await userEvent.click(screen.getByRole("checkbox", { name: "Campagne" }));
+    expectParams({ dossierId: "dossier-test", dossierIds: undefined, dateFilterMode: "day" });
+    expect(document.querySelector(".contract-filter-count")).toHaveTextContent("2");
+    await removeFilterChip("Retirer le filtre dossier");
+    expectParams({ dossierId: undefined, dossierIds: undefined, dateFilterMode: "day" });
+    await userEvent.click(filterButton("Dossiers"));
+    await userEvent.click(filterButton("Sans"));
+    await userEvent.click(filterButton("Réinitialiser"));
+    expectParams({ dossierId: undefined, dossierIds: undefined, dateFilterMode: undefined });
   });
 
   it("opens current fiscal year contracts in a dossier without retaining unrelated filters", async () => {

@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
-import { Banknote, Bell, Ban, Building2, FileText, MessageSquareText, Paperclip, Search, Users, VenusAndMars, type LucideIcon } from "lucide-react";
-import type { ContractListParams } from "../../data/types";
+import { Banknote, Bell, Ban, Building2, FileText, Folder, MessageSquareText, Search, VenusAndMars, type LucideIcon } from "lucide-react";
+import type { ContractListParams, Dossier } from "../../data/types";
+import { useDossierChoices } from "../dossiers/DossierSelectOptions";
 import { ContractFilterBar, type FilterItem } from "./ContractFilterBar";
 import type { SalaryGridEntry } from "../salary-grid/salaryGrid";
 import { ContractSalaryFilter } from "./ContractSalaryFilter";
@@ -15,7 +16,6 @@ export function extraFilterChips(filters: ExtraFilters) {
   const { gender, comment, alerts, documents, reasons, restrictions, categories, salaryMode, minimum, maximum } = filters;
   const summary = (values: string[], plural: string) => values.length > 1 ? values.length + " " + plural : values[0];
   if (gender) chips.push({ label: gender, clear: { gender: "" } });
-  if (filters.files) chips.push({ label: filters.files === "with" ? "Avec fichiers" : "Sans fichier", clear: { files: "" } });
   if (comment.trim()) chips.push({ label: "Commentaire · " + comment.trim(), clear: { comment: "" } });
   if (alerts) chips.push({
     label: alerts === "without" ? "Sans alerte" : ["Avec alerte", summary(documents, "pièces"),
@@ -45,6 +45,15 @@ export function multiFilter(icon: LucideIcon, props: MultiSelectOptionsProps, di
   };
 }
 
+export type DossierFilter = { mode: "" | "with" | "without"; ids: string[] };
+export const allDossiers: DossierFilter = { mode: "", ids: [] };
+
+type DossierOptionsProps = {
+  dossiers: Dossier[];
+  filter: DossierFilter;
+  onChange: (filter: DossierFilter) => void;
+};
+
 type Props = {
   filters: ExtraFilters;
   change: (patch: Partial<ExtraFilters>) => void;
@@ -52,7 +61,7 @@ type Props = {
   restrictionsReady: boolean;
   contract: FilterItem[];
   assignment: FilterItem[];
-  users: MultiSelectOptionsProps;
+  folders: DossierOptionsProps & { summary: string };
   grid?: SalaryGridEntry[];
   yearParams: ContractListParams;
 };
@@ -68,6 +77,19 @@ function Presence({ value, onChange, all = "Toutes" }: {
         if (option !== value) onChange(option);
       }}>{[all, "Avec", "Sans"][index]}</button>)}
   </div>;
+}
+
+function DossierOptions({ dossiers, filter, onChange }: DossierOptionsProps) {
+  const groups = useDossierChoices(dossiers);
+  const paths = useMemo(() => new Map(groups.flatMap(group =>
+    group.items.map(({ dossier, path }) => [dossier.id, path] as const)
+  )), [groups]);
+  return <>
+    <Presence value={filter.mode} all="Tous" onChange={mode => onChange({ mode, ids: [] })} />
+    {filter.mode !== "without" && <MultiSelectOptions searchable compactActions label="Dossiers"
+      options={[...paths.keys()]} getOptionLabel={id => paths.get(id) ?? id}
+      selectedValues={filter.ids} onChange={ids => onChange({ mode: ids.length ? "with" : "", ids })} />}
+  </>;
 }
 
 function AlertOptions({ filters, change }: Pick<Props, "filters" | "change">) {
@@ -110,13 +132,12 @@ function RestrictionOptions({ filters, change, restrictionRows }: Pick<Props, "f
   </>;
 }
 
-export function ContractExtraFilters({ filters, change, restrictionRows, restrictionsReady, contract, assignment, users, grid, yearParams }: Props) {
+export function ContractExtraFilters({ filters, change, restrictionRows, restrictionsReady, contract, assignment, folders, grid, yearParams }: Props) {
   const chips = extraFilterChips(filters);
   const value = (key: keyof ExtraFilters) => chips.find(chip => key in chip.clear)?.label;
   return <ContractFilterBar shortcuts={[
     { label: "Contrat", icon: FileText, items: contract },
     { label: "Affectation", icon: Building2, items: assignment },
-    multiFilter(Users, users),
     {
       label: "Sexe", icon: VenusAndMars, value: filters.gender,
       clear: () => change({ gender: "" }),
@@ -152,9 +173,9 @@ export function ContractExtraFilters({ filters, change, restrictionRows, restric
       </div>
     },
     {
-      label: "Fichiers", icon: Paperclip, value: value("files"),
-      clear: () => change({ files: "" }),
-      render: () => <Presence all="Tous" value={filters.files ?? ""} onChange={files => change({ files })} />
+      label: "Dossiers", icon: Folder, value: folders.summary,
+      clear: () => folders.onChange(allDossiers),
+      render: () => <DossierOptions {...folders} />
     }
   ]} />;
 }

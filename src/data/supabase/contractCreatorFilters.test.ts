@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { loadDb, saveDb } from "../local/localDb";
 import type { ContractListParams } from "../types";
 import { createSupabaseProvider } from "./supabaseProvider";
 
@@ -9,7 +10,7 @@ const rows = ["me", "alice", "bob", "bob", "charlie", null, "alice", "alice"].ma
   id_contrat: `contract-${index}`, workspace_id: index === 7 ? "another-workspace" : workspaceId,
   nif: `person-${index}`, created_by: creator, titre: "Analyste", lieu_affectation: "Direction",
   salaire_en_chiffre: 30000, duree_contrat: index === 3 ? 12 : 6, annee_fiscale: "2025-2026",
-  deleted_at: index === 6 ? "2026-01-02" : null, dossier_id: null, contract_tags: [],
+  deleted_at: index === 6 ? "2026-01-02" : null, dossier_id: [null, "a", "b", "c", null, "a", "b", "a"][index], contract_tags: [],
   status: index === 3 ? "signe" : "saisie", created_at: "2026-01-01T12:00:00Z", updated_at: "2026-01-01T12:00:00Z",
   identification: { nom: "LOUIS", prenom: `Jean ${index}`, sexe: "Homme", adresse: "Delmas" }
 }));
@@ -23,6 +24,7 @@ beforeEach(() => {
       select: () => query,
       eq: (key: string, value: unknown) => { matching = matching.filter(row => row[key] === value); return query; },
       is: (key: string, value: unknown) => { matching = matching.filter(row => row[key] === value); return query; },
+      not: (key: string, _operator: "is", value: unknown) => { matching = matching.filter(row => row[key] !== value); return query; },
       in: (key: string, values: unknown[]) => {
         mocks.inFilter(key, values);
         matching = matching.filter(row => values.includes(row[key])); return query;
@@ -34,6 +36,38 @@ beforeEach(() => {
   });
 });
 afterEach(() => { localStorage.clear(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
+
+it.each([true, false])("filters by dossier membership before pagination (online=%s)", async onLine => {
+  const provider = createSupabaseProvider();
+  await provider.contracts.list({ workspaceId, pageSize: 25 });
+  vi.stubGlobal("navigator", { onLine });
+  const list = (filters: Omit<ContractListParams, "workspaceId">) =>
+    provider.contracts.list({ workspaceId, pageSize: 25, ...filters });
+  expect((await list({ dossierIds: "any" })).items.map(item => item.id))
+    .toEqual(["contract-1", "contract-2", "contract-3", "contract-5"]);
+  expect((await list({ dossierId: null })).items.map(item => item.id)).toEqual(["contract-0", "contract-4"]);
+  expect((await list({ dossierId: "b" })).items.map(item => item.id)).toEqual(["contract-2"]);
+  expect((await list({ dossierIds: [] })).total).toBe(0);
+  const result = await list({ dossierIds: ["a", "b"], createdByIds: ["alice", "bob"], page: 2, pageSize: 1 });
+  expect(result.total).toBe(2);
+  expect(result.items.map(item => item.id)).toEqual(["contract-2"]);
+  if (onLine) expect(mocks.inFilter).toHaveBeenCalledWith("dossier_id", ["a", "b"]);
+});
+
+it("resolves cached dossier aliases and sorts large dossier selections across requests", async () => {
+  const provider = createSupabaseProvider();
+  const dossierIds = ["b", ...Array.from({ length: 100 }, (_, i) => `missing-${i}`), "a", "b"];
+  const result = await provider.contracts.list({ workspaceId, dossierIds, pageSize: 1, sort: "name_asc" });
+  expect(result.total).toBe(3);
+  expect(result.items.map(item => item.id)).toEqual(["contract-1"]);
+  expect(mocks.inFilter.mock.calls.filter(([key]) => key === "dossier_id")).toHaveLength(2);
+  const db = loadDb();
+  db.dossierAliases = [{ workspaceId, id: "old-a", dossierId: "a" }];
+  saveDb(db);
+  vi.stubGlobal("navigator", { onLine: false });
+  const offline = await provider.contracts.list({ workspaceId, dossierIds: ["old-a"] });
+  expect(offline.items.map(item => item.id)).toEqual(["contract-1"]);
+});
 
 it("combines large lot selections with creators and sorts across requests before pagination", async () => {
   const provider = createSupabaseProvider();

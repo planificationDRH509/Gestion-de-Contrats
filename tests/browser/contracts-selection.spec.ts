@@ -34,6 +34,36 @@ test.beforeEach(async ({ page }) => {
   await page.goto('http://127.0.0.1:5179/app/contrats');
 });
 
+test('expands the search without covering the new contract button', async ({ page }) => {
+  const search = page.getByRole('searchbox', { name: 'Rechercher par nom, NIF ou NINU' });
+  const toolbar = page.locator('.contracts-controls-row');
+  const invert = toolbar.getByRole('button', { name: 'Inverser les filtres' });
+  const widthOfSearch = () => search.evaluate(input => input.clientWidth);
+  await expect(page.getByRole('status', { name: 'Nombre de contrats' })).toHaveText('246');
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of [1440, 1024, 680, 390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(toolbar.locator('.contracts-new-label')).toBeVisible();
+    await expect(invert).toHaveCount(0);
+    const initialWidth = await widthOfSearch();
+    await search.focus();
+    await expect.poll(widthOfSearch).toBeGreaterThan(initialWidth);
+    await search.fill('Jean');
+    await search.blur();
+    await expect(invert).toBeVisible();
+    await expect.poll(() => toolbar.evaluate(bar => {
+      const input = bar.querySelector('input[type="search"]')!.getBoundingClientRect();
+      const create = bar.querySelector('.contracts-new-button')!.getBoundingClientRect();
+      return (input.right <= create.left || input.bottom <= create.top) &&
+        [...bar.querySelectorAll('[role="group"]')].every(group => group.scrollWidth <= group.clientWidth + 1);
+    })).toBe(true);
+    await search.clear();
+    await search.blur();
+    await expect.poll(widthOfSearch).toBe(initialWidth);
+    await expect(invert).toHaveCount(0);
+  }
+});
+
 test('keeps row actions aligned and navigation and filters within the viewport', async ({ page }) => {
   const row = page.locator('.contracts-row').first();
   await expect(row).toBeVisible();
@@ -76,6 +106,27 @@ test('keeps row actions aligned and navigation and filters within the viewport',
       [bar, ...bar.querySelectorAll('[role="group"]')].every(group => group.scrollWidth <= group.clientWidth + 1)
     )).toBe(true);
   }
+});
+
+test('demande confirmation avant de changer de page avec une saisie non validée', async ({ page }) => {
+  const first = page.locator('.contracts-row').first();
+  await first.locator('.contracts-top-meta [data-contract-field="position"]').dblclick();
+  const field = first.getByRole('textbox', { name: 'Poste' });
+  await field.fill('Analyste principal');
+  const next = page.getByRole('button', { name: 'Suivant', exact: true });
+  const prompts: string[] = [];
+  page.on('dialog', async prompt => {
+    prompts.push(prompt.message());
+    if (prompts.length === 1) await prompt.dismiss();
+    else await prompt.accept();
+  });
+  await next.click();
+  await expect(field).toHaveValue('Analyste principal');
+  expect(prompts[0]).toContain('pas été validée');
+  await next.click();
+  await expect(page.getByRole('navigation', { name: 'Pagination des contrats' })).toContainText('Page 2 /');
+  await expect(page.locator('.contract-inline-input')).toHaveCount(0);
+  expect(prompts).toHaveLength(2);
 });
 
 test('selects the current page first and optionally all results in its scope', async ({ page }, testInfo) => {
