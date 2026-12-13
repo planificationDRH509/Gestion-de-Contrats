@@ -4,6 +4,7 @@ import { useAuth } from '../auth/auth';
 import { Attachment, AttachmentDraft, AttachmentPerson, downloadAttachment, manageAttachments, readAttachmentFile, validDocumentLink } from './attachmentsRepository';
 import './attachments.css';
 import { personAttachmentsQuery } from './attachmentsQuery';
+import { invalidateAttachmentPresence } from './attachmentPresence';
 
 export function PersonAttachmentsDialog({person, onClose}: {person: AttachmentPerson; onClose: () => void}) {
   const {user, can} = useAuth();
@@ -46,6 +47,7 @@ export function PersonAttachmentsDialog({person, onClose}: {person: AttachmentPe
       const items = await manageAttachments(user, person, 'add', draft);
       await queryClient.cancelQueries({queryKey: key});
       queryClient.setQueryData(key, items);
+      void invalidateAttachmentPresence(queryClient, person.workspaceId);
       pendingDraft.current = null;
       setName(''); setLocation(''); setFile(null);
       if (fileInput.current) fileInput.current.value = '';
@@ -80,6 +82,7 @@ export function PersonAttachmentsDialog({person, onClose}: {person: AttachmentPe
             const items = await manageAttachments(user!,person,'delete',{id:item.id});
             await queryClient.cancelQueries({queryKey: key});
             queryClient.setQueryData(key,items); setDeleting(null);
+            void invalidateAttachmentPresence(queryClient, person.workspaceId);
           })}>Supprimer</button></div>}
         </div>)}
       </div>

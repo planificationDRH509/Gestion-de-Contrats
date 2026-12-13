@@ -1,4 +1,5 @@
-import { ReactNode, useEffect, useRef } from "react";
+import { ReactNode, useEffect, useId, useRef } from "react";
+import "./dossiers.css";
 
 export function DossierDialog({ title, children, onClose, busy = false, drawer = false }: {
   title: string;
@@ -8,6 +9,7 @@ export function DossierDialog({ title, children, onClose, busy = false, drawer =
   drawer?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
   useEffect(() => {
     const dialog = ref.current;
     const previousFocus = document.activeElement as HTMLElement | null;
@@ -22,10 +24,10 @@ export function DossierDialog({ title, children, onClose, busy = false, drawer =
     };
   }, []);
   return <dialog ref={ref} className={`dossiers-dialog${drawer ? " dossiers-drawer" : ""}`}
-    aria-labelledby="dossiers-dialog-title"
+    aria-labelledby={titleId}
     onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}>
     <header className="dossiers-dialog-header">
-      <h2 id="dossiers-dialog-title">{title}</h2>
+      <h2 id={titleId}>{title}</h2>
       <button type="button" className="dossiers-icon-button" aria-label="Fermer" disabled={busy} onClick={onClose}>
         <span className="material-symbols-rounded" aria-hidden="true">close</span>
       </button>

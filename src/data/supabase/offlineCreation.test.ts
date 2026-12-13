@@ -1147,3 +1147,49 @@ it("preserves successive dossier edits made before their first upload", async ()
   expect(getPendingOutbox()).toEqual([]);
   expect(await provider.dossiers.getById(dossier.id)).toMatchObject({ name: "Newest" });
 });
+
+it("synchronizes children against the resolved parent and retains their color", async () => {
+  const provider = createSupabaseProvider();
+  const workspaceId = input.workspaceId;
+  const parent = await provider.dossiers.create({workspaceId,name:"Racine"});
+  const child = await provider.dossiers.create({workspaceId,name:"Équipe",parentId:parent.id,color:"#087b71"});
+  const old = {id:"existing",workspace_id:workspaceId,name:"Racine",status:"active",created_at:"2020-01-01"};
+  const insertion = reply({...old,id:child.id,name:child.name,color:child.color,parent_id:old.id});
+  mock.from.mockReturnValueOnce(reply(old)).mockReturnValueOnce(reply(null)).mockReturnValueOnce(insertion);
+  await syncSupabaseOutbox();
+  expect(insertion.insert).toHaveBeenCalledWith(expect.objectContaining({parent_id:old.id,color:"#087b71"}));
+  expect(getPendingOutbox()).toHaveLength(0);
+  expect(await provider.dossiers.getById(child.id)).toMatchObject({parentId:old.id,color:"#087b71"});
+});
+
+it("never aliases a pending child to a same-name folder at the root", async () => {
+  const provider = createSupabaseProvider();
+  const workspaceId = input.workspaceId;
+  const parent = await provider.dossiers.create({workspaceId,name:"Nord"});
+  const child = await provider.dossiers.create({workspaceId,name:"A",parentId:parent.id});
+  const old = {id:parent.id,workspace_id:workspaceId,name:parent.name,status:"active",created_at:"2020-01-01"};
+  mock.from.mockReturnValueOnce(reply(old)).mockReturnValueOnce(reply({...old,id:"foreign",name:"A"}));
+  await syncSupabaseOutbox();
+  expect(getPendingOutbox().find(op=>op.payload.id===child.id)?.lastError).toMatch(/autre emplacement/);
+  expect(await provider.dossiers.getById(child.id)).toMatchObject({id:child.id,parentId:parent.id});
+});
+
+it.each(["edit", "delete"])("does not redirect an offline %s to a different same-name subfolder", async action => {
+  const provider = createSupabaseProvider();
+  const { workspaceId } = input;
+  const parent = await provider.dossiers.create({ workspaceId, name: "Nord" });
+  const child = await provider.dossiers.create({ workspaceId, name: "Centre", parentId: parent.id });
+  if (action === "delete") await provider.dossiers.delete(child.id, workspaceId);
+  else await provider.dossiers.update({ workspaceId, id: child.id, name: "Renommé" });
+  const root = { id: parent.id, workspace_id: workspaceId, name: parent.name, status: "active", created_at: "2020-01-01" };
+  mock.from.mockReturnValueOnce(reply(root)).mockReturnValueOnce(reply({
+    ...root, id: "previously-unknown", name: child.name, parent_id: parent.id
+  }));
+  await syncSupabaseOutbox();
+  expect(mock.rpc).not.toHaveBeenCalled();
+  expect(mock.from).toHaveBeenCalledTimes(2);
+  expect(getPendingOutbox()).toMatchObject([
+    { type: "dossier.create", payload: { id: child.id }, lastError: expect.stringContaining("autre dossier") },
+    { type: action === "delete" ? "dossier.delete" : "dossier.update", payload: { id: child.id }, failureKind: "dependency" }
+  ]);
+});

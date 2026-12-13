@@ -24,10 +24,12 @@ export function resolveOutboxDossier(db: Pick<LocalDb, "dossierAliases">, item: 
     const base = payload.baseContract as Record<string, unknown> | undefined;
     if (base) payload.baseContract = { ...base, dossierId: resolve(base.dossierId) };
   }
+  if (item.type.startsWith("dossier.") && payload.parentId) payload.parentId = resolve(payload.parentId);
   if (item.type === "dossier.update" || item.type === "dossier.delete") {
     payload.id = resolve(payload.id);
     const base = payload.baseDossier as Record<string, unknown> | undefined;
-    if (base) payload.baseDossier = { ...base, id: resolve(base.id) };
+    if (base) payload.baseDossier = { ...base, id: resolve(base.id),
+      ...(base.parentId ? { parentId: resolve(base.parentId) } : {}) };
   }
   return { ...item, payload };
 }

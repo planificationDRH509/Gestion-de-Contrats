@@ -1,10 +1,19 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { getFiscalYearForDate } from "../../src/lib/contractDateFilters";
 
 const actor = { id: "filter-user", name: "Test", username: "test", role: "admin", workspaceId: "workspace_default", taskSessionToken: "fixture" };
 const now = new Date();
 const year = getFiscalYearForDate(now);
 const url = "http://127.0.0.1:5179/app/contrats";
+
+function compactFilters(page: Page) {
+  const panel = page.locator("#contract-advanced-filters");
+  const toggle = page.locator('[aria-controls="contract-advanced-filters"]');
+  const menu = page.locator(".contract-filter-popover");
+  const shortcut = (name: string) => panel.getByRole("button", { name, exact: true });
+  const option = (name: string) => menu.getByRole("button", { name, exact: true });
+  return { panel, toggle, menu, shortcut, option };
+}
 
 test.beforeEach(async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -33,21 +42,47 @@ test("keeps filtered pages, bulk selection, navigation and wider search consiste
   await page.route("**/*.supabase.co/**", route => route.abort("internetdisconnected"));
   await page.goto(url);
   const count = page.getByRole("status", { name: "Nombre de contrats" });
-  const panel = page.locator("#contract-advanced-filters");
+  const { toggle, menu, shortcut, option } = compactFilters(page);
   await expect(count).toHaveText("60");
-  await page.getByRole("button", { name: /Filtres/ }).click();
-  await expect(panel.getByLabel("Restrictions")).toBeDisabled();
-  await panel.getByLabel("Sexe").selectOption("Femme");
+  await toggle.click();
+  await expect(shortcut("Restrictions")).toBeDisabled();
+  await shortcut("Sexe").click();
+  await option("Femme").click();
   await expect(count).toHaveText("30");
-  await panel.getByLabel("Commentaire").fill("a verifier");
+  const commentButton = shortcut("Commentaire");
+  const comment = menu.getByRole("searchbox", { name: "Commentaire" });
+  const salaryButton = shortcut("Salaire");
+  await expect(comment).toHaveCount(0);
+  await expect(menu.getByLabel("Salaire minimum")).toHaveCount(0);
+  await commentButton.click();
+  await expect(comment).toBeFocused();
+  await comment.fill("a verifier");
   await expect(count).toHaveText("29");
-  await panel.getByLabel("Salaire minimum").fill("35 000,50");
-  await panel.getByLabel("Salaire maximum").fill("35,000.50");
+  await comment.press("Escape");
+  await expect(commentButton).toBeFocused();
+  await expect(comment).toHaveCount(0);
+  await expect(count).toHaveText("29");
+  await commentButton.click();
+  await expect(comment).toHaveValue("a verifier");
+  await salaryButton.click();
+  await expect(comment).toBeHidden();
+  await menu.getByRole("slider", { name: "Palier maximum" }).press("ArrowLeft");
+  await expect(menu.getByLabel("Salaire maximum")).toHaveValue("37000");
+  await menu.getByLabel("Salaire minimum").fill("35 000,50");
+  await menu.getByLabel("Salaire maximum").fill("35,000.50");
   await expect(count).toHaveText("28");
-  await panel.getByRole("button", { name: /Étape/ }).click();
-  await page.getByRole("menu").getByRole("button", { name: /Saisie/ }).click();
-  await panel.getByRole("button", { name: /Toutes les durées/ }).click();
-  await page.getByRole("checkbox", { name: "6 mois", exact: true }).check();
+  await salaryButton.click();
+  await expect(menu.getByLabel("Salaire minimum")).toHaveCount(0);
+  await expect(count).toHaveText("28");
+  await salaryButton.click();
+  await expect(menu.getByLabel("Salaire minimum")).toHaveValue("35 000,50");
+  await shortcut("Contrat").click();
+  await option("Étape").click();
+  await menu.getByRole("button", { name: /Saisie/ }).click();
+  await expect(menu).toBeHidden();
+  await shortcut("Contrat").click();
+  await option("Durée").click();
+  await menu.getByRole("checkbox", { name: "6 mois", exact: true }).check();
   await page.keyboard.press("Escape");
   const invert = page.getByRole("button", { name: "Inverser les filtres" });
   await expect(count).toHaveText("26");
@@ -65,23 +100,35 @@ test("keeps filtered pages, bulk selection, navigation and wider search consiste
   await expect(page.locator(".contracts-row")).toHaveCount(9);
   await expect(page.getByRole("checkbox", { name: /Sélectionner Marie Exemple-43/ })).toBeChecked();
   await invert.click();
-  await expect(page.locator(".selection-actions-head")).toBeHidden();
   await expect(count).toHaveText("26");
+  await expect(page.locator(".selection-actions-head")).toContainText("34 sélectionnés");
+  await expect(page.locator(".contracts-row input:checked")).toHaveCount(0);
   await page.getByRole("checkbox", { name: "Sélectionner cette page" }).check();
+  await expect(page.locator(".selection-actions-head")).toContainText("59 sélectionnés");
   await page.getByRole("button", { name: "Sélectionner 26", exact: true }).click();
-  await expect(page.locator(".selection-actions-head")).toContainText("26 sélectionnés");
+  await expect(page.locator(".selection-actions-head")).toContainText("60 sélectionnés");
+  await expect(page.getByRole("button", { name: "Sélectionner 26", exact: true })).toBeHidden();
   await page.getByRole("button", { name: "Voir le contrat" }).last().click();
   await page.getByRole("button", { name: "Contrat suivant" }).click();
   await expect(page).toHaveURL(/contract-58$/);
   await page.goBack();
   await expect(page.locator(".contracts-row")).toHaveCount(1);
   await expect(page.getByRole("checkbox", { name: /Sélectionner Marie Exemple-58/ })).toBeChecked();
-  await expect(panel.getByLabel("Commentaire")).toHaveValue("a verifier");
+  await expect(menu).toBeHidden();
+  await expect(salaryButton).toHaveAttribute("aria-expanded", "false");
+  await salaryButton.click();
+  await expect(menu.getByLabel("Salaire minimum")).toHaveValue("35 000,50");
+  await expect(menu.getByLabel("Salaire maximum")).toHaveValue("35,000.50");
+  await commentButton.click();
+  await expect(comment).toHaveValue("a verifier");
+  await expect(menu.getByLabel("Salaire minimum")).toBeHidden();
+  await expect(count).toHaveText("26");
   await page.getByRole("searchbox", { name: /Rechercher par nom/ }).fill("Marie");
   await page.getByRole("button", { name: "Voir plus de résultats" }).click();
   await expect(count).toHaveText("60");
   await page.getByRole("button", { name: "Revenir aux résultats filtrés" }).click();
   await expect(count).toHaveText("26");
+  await toggle.click();
   await page.getByTitle("Retirer le filtre durée").click();
   await expect(count).toHaveText("27");
   await invert.click();
@@ -91,6 +138,8 @@ test("keeps filtered pages, bulk selection, navigation and wider search consiste
   await expect(invert).toHaveAttribute("aria-pressed", "false");
   await expect(count).toHaveText("60");
   await expect(page.locator(".contracts-active-filters")).toHaveCount(0);
+  await expect(page.locator(".selection-actions-head")).toContainText("60 sélectionnés");
+  await expect(page.getByRole("checkbox", { name: "Sélectionner cette page" })).toBeChecked();
 });
 
 test("inverts the whole filter expression within the current scope and selected fiscal year", async ({ page }) => {
@@ -111,21 +160,24 @@ test("inverts the whole filter expression within the current scope and selected 
   await page.goto(url);
   const names = page.locator(".contracts-row .contracts-name");
   const invert = page.getByRole("button", { name: "Inverser les filtres" });
-  const panel = page.locator("#contract-advanced-filters");
-  const fiscalYear = panel.getByLabel("Exercice fiscal");
+  const { panel, toggle, menu, shortcut, option } = compactFilters(page);
+  const fiscalYear = page.getByRole("combobox", { name: "Exercice fiscal" });
   await expect(names).toHaveText(["Test Current"]);
-  await page.getByRole("button", { name: /Filtres/ }).click();
+  await expect(fiscalYear).toBeVisible();
+  await toggle.click();
   await expect(panel.getByText(/Exclure par|Valeurs à exclure/)).toHaveCount(0);
   await fiscalYear.selectOption(previousYear);
   await expect(names).toHaveCount(4);
   await expect(invert).toBeDisabled();
-  await panel.getByRole("button", { name: /Toutes les durées/ }).click();
-  await page.getByRole("checkbox", { name: "6 mois", exact: true }).check();
+  await shortcut("Contrat").click();
+  await option("Durée").click();
+  await menu.getByRole("checkbox", { name: "6 mois", exact: true }).check();
   await page.keyboard.press("Escape");
   await expect(names).toHaveText(["Test Both", "Test Duration"]);
   await invert.click();
   await expect(names).toHaveText(["Test Gender", "Test Neither"]);
-  await panel.getByLabel("Sexe").selectOption("Femme");
+  await shortcut("Sexe").click();
+  await option("Femme").click();
   await expect(names).toHaveText(["Test Duration", "Test Gender", "Test Neither"]);
   await expect(fiscalYear).toHaveValue(previousYear);
   await page.reload();
@@ -133,11 +185,15 @@ test("inverts the whole filter expression within the current scope and selected 
   await expect(names).toHaveText(["Test Duration", "Test Gender", "Test Neither"]);
   await invert.click();
   await expect(names).toHaveText(["Test Both"]);
-  await expect(panel.getByLabel("Sexe")).toHaveValue("Femme");
+  await shortcut("Sexe").click();
+  await expect(option("Femme")).toHaveAttribute("aria-pressed", "true");
   await invert.click();
-  await page.getByTitle("Retirer le filtre durée").click();
+  await shortcut("Contrat").click();
+  await option("Durée").click();
+  await option("Effacer ce filtre").click();
   await expect(names).toHaveText(["Test Duration", "Test Neither"]);
-  await panel.getByLabel("Sexe").selectOption("");
+  await shortcut("Sexe").click();
+  await option("Tous").click();
   await expect(invert).toBeDisabled();
   await expect(invert).toHaveAttribute("aria-pressed", "false");
   await expect(names).toHaveCount(4);
@@ -148,6 +204,83 @@ test("inverts the whole filter expression within the current scope and selected 
   await expect(page.getByRole("button", { name: "Voir plus de résultats" })).toBeHidden();
   await fiscalYear.selectOption(year);
   await expect(names).toHaveText(["Test Current"]);
+});
+
+test("filters files before pagination and inverts the matches", async ({ page }) => {
+  const contracts = Array.from({ length: 26 }, (_, index) => {
+    const date = new Date(now.getTime() - index * 60000).toISOString();
+    const nif = "123-456-78" + Math.floor(index / 10) + "-" + index % 10;
+    return {
+      id: "contract-" + index, workspaceId: actor.workspaceId, createdBy: actor.id, applicantId: nif, nif,
+      firstName: "Marie", lastName: "Exemple-" + index, gender: "Femme", address: "Delmas",
+      position: "Analyste", assignment: "Direction", status: "saisie", annee_fiscale: year,
+      durationMonths: 6, salaryNumber: 35000, createdAt: date, updatedAt: date
+    };
+  });
+  const person = contracts[25];
+  const file = { id: "proof", kind: "file", name: "preuve.pdf", size: 5, createdAt: now.toISOString() };
+  // Seed the local attachment store before the app loads, without visiting the second page.
+  await page.goto("http://127.0.0.1:5179/tests/browser/offline.html?worker=1");
+  await page.evaluate(async ({ actor, person, file }) => {
+    const path = "/src/features/attachments/attachmentsRepository.ts";
+    const { remoteAttachments, manageAttachments } = await import(/* @vite-ignore */ path);
+    if (!remoteAttachments) await manageAttachments(actor, person, "add", { ...file, content: "SGVsbG8=" });
+  }, { actor, person, file });
+  await page.route("**/api/local/contracts/list", route => {
+    const { page = 1, pageSize = 25, all } = route.request().postDataJSON();
+    const items = all ? contracts : contracts.slice((page - 1) * pageSize, page * pageSize);
+    return route.fulfill({ json: { items, total: contracts.length, page, pageSize } });
+  });
+  await page.route("**/*.supabase.co/**", async route => {
+    const request = route.request();
+    const endpoint = new URL(request.url());
+    let body: unknown = [];
+    if (endpoint.pathname.endsWith("/app_users") && endpoint.searchParams.has("id")) body = { role: actor.role };
+    if (endpoint.pathname.endsWith("/contrat") && !endpoint.searchParams.get("deleted_at")?.startsWith("not")) {
+      body = contracts.map(c => ({
+        id_contrat: c.id, workspace_id: c.workspaceId, created_by: c.createdBy, nif: c.nif,
+        titre: c.position, lieu_affectation: c.assignment, salaire_en_chiffre: c.salaryNumber,
+        duree_contrat: c.durationMonths, annee_fiscale: year, status: c.status, created_at: c.createdAt,
+        updated_at: c.updatedAt, deleted_at: null, contract_tags: [],
+        identification: { nif: c.nif, nom: c.lastName, prenom: c.firstName, sexe: c.gender, adresse: c.address }
+      }));
+    }
+    if (endpoint.pathname.endsWith("/identification_attachment_presence")) {
+      const { p_workspace_id, p_person_ids } = request.postDataJSON();
+      if (p_workspace_id === actor.workspaceId && p_person_ids.includes(person.nif)) body = [person.nif];
+    }
+    if (endpoint.pathname.endsWith("/manage_identification_attachments") && request.postDataJSON().p_person_id === person.nif) {
+      body = [file];
+    }
+    const count = Array.isArray(body) ? body.length : 1;
+    await route.fulfill({ json: body, headers: { "content-range": "0-" + Math.max(0, count - 1) + "/" + count } });
+  });
+  await page.goto(url);
+  const count = page.getByRole("status", { name: "Nombre de contrats" });
+  const names = page.locator(".contracts-row .contracts-name");
+  const invert = page.getByRole("button", { name: "Inverser les filtres" });
+  const { toggle, shortcut, option, menu } = compactFilters(page);
+  await expect(count).toHaveText("26");
+  await expect(names).toHaveCount(25);
+  await expect(names.filter({ hasText: person.lastName })).toHaveCount(0);
+  await toggle.click();
+  await shortcut("Fichiers").click();
+  await expect(menu).toHaveAccessibleName("Fichiers");
+  await option("Avec").click();
+  await expect(count).toHaveText("1");
+  await expect(names).toHaveText(["Marie Exemple-25"]);
+  await invert.click();
+  await expect(count).toHaveText("25");
+  await expect(names.filter({ hasText: person.lastName })).toHaveCount(0);
+  await shortcut("Fichiers").click();
+  await option("Sans").click();
+  await expect(names).toHaveText(["Marie Exemple-25"]);
+  await invert.click();
+  await expect(count).toHaveText("25");
+  await shortcut("Fichiers").click();
+  await option("Tous").click();
+  await expect(count).toHaveText("26");
+  await expect(invert).toBeDisabled();
 });
 
 test("filters alerts, restrictions and salary with a responsive panel", async ({ page }, testInfo) => {
@@ -169,7 +302,7 @@ test("filters alerts, restrictions and salary with a responsive panel", async ({
     if (url.pathname.endsWith("/contrat") && !url.searchParams.get("deleted_at")?.startsWith("not")) body = rows;
     if (url.pathname.endsWith("/rpc/read_restriction_snapshot")) body = { revision: "1", rows: categories };
     if (url.pathname.endsWith("/rpc/read_salary_grid")) body = [{ id: "analyst", masculine: "Analyste", feminine: "Analyste",
-      category: "Test", active: true, aliases: [], salaries: [30000], jobType: "Technique" }];
+      category: "Test", active: true, aliases: [], salaries: [55000, 30000, 40000, 30000, 50000], jobType: "Technique" }];
     const count = Array.isArray(body) ? body.length : 1;
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body),
       headers: { "content-range": "0-" + Math.max(count - 1, 0) + "/" + count } });
@@ -177,38 +310,70 @@ test("filters alerts, restrictions and salary with a responsive panel", async ({
   await page.goto(url);
   const count = page.getByRole("status", { name: "Nombre de contrats" });
   await expect(count).toHaveText("3");
-  await page.getByRole("button", { name: /Filtres/ }).click();
-  const panel = page.locator("#contract-advanced-filters");
-  await panel.getByLabel("Alertes").selectOption("without");
+  const { panel, toggle, menu, shortcut, option } = compactFilters(page);
+  await toggle.click();
+  await shortcut("Alertes").click();
+  await option("Sans").click();
   await expect(count).toHaveText("1");
-  await panel.getByLabel("Alertes").selectOption("with");
+  await option("Avec").click();
   await expect(count).toHaveText("2");
-  await panel.getByLabel("Restrictions").selectOption("without");
+  await shortcut("Restrictions").click();
+  await option("Sans").click();
   await expect(page.locator(".contracts-name")).toHaveText("Jeanne 2 Exemple");
-  await panel.getByLabel("Restrictions").selectOption("with");
+  await option("Avec").click();
   await expect(page.locator(".contracts-name")).toHaveText("Jeanne 1 Exemple");
-  for (const [trigger, option] of [[/Toutes les pièces/, "Carte d’identification nationale"],
-    [/Tous les motifs/, "NINU invalide"], [/Toutes les catégories/, "Nomination en cours"]] as const) {
-    await panel.getByRole("button", { name: trigger }).click();
-    await page.getByRole("checkbox", { name: option, exact: true }).check();
-    await page.keyboard.press("Escape");
-  }
+  await menu.getByRole("searchbox", { name: "Rechercher dans Catégorie de restriction" }).fill("nomination");
+  await expect(menu.getByRole("checkbox", { name: "Transfert" })).toBeHidden();
+  await menu.getByRole("checkbox", { name: "Nomination en cours" }).check();
+  await shortcut("Alertes").click();
+  await option("Pièces").click();
+  await menu.getByRole("checkbox", { name: "Carte d’identification nationale" }).check();
+  await option("Motifs").click();
+  await expect(menu.getByRole("checkbox", { name: "NIF invalide" })).toBeHidden();
+  await menu.getByRole("checkbox", { name: "NINU invalide" }).check();
   await expect(count).toHaveText("1");
-  const salary = panel.getByLabel("Salaire (HTG)");
-  await salary.selectOption("outside");
-  await expect(count).toHaveText("1");
-  await salary.selectOption("exact");
-  await panel.getByLabel("Salaire exact").fill("30000");
+  await shortcut("Salaire").click();
+  const min = menu.getByRole("slider", { name: "Palier minimum" });
+  const max = menu.getByRole("slider", { name: "Palier maximum" });
+  await expect(min).toHaveAttribute("max", "5");
+  await min.press("ArrowRight");
+  await expect(menu.getByLabel("Salaire minimum")).toHaveValue("30000");
+  await max.press("ArrowLeft");
+  await expect(menu.getByLabel("Salaire maximum")).toHaveValue("55000");
+  await min.press("End");
+  await expect(menu.getByLabel("Salaire minimum")).toHaveValue("55000");
   await expect(count).toHaveText("0");
-  await salary.selectOption("range");
+  await min.press("Home");
+  await expect(count).toHaveText("1");
+  const rail = await menu.locator(".salary-range").boundingBox();
+  if (!rail) throw new Error("Missing salary range");
+  await page.mouse.move(rail.x - 10, rail.y + rail.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(rail.x - 10 + rail.width * 0.4, rail.y + rail.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await expect(menu.getByLabel("Salaire minimum")).toHaveValue("40000");
+  await expect(count).toHaveText("1");
+  await option("Hors grille").click();
+  await expect(count).toHaveText("1");
+  await option("Exact").click();
+  await menu.getByLabel("Salaire exact").fill("30000");
+  await expect(count).toHaveText("0");
+  await option("Intervalle").click();
   await expect(count).toHaveText("1");
   const invert = page.getByRole("button", { name: "Inverser les filtres" });
   await invert.click();
   await expect(count).toHaveText("2");
-  await panel.getByLabel("Salaire minimum").fill("40000");
-  await panel.getByLabel("Salaire maximum").fill("30000");
+  await expect(menu).toBeHidden();
+  await shortcut("Salaire").click();
+  await menu.getByLabel("Salaire minimum").fill("40000");
+  await menu.getByLabel("Salaire maximum").fill("30000");
   await expect(count).toHaveText("0");
-  await panel.getByLabel("Salaire maximum").clear();
+  await menu.getByLabel("Salaire maximum").clear();
+  await expect(count).toHaveText("2");
+  await max.press("ArrowLeft");
+  await max.press("ArrowLeft");
+  await shortcut("Commentaire").click();
+  await expect(menu.getByRole("slider")).toHaveCount(0);
   await expect(count).toHaveText("2");
   await page.getByRole("button", { name: "Mes contrats", exact: true }).click();
   await page.getByRole("menuitemradio", { name: "Tous les contrats" }).click();
@@ -223,16 +388,33 @@ test("filters alerts, restrictions and salary with a responsive panel", async ({
           return box.left >= rect.left - 1 && box.right <= rect.right + 1;
         });
     })).toBe(true);
+    const shortcuts = panel.locator(".contracts-filter-shortcuts");
+    await expect(shortcuts.getByRole("button")).toHaveCount(9);
+    await expect.poll(() => shortcuts.evaluate(node =>
+      [...node.querySelectorAll("button")].every(button => button.scrollWidth <= button.clientWidth + 1)
+    ), { message: "Largeur des raccourcis à " + width + " px" }).toBe(true);
     const toolbar = page.locator(".contracts-controls-row");
     await expect.poll(() => toolbar.evaluate(row => row.scrollWidth - row.clientWidth),
       { message: "Débordement de la barre à " + width + " px" }).toBeLessThanOrEqual(1);
     await expect(invert).toBeVisible();
     await toolbar.scrollIntoViewIfNeeded();
     await page.locator(".contracts-filter-toolbar").screenshot({ path: testInfo.outputPath("filters-" + width + ".png") });
-    const category = panel.getByRole("button", { name: /Nomination en cours/ });
-    await category.scrollIntoViewIfNeeded();
-    await category.click();
-    await expect(page.getByRole("checkbox", { name: "Nomination en cours" })).toBeInViewport();
+    const height = await panel.evaluate(node => node.offsetHeight);
+    for (const name of ["Alertes", "Restrictions", "Fichiers", "Salaire", "Commentaire"]) {
+      await shortcut(name).click();
+      await expect(menu).toHaveAccessibleName(name);
+      await expect(menu).toBeInViewport({ ratio: 1 });
+      await expect.poll(() => panel.evaluate(node => node.offsetHeight)).toBe(height);
+      if (name === "Alertes" && (width === 390 || width === 1440)) {
+        await page.screenshot({ path: testInfo.outputPath("filters-alerts-" + width + ".png") });
+      }
+      if (name === "Restrictions") {
+        const category = menu.getByRole("checkbox", { name: "Nomination en cours" });
+        await expect(category).toBeInViewport();
+        await expect(category).toBeChecked();
+      }
+    }
     await page.keyboard.press("Escape");
+    await expect(menu).toBeHidden();
   }
 });

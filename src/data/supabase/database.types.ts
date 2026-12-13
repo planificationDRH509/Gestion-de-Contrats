@@ -305,6 +305,8 @@ export type Database = {
       }
       dossiers: {
         Row: {
+          parent_id: string | null
+          color: string | null
           modified_at: string | null
           comment: string | null
           contract_target_count: number
@@ -323,6 +325,8 @@ export type Database = {
           workspace_id: string | null
         }
         Insert: {
+          parent_id?: string | null
+          color?: string | null
           modified_at?: string | null
           comment?: string | null
           contract_target_count?: number
@@ -341,6 +345,8 @@ export type Database = {
           workspace_id?: string | null
         }
         Update: {
+          parent_id?: string | null
+          color?: string | null
           modified_at?: string | null
           comment?: string | null
           contract_target_count?: number
@@ -359,6 +365,13 @@ export type Database = {
           workspace_id?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "dossiers_parent_id_fkey"
+            columns: ["parent_id"]
+            isOneToOne: false
+            referencedRelation: "dossiers"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "dossiers_workspace_id_fkey"
             columns: ["workspace_id"]
@@ -605,6 +618,7 @@ export type Database = {
         Returns: Json
       }
       manage_identification_attachments: { Args: { p_session_token: string; p_person_id: string; p_action: string; p_document?: Json }; Returns: Json }
+      identification_attachment_presence: { Args: { p_session_token: string; p_workspace_id: string; p_person_ids: string[] }; Returns: string[] }
       manage_person_attachments: { Args: { p_session_token: string; p_contract_id: string; p_action: string; p_document?: Json }; Returns: Json }
       read_salary_grid: { Args: { p_session_token: string }; Returns: Json }
       save_salary_grid_entry: { Args: { p_session_token: string; p_entry: Json }; Returns: Json }

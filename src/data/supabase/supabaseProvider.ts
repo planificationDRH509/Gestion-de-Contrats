@@ -218,6 +218,8 @@ function mapTag(row: any): Tag {
 function mapDossier(row: any): Dossier {
   return {
     id: row.id,
+    parentId: row.parent_id ?? null,
+    color: row.color ?? null,
     workspaceId: row.workspace_id,
     name: row.name,
     status: normalizeDossierStatus(row.status),
@@ -578,21 +580,28 @@ class SupabaseDossierRepository implements DossierRepository {
     const focalPoint = normalizeOptionalText(input.focalPoint);
     const roadmapSheetNumber = normalizeOptionalText(input.roadmapSheetNumber);
 
-    const { data: existing } = await client
+    const { data: existing, error: lookupError } = await client
       .from("dossiers")
       .select("*")
       .eq("workspace_id", input.workspaceId)
-      .ilike("name", normalizedName)
+      .ilike("name", normalizedName.replace(/[\\%_]/g, "\\$&"))
       .is("deleted_at", null)
       .limit(1)
       .maybeSingle();
+    if (lookupError) throw repositoryError("Impossible de vérifier le dossier.", lookupError);
     if (existing) {
+      if ((existing.parent_id ?? null) !== (input.parentId ?? null) ||
+          existing.name.toLocaleLowerCase() !== normalizedName.toLocaleLowerCase()) {
+        throw new Error("Un dossier avec ce nom existe déjà dans un autre emplacement.");
+      }
       return mapDossier(existing);
     }
 
     const payload = {
       id: (input as CreateDossierInput & { id?: string }).id || crypto.randomUUID(),
       workspace_id: input.workspaceId,
+      ...(input.parentId ? { parent_id: input.parentId } : {}),
+      ...(input.color ? { color: input.color } : {}),
       name: normalizedName,
       status: normalizeDossierStatus(input.status),
       is_ephemeral: input.isEphemeral || false,
@@ -641,7 +650,11 @@ class SupabaseDossierRepository implements DossierRepository {
       throw new Error("Dossier introuvable.");
     }
 
+    if (input.parentId !== undefined && input.parentId !== (existing.parentId ?? null)) {
+      throw new Error("Le dossier parent ne peut pas être modifié.");
+    }
     const payload = {
+      ...(input.color !== undefined ? { color: input.color } : {}),
       name:
         input.name !== undefined
           ? normalizeDossierName(input.name)
@@ -692,38 +705,13 @@ class SupabaseDossierRepository implements DossierRepository {
     return mapDossier(data);
   }
 
-  async delete(id: string, workspaceId: string, modifiedAt?: string): Promise<number> {
-    if (modifiedAt) {
-      const { data, error } = await getSupabaseClient().rpc("delete_dossier_latest", {
-        p_id: id, p_workspace_id: workspaceId, p_modified_at: modifiedAt
-      });
-      if (error) throw repositoryError("Impossible de supprimer le dossier.", error);
-      return data ?? 0;
-    }
-    const client = getSupabaseClient();
-
-    const { data: detachedContracts, error: detachError } = await client
-      .from("contrat")
-      .update({ dossier_id: null } as any)
-      .eq("workspace_id", workspaceId)
-      .eq("dossier_id", id)
-      .is("deleted_at", null)
-      .select("id_contrat");
-    if (detachError) {
-      throw repositoryError("Impossible de dissocier les contrats du dossier.", detachError);
-    }
-
-    const { error: deleteError } = await client
-      .from("dossiers")
-      .update({ deleted_at: new Date().toISOString() } as any)
-      .eq("id", id)
-      .eq("workspace_id", workspaceId)
-      .is("deleted_at", null);
-    if (deleteError) {
-      throw repositoryError("Impossible de supprimer le dossier.", deleteError);
-    }
-
-    return detachedContracts?.length ?? 0;
+  async delete(id: string, workspaceId: string, modifiedAt = new Date().toISOString()): Promise<number> {
+    // Check child protection and detach the contracts in the same transaction.
+    const { data, error } = await getSupabaseClient().rpc("delete_dossier_latest", {
+      p_id: id, p_workspace_id: workspaceId, p_modified_at: modifiedAt
+    });
+    if (error) throw repositoryError("Impossible de supprimer le dossier.", error);
+    return data ?? 0;
   }
 }
 
@@ -1894,6 +1882,12 @@ function syncPendingOutbox() {
           const payload = item.payload as unknown as CreateDossierInput & { id?: string };
           const dossier = await dossiers.create({ ...payload, modifiedAt } as typeof payload);
           if (payload.id && payload.id !== dossier.id) {
+            // An import can reuse a matching destination. Local edits and deletions
+            // must never be replayed against a different folder with the same name.
+            if (getPendingOutbox().some(op => op.workspaceId === item.workspaceId &&
+              (op.type === "dossier.update" || op.type === "dossier.delete") && op.payload.id === payload.id)) {
+              throw new Error("Un autre dossier porte ce nom. Ses données et ses contrats ont été conservés.");
+            }
             replaceLocalDossierId(item.workspaceId, payload.id, dossier);
           }
           syncedDossier = dossier;

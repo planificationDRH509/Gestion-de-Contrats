@@ -1,7 +1,7 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { getFiscalYearForDate } from '../../src/lib/contractDateFilters';
 
-test('removes a dossier only from its selected contracts across pages', async ({ page }) => {
+async function setup(page: Page) {
   const now = new Date();
   const workspaceId = 'workspace_default';
   const actor = { id: 'dossier-user', workspaceId, username: 'test', name: 'Test', role: 'admin', taskSessionToken: 'fixture' };
@@ -32,6 +32,11 @@ test('removes a dossier only from its selected contracts across pages', async ({
   await page.goto('http://127.0.0.1:5179/app/contrats');
   const checkbox = (index: number) => page.getByRole('checkbox', { name: 'Sélectionner Marie Jean ' + index, exact: true });
   const card = (index: number) => page.locator('.contracts-row').filter({ has: checkbox(index) });
+  return { card, checkbox };
+}
+
+test('removes a dossier only from its selected contracts across pages', async ({ page }) => {
+  const { card, checkbox } = await setup(page);
   await checkbox(0).check();
   await checkbox(2).check();
   await page.getByRole('button', { name: 'Suivant', exact: true }).click();
@@ -40,9 +45,10 @@ test('removes a dossier only from its selected contracts across pages', async ({
   const changeDossier = page.getByRole('button', { name: 'Changer le dossier de la sélection' });
   await expect(page.getByRole('button', { name: 'Actions de la sélection' })).toHaveCount(0);
   await changeDossier.click();
-  const menu = page.getByRole('menu');
+  const menu = page.getByRole('dialog', { name: 'Déplacer 3 contrats' });
   await expect(menu.getByRole('button', { name: 'Retirer du dossier Archives' })).toBeVisible();
   await menu.getByRole('button', { name: 'Retirer du dossier Campagne' }).click();
+  await expect(menu).toBeHidden();
   await expect(checkbox(25)).toBeChecked();
   await expect(card(25)).not.toContainText('Campagne');
 
@@ -50,10 +56,50 @@ test('removes a dossier only from its selected contracts across pages', async ({
   await changeDossier.click();
   await expect(menu.getByRole('button', { name: 'Retirer du dossier Campagne' })).toHaveCount(0);
   await expect(menu.getByRole('button', { name: 'Retirer du dossier Archives' })).toBeEnabled();
+  await expect(menu.getByRole('searchbox')).toBeVisible();
+  expect(await menu.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   await page.reload();
   await expect(card(25)).toBeVisible();
   await page.getByRole('button', { name: 'Première page' }).click();
   await expect(card(0)).not.toContainText('Campagne');
   await expect(card(1)).toContainText('Campagne');
   await expect(card(2)).toContainText('Archives');
+});
+
+test('creates a subfolder, assigns the selection immediately and finds the path on another card', async ({ page }) => {
+  const { card, checkbox } = await setup(page);
+  await checkbox(0).check();
+  await page.getByRole('button', { name: 'Suivant', exact: true }).click();
+  await checkbox(25).check();
+  await page.getByRole('button', { name: 'Changer le dossier de la sélection' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Créer un dossier' }).click();
+  await dialog.getByLabel('Nom du dossier').fill('Équipe de suivi');
+  await dialog.getByRole('combobox', { name: /Dossier parent/ }).selectOption('campagne');
+  await dialog.getByRole('button', { name: 'Créer le sous-dossier' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(card(25)).toContainText('Campagne / Équipe de suivi');
+  await page.getByRole('button', { name: 'Première page' }).click();
+  await expect(card(0)).toContainText('Campagne / Équipe de suivi');
+  await expect(card(1).getByRole('button', { name: 'Filtrer par dossier' })).toHaveText('Campagne');
+  await card(2).getByRole('button', { name: 'Changer de dossier' }).click();
+  await dialog.getByRole('searchbox').fill('equipe');
+  await dialog.getByRole('button', { name: 'Campagne / Équipe de suivi', exact: true }).click();
+  await expect(card(2)).toContainText('Campagne / Équipe de suivi');
+  await expect(card(1)).not.toContainText('Équipe de suivi');
+});
+
+test('opens the requested dossier for a new contract and keeps the usual entry mode', async ({ page }) => {
+  await setup(page);
+  await page.evaluate(() => localStorage.setItem('new_contract_entry_mode', 'sheet'));
+  await page.goto('http://127.0.0.1:5179/app/contrats/nouveau?dossierId=campagne');
+  const dossier = page.getByRole('combobox', { name: 'Dossier facultatif' });
+  await expect(dossier).toHaveValue('campagne');
+  await page.getByRole('button', { name: 'Créer un dossier' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Nom du dossier').fill('Service');
+  await dialog.getByRole('combobox', { name: /Dossier parent/ }).selectOption('campagne');
+  await dialog.getByRole('button', { name: 'Créer le sous-dossier' }).click();
+  await expect(dossier.locator('option:checked')).toHaveText('Campagne / Service');
+  expect(await page.evaluate(() => localStorage.getItem('new_contract_entry_mode'))).toBe('sheet');
 });

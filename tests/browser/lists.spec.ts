@@ -210,14 +210,17 @@ test('desktop list workspace and mobile consultation export the correct departme
     const filters = page.locator('[aria-controls="contract-advanced-filters"]');
     await expect(filters).toHaveAttribute('aria-expanded', String(width === 1600));
     if (width === 390) await filters.click();
-    await page.getByRole('button', { name: 'Lots: Tous les lots' }).click();
+    await page.locator('#contract-advanced-filters').getByRole('button', { name: 'Contrat', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Contrat' }).getByRole('button', { name: 'Lots' }).click();
     await page.getByRole('searchbox', { name: 'Rechercher dans Lots' }).fill('VISA-2026-042');
     await page.getByRole('checkbox', { name: /LOT-3-ÉTIENNE-Ana/ }).check();
     await expect(rows).toHaveCount(3);
     await expect(rows.filter({ hasText: 'Pierre' })).toHaveCount(0);
     await page.keyboard.press('Escape');
+    await filters.click();
     await page.getByTitle('Retirer le filtre par lot').click();
     await expect(rows).toHaveCount(4);
+    await filters.click();
   }
 });
 
@@ -341,8 +344,14 @@ test('creates and completes a lot by pasting NIFs from a spreadsheet', async ({ 
   const unavailable = dialog.locator('summary').filter({ hasText: 'NIF à mettre en attente' });
   await expect(unavailable).toHaveText('NIF à mettre en attente (4)');
   await unavailable.click();
-  for (const nif of ['9999999999', '0052345678', '0062345678', '0072345678']) {
-    await expect(dialog.locator('details[open]')).toContainText(nif);
+  const reasons = [
+    ['9999999999', 'Aucun contrat trouvé pour ce NIF'],
+    ['0052345678', 'Durée incompatible (9 mois au lieu de 6 mois)'],
+    ['0062345678', 'Contrat déjà dans un autre lot (réf. other-lo)'],
+    ['0072345678', `Aucun contrat pour l’exercice ${fiscalYear}`],
+  ];
+  for (const [nif, reason] of reasons) {
+    await expect(dialog.getByRole('listitem').filter({ hasText: nif })).toContainText(reason);
   }
   // Exercise the locally persisted assignment with the catalog already loaded.
   await context.setOffline(true);
@@ -350,6 +359,11 @@ test('creates and completes a lot by pasting NIFs from a spreadsheet', async ({ 
   const members = page.getByRole('region', { name: 'Lot sélectionné' }).getByRole('table');
   await expect(members.getByRole('link')).toHaveText(['PIERRE Ana', 'PIERRE Luc']);
   await expect(members.getByRole('link', { name: 'PIERRE Ana' })).toHaveAttribute('href', '/app/contrats/ana');
+  const waits = page.locator('details.lists-wait-panel');
+  await waits.locator('summary').click();
+  for (const [nif, reason] of reasons) {
+    await expect(waits.getByRole('listitem').filter({ hasText: nif })).toContainText(reason);
+  }
 
   await page.getByRole('button', { name: 'Ajouter des contrats' }).click();
   await dialog.getByRole('checkbox', { name: /Léa/ }).check();
@@ -357,11 +371,17 @@ test('creates and completes a lot by pasting NIFs from a spreadsheet', async ({ 
   await paste('004-234-567-8\n0042345678\n0072345678\n0082345678');
   await expect(unavailable).toHaveText('NIF à mettre en attente (1)');
   await unavailable.click();
-  await expect(dialog.locator('details[open]')).toContainText('0082345678');
+  await expect(dialog.getByRole('listitem').filter({ hasText: '0082345678' })).toContainText('Aucun contrat trouvé pour ce NIF');
   await dialog.getByRole('button', { name: 'Enregistrer' }).click();
   await expect(members.getByRole('link')).toHaveText(['PIERRE Ana', 'PIERRE Léa', 'PIERRE Luc', 'PIERRE Marc']);
   await expect(members.getByRole('link', { name: 'PIERRE Marc' })).toHaveAttribute('href', '/app/contrats/marc');
   await expect(page.getByRole('button', { name: /LOT-1-PIERRE-Paul/ })).toBeVisible();
+  await page.setViewportSize({ width: 375, height: 812 });
+  for (const [nif, reason] of reasons) {
+    await expect(waits.getByRole('listitem').filter({ hasText: nif })).toContainText(reason);
+  }
+  await expect(waits.getByRole('button')).toHaveCount(0);
+  expect(await waits.evaluate(panel => panel.scrollWidth <= panel.clientWidth)).toBe(true);
 });
 
 test('proposes newly synchronized contracts and keeps deferred decisions in the chosen lot', async ({ page, context }) => {
@@ -396,7 +416,9 @@ test('proposes newly synchronized contracts and keeps deferred decisions in the 
   await page.goto('http://127.0.0.1:5179/app/listes?liste=waiting-0');
   const waits = page.locator('details.lists-wait-panel');
   await waits.locator('summary').click();
-  await expect(waits.getByText(nif)).toBeVisible();
+  const row = (value: string) => waits.getByRole('listitem').filter({ hasText:value });
+  await expect(row(nif)).toContainText(`Aucun contrat pour l’exercice ${year}`);
+  await expect(row(second)).toContainText('Durée incompatible (3 mois au lieu de 6 mois)');
   const prompt = page.getByRole('complementary', { name:'Contrats disponibles pour les lots' });
   await expect(prompt).toHaveCount(0);
   arrived = true;
@@ -407,13 +429,13 @@ test('proposes newly synchronized contracts and keeps deferred decisions in the 
   await expect(prompt.getByRole('button', {name:'Ajouter au lot'})).toHaveCount(3);
   await context.setOffline(true);
   await prompt.getByRole('button', {name:'Fermer les propositions'}).click();
-  const row = (value: string) => waits.getByRole('listitem').filter({ hasText:value });
+  await expect(row(nif)).toContainText('Contrat disponible, ajout à confirmer');
   await row(nif).getByRole('button', {name:'Ajouter au lot'}).click();
   await expect(page.getByRole('table').getByRole('link', {name:'PIERRE Ana'})).toHaveAttribute('href','/app/contrats/ana');
   await row(second).getByRole('button', {name:'Retirer le NIF de l’attente'}).click();
   await expect(waits).toHaveCount(0);
   await page.getByRole('button', {name:/VISA-B/}).click();
   await waits.locator('summary').click();
-  await expect(row(nif)).toBeVisible();
+  await expect(row(nif)).toContainText('Contrat déjà dans un autre lot (visa VISA-A)');
   await expect(row(nif).getByRole('button', {name:'Ajouter au lot'})).toHaveCount(0);
 });

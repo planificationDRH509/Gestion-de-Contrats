@@ -13,6 +13,7 @@ import {
 } from "../../data/supabase/supabaseProvider";
 import { useAuth } from "../../features/auth/auth";
 import { PendingNifNotifications } from "../../features/lists/PendingListNifs";
+import { PrintStatusProvider } from "../../features/contracts/PrintStatusProvider";
 import { GlobalContractSearch } from "../components/GlobalContractSearch";
 import { SessionLockScreen } from "../../features/auth/SessionLockScreen";
 
@@ -195,8 +196,7 @@ export function AppLayout() {
 
   const scope = navigationScope(workspaceId, user?.id ?? "");
   const route = location.pathname + (location.state?.dossierView ?? "") +
-    (location.state?.dossiersPanel ? ":dossiers" : "") +
-    (location.pathname.endsWith("/contrats/print") ? location.search : "");
+    (location.pathname.endsWith("/contrats/print") || location.pathname.endsWith("/dossiers") ? location.search : "");
   usePageScroll(mainRef, scope, route);
 
   const startResizing = useCallback(() => {
@@ -267,7 +267,9 @@ export function AppLayout() {
       <NavigationScope.Provider key={scope} value={scope}>
         <div className="main" ref={mainRef}>
           <main className="app-content" id="main-content" tabIndex={-1}>
-            <Outlet />
+            <PrintStatusProvider>
+              <Outlet />
+            </PrintStatusProvider>
           </main>
         </div>
         {!isLocked && !location.pathname.endsWith("/contrats/print") && <PendingNifNotifications />}

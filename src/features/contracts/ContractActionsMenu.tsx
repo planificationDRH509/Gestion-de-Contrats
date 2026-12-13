@@ -56,7 +56,7 @@ export function ContractActionsMenu(props: Props) {
     </div>}
     {can("dossiers.manage") && !card && <div className="contract-menu-group" role="group" aria-label="Dossiers">
       <div className="contract-menu-label">Dossiers</div>
-      <Action icon="folder_open" label="Attribuer à un dossier" submenu onClick={props.onDossiers} />
+      <Action icon="folder_open" label="Attribuer à un dossier" onClick={props.onDossiers} />
       <Action icon="create_new_folder" label="Créer un dossier…" onClick={props.onNewDossier} />
       <Action icon="folder_off" label="Retirer du dossier" onClick={props.onRemoveDossier} />
     </div>}

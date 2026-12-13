@@ -12,6 +12,7 @@ import { loadReportSource, saveImportReport } from "./contractImportReport";
 import { loadImportRequests } from "./contractImportRun";
 import { readSkippedContractIds } from "../../data/local/skipDuplicateContract";
 import { createId } from "../../lib/uuid";
+import { getDossierPath } from "../../lib/dossier";
 import { DossierSelectOptions } from "../dossiers/DossierSelectOptions";
 import { useSalaryGrid } from "../salary-grid/salaryGridApi";
 import { genderedTitle, salaryOutsideGrid } from "../salary-grid/salaryGrid";
@@ -629,7 +630,7 @@ ${stored} → ${validEntered}`)) return;
     setImportError(null);
     try {
       await saveImportReport(workspaceId, currentUserId, draftRef.current, validatedRows,
-        dossiers.find(dossier => dossier.id === selectedDossierId)?.name ?? "");
+        getDossierPath(dossiers, selectedDossierId));
       setReportSaved(true);
     } catch (error) {
       setImportError(error instanceof Error ? error.message : "Impossible d’enregistrer le rapport.");

@@ -4,6 +4,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { useContract } from "./contractsApi";
 import { ContractDocument } from "./ContractDocument";
 import { useAuth } from "../auth/auth";
+import { getDossierPath } from "../../lib/dossier";
 import { useDossiersList } from "../dossiers/dossiersApi";
 
 export function ContractDetailPage() {
@@ -36,7 +37,7 @@ export function ContractDetailPage() {
             <div style={{ marginTop: "12px" }}>
               <span className={`badge ${dossier.priority === "urgence" ? "warning" : "success"}`} style={{ borderRadius: '8px' }}>
                 <span className="material-symbols-rounded" style={{ fontSize: '16px' }}>folder_open</span>
-                Dossier: {dossier.name}
+                Dossier: {getDossierPath(dossiers, dossier.id)}
                 {dossier.isEphemeral && " · Éphémère"}
                 {dossier.priority === "urgence" && " · URGENCE"}
               </span>

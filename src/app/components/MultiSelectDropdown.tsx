@@ -27,30 +27,24 @@ function normalizeSearch(value: string) {
 
 const defaultOptionLabel = (value: string) => value;
 
+export type MultiSelectOptionsProps = Pick<MultiSelectDropdownProps,
+  "label" | "options" | "selectedValues" | "onChange" | "getOptionLabel" | "allOptionsLabel" | "searchable"
+> & { compactActions?: boolean };
+
+function useSelection(options: string[], selectedValues: string[]) {
+  const uniqueOptions = useMemo(() => [...new Set(options)], [options]);
+  const selected = useMemo(() => new Set(selectedValues), [selectedValues]);
+  return { uniqueOptions, selected };
+}
+
 export function MultiSelectDropdown({ label, options, selectedValues, onChange, placeholder, compactPlaceholder, searchable = false, fullWidth = false, toolbarIcon, disabled = false, displayValue, getOptionLabel = defaultOptionLabel, allOptionsLabel = "Toutes" }: MultiSelectDropdownProps) {
   const [isOpen, setIsOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
-  const listRef = useRef<HTMLDivElement>(null);
-  const searchRef = useRef<HTMLInputElement>(null);
   const lastScroll = useRef(0);
   const menuId = useId();
-  const [checkedOnly, setCheckedOnly] = useState(false);
-  const uniqueOptions = useMemo(() => [...new Set(options)], [options]);
-  const selected = useMemo(() => new Set(selectedValues), [selectedValues]);
-  const canSearch = searchable || uniqueOptions.length >= 8;
-  const tokens = useMemo(() => normalizeSearch(searchQuery).split(/\s+/).filter(Boolean), [searchQuery]);
-  const visibleOptions = useMemo(() => {
-    if (!checkedOnly && !tokens.length) return uniqueOptions;
-    return uniqueOptions.filter(option => {
-      if (checkedOnly && !selected.has(option)) return false;
-      if (!tokens.length) return true;
-      const normalizedOption = normalizeSearch(getOptionLabel(option));
-      return tokens.every(token => normalizedOption.includes(token));
-    });
-  }, [uniqueOptions, tokens, checkedOnly, selected, getOptionLabel]);
+  const { uniqueOptions, selected } = useSelection(options, selectedValues);
 
   useLayoutEffect(() => {
     const menu = menuRef.current;
@@ -85,8 +79,6 @@ export function MultiSelectDropdown({ label, options, selectedValues, onChange, 
       place();
     };
     place();
-    if (listRef.current) listRef.current.scrollTop = lastScroll.current;
-    if (!window.matchMedia?.("(pointer: coarse)").matches) searchRef.current?.focus({ preventScroll: true });
     window.addEventListener("scroll", onScroll, true);
     window.addEventListener("resize", place);
     viewport?.addEventListener("resize", place);
@@ -118,33 +110,6 @@ export function MultiSelectDropdown({ label, options, selectedValues, onChange, 
     };
   }, [isOpen, disabled]);
 
-  useLayoutEffect(() => {
-    if (isOpen && listRef.current) {
-      listRef.current.scrollTop = checkedOnly || searchQuery ? 0 : lastScroll.current;
-    }
-  }, [checkedOnly, searchQuery, isOpen]);
-
-  useEffect(() => {
-    if (selected.size === 0) setCheckedOnly(false);
-  }, [selected]);
-
-  const toggleOption = (value: string) => {
-    if (selected.has(value)) {
-      onChange(selectedValues.filter(v => v !== value));
-    } else {
-      onChange([...selectedValues, value]);
-    }
-  };
-
-  const selectAll = () => {
-    onChange([...new Set([...selectedValues, ...visibleOptions])]);
-  };
-
-  const selectNone = () => {
-    const visible = new Set(visibleOptions);
-    onChange(tokens.length ? selectedValues.filter(value => !visible.has(value)) : []);
-  };
-
   const shortPlaceholder = !displayValue && !selectedValues.length ? compactPlaceholder : undefined;
   const displayText = useMemo(() => {
     if (selectedValues.length === 0) return placeholder;
@@ -164,7 +129,7 @@ export function MultiSelectDropdown({ label, options, selectedValues, onChange, 
         }
       }}
     >
-      {!toolbarIcon && <label style={{ fontSize: '13px', color: 'var(--ink-muted)', fontWeight: 600 }}>{label}</label>}
+      {!toolbarIcon && !compactPlaceholder && <label style={{ fontSize: '13px', color: 'var(--ink-muted)', fontWeight: 600 }}>{label}</label>}
       <button
         ref={triggerRef}
         disabled={disabled}
@@ -172,14 +137,13 @@ export function MultiSelectDropdown({ label, options, selectedValues, onChange, 
         onMouseDown={event => { if (isOpen && event.button === 0) event.preventDefault(); }}
         onClick={event => {
           if (isOpen) event.currentTarget.focus({ preventScroll: true });
-          setCheckedOnly(false);
-          setSearchQuery('');
           setIsOpen(open => !open);
         }}
         aria-expanded={isOpen}
         aria-controls={isOpen ? menuId : undefined}
         aria-label={toolbarIcon || shortPlaceholder ? `${label}: ${displayText}` : undefined}
-        title={toolbarIcon ? displayText : undefined}
+        aria-description={compactPlaceholder && !shortPlaceholder ? label : undefined}
+        title={toolbarIcon ? displayText : compactPlaceholder ? `${label}: ${displayValue ?? displayText}` : undefined}
         className={toolbarIcon ? `toolbar-action-button ${selectedValues.length > 0 ? "active" : ""}` : "accent-select"}
         style={toolbarIcon ? undefined : {
           display: 'flex',
@@ -212,81 +176,162 @@ export function MultiSelectDropdown({ label, options, selectedValues, onChange, 
       </button>
 
       {isOpen && !disabled && (
-        <div ref={menuRef} id={menuId} className="multi-select-menu" role="group" aria-label={label}
-          onKeyDown={event => {
-            if (event.nativeEvent.isComposing) return;
-            if (event.key === "Enter" && event.target === searchRef.current && visibleOptions.length === 1) {
-              event.preventDefault();
-              toggleOption(visibleOptions[0]);
-              return;
-            }
-            if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-            const inputs = listRef.current?.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');
-            if (!inputs?.length) return;
-            event.preventDefault();
-            const index = Array.from(inputs).indexOf(event.target as HTMLInputElement);
-            if (index === 0 && event.key === "ArrowUp" && searchRef.current) {
-              searchRef.current.focus({ preventScroll: true });
-              return;
-            }
-            const next = event.key === "ArrowDown" ? Math.min(index + 1, inputs.length - 1)
-              : index < 0 ? inputs.length - 1 : Math.max(index - 1, 0);
-            inputs[next].focus({ preventScroll: true });
-            inputs[next].parentElement?.scrollIntoView?.({ block: "nearest" });
-          }}>
-          {canSearch && (
-            <div style={{ position: 'relative', flexShrink: 0 }}>
-              <span
-                className="material-symbols-rounded"
-                aria-hidden="true"
-                style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', fontSize: '18px', color: 'var(--ink-muted)', pointerEvents: 'none' }}
-              >
-                search
-              </span>
-              <input
-                type="search"
-                className="input"
-                value={searchQuery}
-                onChange={event => setSearchQuery(event.target.value)}
-                placeholder="Rechercher…"
-                aria-label={`Rechercher dans ${label}`}
-                autoComplete="off"
-                ref={searchRef}
-                style={{ height: '36px', minHeight: '36px', padding: '6px 10px 6px 34px', borderRadius: '10px', fontSize: '13px' }}
-              />
-            </div>
-          )}
+        <OptionsList
+          menu={{ id: menuId, ref: menuRef, lastScroll }}
+          label={label} uniqueOptions={uniqueOptions} selected={selected} selectedValues={selectedValues}
+          onChange={onChange} searchable={searchable || uniqueOptions.length >= 8}
+          getOptionLabel={getOptionLabel} allOptionsLabel={allOptionsLabel}
+        />
+      )}
+    </div>
+  );
+}
 
-          <div className="multi-select-actions">
-            <button type="button" onClick={selectAll} disabled={!visibleOptions.length || checkedOnly}>
-              {allOptionsLabel}
-            </button>
-            <button type="button" onClick={selectNone}>Aucun</button>
-            <button type="button" className="multi-select-checked" aria-pressed={checkedOnly}
-              aria-label="Afficher la sélection" title="Afficher la sélection" disabled={!selected.size}
-              onClick={() => setCheckedOnly(value => !value)}>
-              <span className="material-symbols-rounded" aria-hidden="true">check_box</span>
-              {selected.size}
-            </button>
-          </div>
-          <div className="multi-select-options" ref={listRef} onScroll={event => {
-            if (!searchQuery && !checkedOnly) lastScroll.current = event.currentTarget.scrollTop;
-          }}>
-            {visibleOptions.length === 0 && (
-              <div role="status" style={{ padding: '8px 10px', color: 'var(--ink-muted)', fontSize: '13px' }}>Aucun résultat</div>
-            )}
-            {visibleOptions.map(option => {
-              const isSelected = selected.has(option);
-              return (
-                <label key={option}>
-                  <input type="checkbox" checked={isSelected} onChange={() => toggleOption(option)} />
-                  <span title={getOptionLabel(option)} style={{ overflowWrap: 'anywhere', lineHeight: 1.4 }}>{getOptionLabel(option)}</span>
-                </label>
-              );
-            })}
-          </div>
+export function MultiSelectOptions({ options, ...props }: MultiSelectOptionsProps) {
+  const selection = useSelection(options, props.selectedValues);
+  return <OptionsList {...props} {...selection} />;
+}
+
+type OptionsListProps = Omit<MultiSelectOptionsProps, "options"> & ReturnType<typeof useSelection> & {
+  menu?: {
+    id: string;
+    ref: React.RefObject<HTMLDivElement>;
+    lastScroll: React.MutableRefObject<number>;
+  };
+};
+
+function OptionsList({
+  label, uniqueOptions, selected, selectedValues, onChange, searchable, compactActions,
+  getOptionLabel = defaultOptionLabel, allOptionsLabel = "Toutes", menu
+}: OptionsListProps) {
+  const [searchQuery, setSearchQuery] = useState('');
+  const [checkedOnly, setCheckedOnly] = useState(false);
+  const listRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const localScroll = useRef(0);
+  const lastScroll = menu?.lastScroll ?? localScroll;
+  const canSearch = searchable ?? uniqueOptions.length >= 8;
+  const tokens = useMemo(() => normalizeSearch(searchQuery).split(/\s+/).filter(Boolean), [searchQuery]);
+  const visibleOptions = useMemo(() => {
+    if (!checkedOnly && !tokens.length) return uniqueOptions;
+    return uniqueOptions.filter(option => {
+      if (checkedOnly && !selected.has(option)) return false;
+      if (!tokens.length) return true;
+      const normalizedOption = normalizeSearch(getOptionLabel(option));
+      return tokens.every(token => normalizedOption.includes(token));
+    });
+  }, [uniqueOptions, tokens, checkedOnly, selected, getOptionLabel]);
+
+  // A parent popover may still be hidden until its layout effect has run.
+  useEffect(() => {
+    if (listRef.current) listRef.current.scrollTop = lastScroll.current;
+    if (!window.matchMedia?.("(pointer: coarse)").matches) searchRef.current?.focus({ preventScroll: true });
+  }, [lastScroll]);
+
+  useLayoutEffect(() => {
+    if (listRef.current) {
+      listRef.current.scrollTop = checkedOnly || searchQuery ? 0 : lastScroll.current;
+    }
+  }, [checkedOnly, searchQuery, lastScroll]);
+
+  useEffect(() => {
+    if (selected.size === 0) setCheckedOnly(false);
+  }, [selected]);
+
+  const toggleOption = (value: string) => {
+    if (selected.has(value)) {
+      onChange(selectedValues.filter(v => v !== value));
+    } else {
+      onChange([...selectedValues, value]);
+    }
+  };
+
+  const selectAll = () => {
+    onChange([...new Set([...selectedValues, ...visibleOptions])]);
+  };
+
+  const selectNone = () => {
+    const visible = new Set(visibleOptions);
+    onChange(tokens.length ? selectedValues.filter(value => !visible.has(value)) : []);
+  };
+
+  return (
+    <div ref={menu?.ref} id={menu?.id} className={menu ? "multi-select-menu" : "multi-select-content"}
+      role="group" aria-label={label}
+      onKeyDown={event => {
+        if (event.nativeEvent.isComposing) return;
+        if (event.key === "Enter" && event.target === searchRef.current && visibleOptions.length === 1) {
+          event.preventDefault();
+          toggleOption(visibleOptions[0]);
+          return;
+        }
+        if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+        const inputs = listRef.current?.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');
+        if (!inputs?.length) return;
+        event.preventDefault();
+        const index = Array.from(inputs).indexOf(event.target as HTMLInputElement);
+        if (index === 0 && event.key === "ArrowUp" && searchRef.current) {
+          searchRef.current.focus({ preventScroll: true });
+          return;
+        }
+        const next = event.key === "ArrowDown" ? Math.min(index + 1, inputs.length - 1)
+          : index < 0 ? inputs.length - 1 : Math.max(index - 1, 0);
+        inputs[next].focus({ preventScroll: true });
+        inputs[next].parentElement?.scrollIntoView?.({ block: "nearest" });
+      }}>
+      {canSearch && (
+        <div style={{ position: 'relative', flexShrink: 0 }}>
+          <span
+            className="material-symbols-rounded"
+            aria-hidden="true"
+            style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', fontSize: '18px', color: 'var(--ink-muted)', pointerEvents: 'none' }}
+          >
+            search
+          </span>
+          <input
+            type="search"
+            className="input"
+            value={searchQuery}
+            onChange={event => setSearchQuery(event.target.value)}
+            placeholder="Rechercher…"
+            aria-label={`Rechercher dans ${label}`}
+            autoComplete="off"
+            ref={searchRef}
+            style={{ height: '36px', minHeight: '36px', padding: '6px 10px 6px 34px', borderRadius: '10px', fontSize: '13px' }}
+          />
         </div>
       )}
+
+      {!compactActions && (
+        <div className="multi-select-actions">
+          <button type="button" onClick={selectAll} disabled={!visibleOptions.length || checkedOnly}>
+            {allOptionsLabel}
+          </button>
+          <button type="button" onClick={selectNone}>Aucun</button>
+          <button type="button" className="multi-select-checked" aria-pressed={checkedOnly}
+            aria-label="Afficher la sélection" title="Afficher la sélection" disabled={!selected.size}
+            onClick={() => setCheckedOnly(value => !value)}>
+            <span className="material-symbols-rounded" aria-hidden="true">check_box</span>
+            {selected.size}
+          </button>
+        </div>
+      )}
+      <div className="multi-select-options" ref={listRef} onScroll={event => {
+        if (!searchQuery && !checkedOnly) lastScroll.current = event.currentTarget.scrollTop;
+      }}>
+        {visibleOptions.length === 0 && (
+          <div role="status" style={{ padding: '8px 10px', color: 'var(--ink-muted)', fontSize: '13px' }}>Aucun résultat</div>
+        )}
+        {visibleOptions.map(option => {
+          const isSelected = selected.has(option);
+          return (
+            <label key={option}>
+              <input type="checkbox" checked={isSelected} onChange={() => toggleOption(option)} />
+              <span title={getOptionLabel(option)} style={{ overflowWrap: 'anywhere', lineHeight: 1.4 }}>{getOptionLabel(option)}</span>
+            </label>
+          );
+        })}
+      </div>
     </div>
   );
 }

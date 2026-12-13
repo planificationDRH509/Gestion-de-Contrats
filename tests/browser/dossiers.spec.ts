@@ -1,74 +1,258 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from "@playwright/test";
+import { getFiscalYearForDate } from "../../src/lib/contractDateFilters";
 
-test('Dossiers stays usable on desktop and mobile with accessible dialogs', async ({ page }) => {
-  const now = new Date().toISOString();
-  const entries = [
-    { id: 'health', name: 'Campagne de recrutement — Santé', updated_at: null, focal_point: 'Marie Jean', priority: 'urgence', deadline_date: '2020-01-10', contract_target_count: 40 },
-    { id: 'north', name: 'Renouvellements · Direction du Nord', updated_at: null, focal_point: 'Jean Baptiste', priority: 'normal', deadline_date: '2099-10-15', contract_target_count: 25 },
-    { id: 'south', name: 'Personnel administratif — Sud', updated_at: null, focal_point: 'Service des ressources humaines', priority: 'normal', deadline_date: null, contract_target_count: 0 },
-    { id: 'long', name: 'Programme de renforcement des équipes des établissements de santé de la Grand’Anse et du Nord-Ouest', updated_at: null, focal_point: 'Équipe de coordination départementale', priority: 'normal', deadline_date: '2099-11-01', contract_target_count: 100 },
-    { id: 'archive', name: 'Campagne précédente', updated_at: '2020-01-01', priority: 'normal' },
-    { id: 'closed', name: 'Dossier clôturé', status: 'classified', priority: 'normal' }
-  ].map(row => ({ workspace_id: 'workspace_default', created_at: now, updated_at: now, created_by: 'dossier-ui-test', status: 'active', is_ephemeral: false, contract_target_count: 0, deleted_at: null, ...row }));
-  await page.addInitScript(() => {
-    localStorage.setItem('contribution_auth', JSON.stringify({ id: 'dossier-ui-test', username: 'admin', name: 'Test', workspaceId: 'workspace_default', role: 'admin', taskSessionToken: 'test-not-a-real-token' }));
-    localStorage.setItem('contribution_last_activity', String(Date.now()));
+const url = "http://127.0.0.1:5179/app/dossiers";
+const workspaceId = "workspace_default";
+const fixtures = [
+  ["art", "Artibonite · Nouveau draft", "#4059ce"],
+  ["west", "Renouvellement Ouest", "#087b71"],
+  ["central", "Administration centrale", "#c9742f"],
+  ["nord", "Direction du Nord", "#8257cc"],
+  ["south", "Santé · Grand’Anse", "#3577ba"],
+  ["personnel", "Personnel contractuel", "#c55772"],
+  ["class", "Clôturé en 2020", "#8257cc"]
+];
+
+async function setup(page: Page, role = "admin") {
+  const actor = { id: "dossier-ui-test", workspaceId, username: "test", name: "Marie Jean", role, taskSessionToken: "fixture" };
+  const folders = fixtures.map(([id,name,color], i) => ({
+    id, workspaceId, name, color, status: id === "class" ? "classified" : "active", priority:"normal",
+    createdBy:i%2?"other":actor.id, createdAt:"2019-12-10", updatedAt:"2020-01-0"+(7-i), deadlineDate:"2027-01-18"
+  }));
+  const people = ["Joëlle Léger", "Gabriel François", "Arthur Michel", "Anna Benoît", "Carine Roux", "Patrick Petit", "Marie Jean", "Eddy Pierre"];
+  const contracts = folders.flatMap((folder, n) => people.slice(0,n===3?8:5).map((person,i) => ({
+    id: folder.id+i, workspaceId, createdBy:actor.id, dossierId:folder.id, firstName:person.split(" ")[0], lastName:person.split(" ")[1],
+    createdAt:"2026-09-0"+(9-i), updatedAt:"2026-10-05", nif:String(1234567800+n*10+i),
+    position:["Secrétaire","Technicien","Archiviste","Réceptionniste","Comptable","Chauffeur","Comptable","Agent"][i],
+    status:i%3===2?"correction":i%2?"imprime":"final", salaryNumber:32000, durationMonths:6, annee_fiscale:getFiscalYearForDate(new Date())
+  })));
+  await page.addInitScript(({actor,folders,contracts}) => {
+    Object.defineProperty(navigator, "onLine", { get: () => false });
+    localStorage.setItem("contribution_auth", JSON.stringify(actor));
+    localStorage.setItem("contribution_last_activity", String(Date.now()));
+    if (!sessionStorage.getItem("seeded")) {
+      localStorage.setItem("contribution_local_db", JSON.stringify({dossiers:folders,contracts}));
+      sessionStorage.setItem("seeded","1");
+    }
+  }, {actor,folders,contracts});
+  await page.route("**/*.supabase.co/**", route => route.abort("internetdisconnected"));
+  await page.goto(url);
+  await expect(page.getByRole("heading", { name:"Dossiers", exact:true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Mes dossiers", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".dx-row")).toHaveCount(3);
+  await page.getByRole("button", { name: "Tous les dossiers", exact: true }).click();
+}
+
+const open = (page: Page, name: string) => page.getByRole("button",{name:"Ouvrir "+name,exact:true}).click();
+const fits = async (page: Page) => {
+  const bad = await page.locator(".dx-page, .dx-tools, .dx-creator, .dx-creator button, .dx-split, .dx-detail, .dx-book, .dx-totals, .dc-panel, .dossiers-dialog").evaluateAll(nodes =>
+    nodes.filter(node => node.scrollWidth > node.clientWidth + 2).map(node => node.className));
+  expect(bad).toEqual([]);
+};
+
+test("shared view, persistent personal stars, global search and two-pane layout", async ({page}, info) => {
+  await page.setViewportSize({width:1440,height:940});
+  await setup(page);
+  await expect(page.locator(".dx-row")).toHaveCount(6);
+  const book = page.locator(".dx-book");
+  await book.getByLabel("Ajouter aux favoris · Artibonite", {exact:false}).click();
+  await book.getByLabel("Ajouter aux favoris · Renouvellement", {exact:false}).click();
+  await open(page,"Direction du Nord");
+  await expect(page.locator(".dx-summary h2")).toHaveText("Direction du Nord");
+  await expect(page.locator(".dc-rows li")).toHaveCount(6);
+  await page.reload();
+  await expect(page.locator(".dx-case")).toHaveCount(2);
+  await expect(page.locator(".dx-case .dx-open").first()).toHaveCSS("background-image", /linear-gradient/);
+  await expect(page.locator(".dx-summary h2")).toHaveText("Direction du Nord");
+  await expect(page.locator(".dc-rows li")).toHaveCount(6);
+  await page.screenshot({path:info.outputPath("desktop.png")});
+  await page.getByLabel("Filtrer les contrats").selectOption("remaining");
+  await expect(page.locator(".dc-rows li")).toHaveCount(2);
+  await open(page,"Renouvellement Ouest");
+  await expect(page.getByLabel("Filtrer les contrats")).toHaveValue("all");
+  await page.getByRole("searchbox",{name:"Rechercher un dossier"}).fill("cloture");
+  await expect(book.getByText("Clôturé en 2020")).toBeVisible();
+  await expect(page.locator(".dx-summary")).toContainText("Classé");
+  await expect(page.getByRole("button",{name:"Rouvrir"})).toBeVisible();
+  await page.getByRole("button",{name:/En cours/}).click();
+  for (const width of [1280,1024,970,820,768,681,561,560,390,360,320]) {
+    await page.setViewportSize({width,height:860});
+    await expect(book).toBeVisible();
+    await fits(page);
+    if (width<=960) await expect.poll(() => page.locator(".sidebar-label:visible").evaluateAll(labels =>
+      labels.filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.textContent)), { message:"Navigation à "+width+" px" }).toEqual([]);
+    if (width===390 || width===970) await page.screenshot({path:info.outputPath("list-"+width+".png"),animations:"disabled"});
+  }
+  await open(page,"Direction du Nord");
+  await expect(book).toHaveCount(0);
+  await page.getByLabel("Dossier suivant").click();
+  await expect(page.locator(".dx-summary h2")).toHaveText("Santé · Grand’Anse");
+  await fits(page);
+  await page.getByLabel("Dossier précédent").click();
+  await expect(page.locator(".dx-summary h2")).toHaveText("Direction du Nord");
+  await page.setViewportSize({width:390,height:844});
+  await page.screenshot({path:info.outputPath("mobile-detail.png")});
+  await page.getByRole("button",{name:"Dossiers",exact:true}).click();
+  await expect(book).toBeVisible();
+});
+
+test("filters favorites, details and counts by creator offline and remembers the choice", async ({page}, info) => {
+  await page.setViewportSize({ width: 1440, height: 940 });
+  await setup(page);
+  const filter = page.getByRole("group", { name: "Filtrer par créateur" });
+  const mine = filter.getByRole("button", { name: "Mes dossiers" });
+  const all = filter.getByRole("button", { name: "Tous les dossiers" });
+  const byUser = filter.getByRole("button", { name: "Par utilisateur" });
+  const dialog = page.getByRole("dialog", { name: "Créateur du dossier" });
+  const book = page.locator(".dx-book");
+  const counts = (active: number, classified: number) =>
+    expect(page.locator(".dx-tabs button span")).toHaveText([String(active), String(classified)]);
+  await expect(all).toHaveAttribute("aria-pressed", "true");
+  await book.getByLabel(/Ajouter aux favoris · Artibonite/).click();
+  await book.getByLabel(/Ajouter aux favoris · Renouvellement/).click();
+  await open(page, "Direction du Nord");
+  await mine.click();
+  await expect(mine).toHaveAttribute("aria-pressed", "true");
+  await counts(3, 1);
+  await expect(page.locator(".dc-rows li")).toHaveCount(5);
+  await page.screenshot({ path: info.outputPath("mine-desktop.png"), animations: "disabled" });
+  await expect(book.locator(".dx-case")).toHaveText([/Artibonite/]);
+  await expect(book.locator(".dx-row")).toHaveCount(2);
+  await expect(page.locator(".dx-summary h2")).toContainText("Artibonite");
+  await fits(page);
+
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.screenshot({ path: info.outputPath("mine-mobile.png"), animations: "disabled" });
+  await byUser.click();
+  await expect(dialog.getByRole("button", { name: /Marie Jean/ })).toBeVisible();
+  const other = dialog.getByRole("button", { name: /^Utilisateur\s+/i });
+  await expect(other).toBeVisible();
+  await fits(page);
+  await page.screenshot({ path: info.outputPath("mobile-creator.png"), animations: "disabled" });
+  await other.click();
+  await expect(byUser).toHaveAttribute("aria-pressed", "true");
+  await expect(byUser).toContainText("Utilisateur");
+  await page.reload();
+  await expect(byUser).toHaveAttribute("aria-pressed", "true");
+  await expect(byUser).toContainText("Utilisateur");
+  await counts(3, 0);
+  await expect(book.locator(".dx-case")).toHaveText([/Renouvellement Ouest/]);
+  await expect(book.locator(".dx-row")).toHaveText([/Direction du Nord/, /Personnel contractuel/]);
+  await fits(page);
+  await open(page,"Direction du Nord");
+  await expect(page.locator(".dx-summary h2")).toHaveText("Direction du Nord");
+  await expect(filter.getByRole("button")).toHaveCount(3);
+  await page.screenshot({ path: info.outputPath("by-user-mobile.png"), animations: "disabled" });
+  await expect(mine).toBeVisible();
+  await expect(byUser).toBeVisible();
+  await expect(all).toBeVisible();
+  await fits(page);
+  await all.click();
+  await expect(page.locator(".dx-summary h2")).toHaveText("Direction du Nord");
+  await page.getByRole("button", { name: "Dossiers", exact: true }).click();
+  await page.reload();
+  await expect(all).toHaveAttribute("aria-pressed", "true");
+  await counts(6, 1);
+  await expect(book.locator(".dx-case")).toHaveCount(2);
+  await fits(page);
+});
+
+test("manually closing and reopening a dossier preserves its contracts", async ({page}) => {
+  await setup(page);
+  await open(page,"Direction du Nord");
+  await page.getByRole("button",{name:"Actions du dossier"}).click();
+  await page.getByRole("button",{name:"Classer",exact:true}).click();
+  await expect(page.locator(".dx-summary")).toContainText("Classé");
+  await page.reload();
+  await expect(page.locator(".dx-totals")).toContainText("8Contrats");
+  await expect(page.locator(".dc-rows input")).toHaveCount(0);
+  await page.getByRole("button",{name:"Rouvrir",exact:true}).click();
+  await expect(page.locator(".dx-summary")).toContainText("En cours");
+  await expect(page.locator(".dx-totals")).toContainText("8Contrats");
+  await expect(page.locator(".dc-rows")).toContainText("Joëlle Léger");
+});
+
+test("creates nested folders offline, keeps the original assignments, and moves only an explicit selection", async ({page},info) => {
+  await page.setViewportSize({width:1440,height:1060});
+  await setup(page);
+  await page.locator(".dx-book").getByLabel("Ajouter aux favoris · Artibonite", {exact:false}).click();
+  await page.locator(".dx-book").getByLabel("Ajouter aux favoris · Renouvellement", {exact:false}).click();
+  await open(page,"Direction du Nord");
+  await expect(page.locator(".dx-totals")).toContainText("8Contrats");
+  for (const name of ["Pôle médical","Cap-Haïtien"]) {
+    await page.getByRole("button",{name:"Nouveau sous-dossier"}).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByLabel("Nom du dossier")).toBeFocused();
+    await dialog.getByLabel("Nom du dossier").fill(name);
+    await dialog.getByLabel("Émeraude").check();
+    await dialog.getByRole("button",{name:"Créer le sous-dossier"}).click();
+    await expect(page.locator(".dx-summary h2")).toHaveText(name);
+    await expect(page.locator(".dc-empty")).toHaveText("Aucun contrat");
+  }
+  await page.reload();
+  const path = page.getByRole("navigation",{name:"Dossiers parents"});
+  await expect(path).toContainText("Pôle médical");
+  await path.getByRole("button",{name:"Direction du Nord"}).click();
+  await expect(page.locator(".dx-totals")).toContainText("8Contrats");
+  await expect(page.locator(".dc-rows li")).toHaveCount(6);
+  await expect(page.locator(".dx-children")).toContainText("Pôle médical");
+  await page.screenshot({path:info.outputPath("hierarchy.png")});
+  const actions = page.getByRole("button",{name:"Actions du dossier"});
+  await actions.click();
+  await expect(page.getByRole("button",{name:"Supprimer le dossier"})).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(actions).toBeFocused();
+  await page.locator(".dc-panel input[type=checkbox]").first().check();
+  await page.getByRole("button",{name:"Page suivante"}).click();
+  await page.locator(".dc-panel input[type=checkbox]").first().check();
+  await page.getByRole("button",{name:"Déplacer",exact:true}).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("searchbox").fill("cap-haitien");
+  await dialog.getByRole("button",{name:/Direction du Nord \/ Pôle médical \/ Cap-Haïtien/}).click();
+  await expect(page.locator(".dx-totals")).toContainText("6Contrats");
+  await open(page,"Direction du Nord / Pôle médical / Cap-Haïtien");
+  await expect(page.locator(".dc-rows li")).toHaveCount(2);
+  await page.reload();
+  await expect(page.locator(".dc-rows li")).toHaveCount(2);
+  await expect(page.locator(".dc-rows")).toContainText("Joëlle Léger");
+  await expect(page.locator(".dc-rows")).toContainText("Marie Jean");
+});
+
+test("reader can navigate without editing, even on a phone", async ({page}) => {
+  await page.setViewportSize({width:390,height:844});
+  await setup(page,"reader");
+  await expect(page.getByRole("button",{name:"Nouveau dossier"})).toHaveCount(0);
+  await open(page,"Direction du Nord");
+  await expect(page.locator(".dc-rows li")).toHaveCount(6);
+  await expect(page.locator(".dc-rows input,.dx-actions [aria-label='Nouveau sous-dossier']")).toHaveCount(0);
+  await page.getByLabel("Actions du dossier").click();
+  await expect(page.getByRole("button",{name:"Modifier",exact:true})).toHaveCount(0);
+  await fits(page);
+});
+
+test.describe("touch", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+  test("opens a favorite, creates a child and navigates back to the parent", async ({ page }, info) => {
+    await setup(page);
+    const book = page.locator(".dx-book");
+    await book.getByLabel("Ajouter aux favoris · Artibonite", { exact: false }).tap();
+    await book.getByLabel("Ajouter aux favoris · Renouvellement", { exact: false }).tap();
+    await expect(book.locator(".dx-case")).toHaveCount(2);
+    await fits(page);
+    await page.screenshot({ path: info.outputPath("touch.png"), animations: "disabled" });
+    await book.getByRole("button", { name: "Ouvrir Renouvellement Ouest" }).tap();
+    await page.getByRole("button", { name: "Nouveau sous-dossier" }).tap();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("Nom du dossier").fill("Équipe 1");
+    await page.setViewportSize({ width: 320, height: 640 });
+    await fits(page);
+    await dialog.getByRole("button", { name: "Créer le sous-dossier" }).tap();
+    await expect(page.locator(".dx-summary h2")).toHaveText("Équipe 1");
+    await page.getByRole("navigation", { name: "Dossiers parents" }).getByRole("button").tap();
+    await expect(page.locator(".dx-children")).toContainText("Équipe 1");
+    await expect(page.locator(".dc-rows li")).toHaveCount(5);
+    await fits(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.screenshot({ path: info.outputPath("touch-subfolder.png"), animations: "disabled" });
   });
-  // All remote application requests are fixtures; no user data is changed.
-  await page.route('**/*.supabase.co/**', async route => {
-    const path = new URL(route.request().url()).pathname;
-    const body = path.endsWith('/app_users') ? { role: 'admin' } : path.endsWith('/dossiers') ? entries : [];
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body), headers: { 'content-range': `0-${Array.isArray(body) ? Math.max(0, body.length - 1) : 0}/${Array.isArray(body) ? body.length : 1}` } });
-  });
-  await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.goto('http://127.0.0.1:5179/app/contrats');
-  const search = page.getByRole('searchbox', { name: 'Rechercher par nom, NIF ou NINU' });
-  await search.fill('Camille');
-  await page.getByRole('button', { name: 'Dossiers', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Dossiers', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: /Mes dossiers/ })).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('.dossiers-row')).toHaveCount(0);
-  await page.getByRole('button', { name: /Autres dossiers/ }).click();
-  await expect(page.locator('.dossiers-row')).toHaveCount(4);
-  await page.screenshot({ path: '/tmp/contribution-dossiers-desktop.png', fullPage: true });
-  await page.getByRole('searchbox', { name: 'Rechercher un dossier' }).fill('renouvellements');
-  await expect(page.locator('.dossiers-row')).toHaveCount(1);
-  await page.getByRole('button', { name: 'Effacer la recherche' }).click();
-  const detailButton = page.getByRole('button', { name: 'Détails de Campagne de recrutement — Santé' });
-  await detailButton.click();
-  const detail = page.getByRole('dialog');
-  await expect(detail).toBeVisible();
-  await page.screenshot({ path: '/tmp/contribution-dossiers-details.png' });
-  await page.keyboard.press('Escape');
-  await expect(detail).toHaveCount(0);
-  await expect(detailButton).toBeFocused();
-  await page.getByRole('button', { name: 'Nouveau dossier', exact: true }).click();
-  const dialog = page.getByRole('dialog');
-  await expect(dialog.getByLabel('Nom du dossier')).toBeFocused();
-  await dialog.getByText('Planification et détails').click();
-  await page.screenshot({ path: '/tmp/contribution-dossiers-form.png' });
-  await page.keyboard.press('Escape');
-  await expect(dialog).toHaveCount(0);
-  await page.setViewportSize({ width: 390, height: 844 });
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await expect(page.getByRole('button', { name: 'Nouveau dossier', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /Autres dossiers/ })).toBeVisible();
-  await page.screenshot({ path: '/tmp/contribution-dossiers-mobile.png', fullPage: true });
-  await detailButton.click();
-  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-  await page.screenshot({ path: '/tmp/contribution-dossiers-details-mobile.png' });
-  await dialog.getByRole('button', { name: 'Modifier', exact: true }).click();
-  await expect(dialog.getByLabel('Nom du dossier')).toHaveValue('Campagne de recrutement — Santé');
-  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-  await page.screenshot({ path: '/tmp/contribution-dossiers-form-mobile.png' });
-  await page.keyboard.press('Escape');
-  await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Ouvrir les contrats de Campagne de recrutement — Santé' }).click();
-  await expect(page.locator('.dossiers-workspace')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Tous les contrats', exact: true })).toBeVisible();
-  await expect(page.getByText('Dossier: Campagne de recrutement — Santé')).toBeVisible();
-  await page.goBack();
-  await expect(page.getByRole('button', { name: /Autres dossiers/ })).toHaveAttribute('aria-pressed', 'true');
-  await page.goBack();
-  await expect(search).toHaveValue('Camille');
 });

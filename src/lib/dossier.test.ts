@@ -1,55 +1,33 @@
 import { describe, expect, it } from "vitest";
 import type { Dossier } from "../data/types";
-import { getUserDossierGroups } from "./dossier";
+import { dossierTrail, getDossierPath, getDossierColor, getDossierActivityDate } from "./dossier";
 
-const now = new Date("2026-09-29T12:00:00Z");
-const dossier = (id: string, createdBy?: string | null, overrides: Partial<Dossier> = {}): Dossier => ({
-  id, name: id, workspaceId: "workspace", createdBy, status: "active",
-  isEphemeral: false, priority: "normal", contractTargetCount: 0,
-  createdAt: now.toISOString(), updatedAt: now.toISOString(), ...overrides
+const dossier = (id: string, parentId?: string): Dossier => ({
+  id, name: id, workspaceId: "w", status: "active", parentId, isEphemeral: false, priority: "normal",
+  contractTargetCount: 0, createdAt: "2020-01-01", updatedAt: ""
 });
 
-describe("personal dossier groups", () => {
-  it("shows only the current user's active dossiers directly and preserves every dossier once", () => {
-    const items = [
-      dossier("mine", "me"), dossier("shared", "other"), dossier("legacy", null),
-      dossier("archived-mine", "me", { updatedAt: "2026-01-01" }),
-      dossier("archived-other", "other", { updatedAt: "2026-01-01" }),
-      dossier("classified", "me", { status: "classified", updatedAt: "2026-01-01" })
-    ];
-    const groups = getUserDossierGroups(items, "me", {}, now);
-    expect(groups.active.map(item => item.id)).toEqual(["mine"]);
-    expect(groups.others.map(item => item.id)).toEqual(["shared", "legacy"]);
-    expect(groups.archived.map(item => item.id)).toEqual(["archived-mine", "archived-other"]);
-    expect(groups.classified.map(item => item.id)).toEqual(["classified"]);
-    expect(Object.values(groups).flat()).toHaveLength(items.length);
-    expect(getUserDossierGroups(items, "other", {}, now).active.map(item => item.id)).toEqual(["shared"]);
+describe("dossier paths", () => {
+  it("uses the complete path, even below a classified parent", () => {
+    const list = [dossier("Service", "Nord"), dossier("Équipe", "Service"), { ...dossier("Nord"), status: "classified" as const }];
+    expect(getDossierPath(list, "Équipe")).toBe("Nord / Service / Équipe");
+    expect(getDossierPath(list, "Nord")).toBe("Nord");
+    expect(getDossierPath(list, "unknown")).toBe("");
   });
-
-  it("does not treat dossiers with an unknown creator as personal without a session", () => {
-    const items = [dossier("unknown"), dossier("mine", "me")];
-    const groups = getUserDossierGroups(items, undefined, {}, now);
-    expect(groups.active).toEqual([]);
-    expect(groups.others).toEqual(items);
+  it("tolerates partly synchronized hierarchies without leaving the workspace", () => {
+    const list = [dossier("A","B"), dossier("B","A"), dossier("C","missing"),
+      dossier("D","E"), { ...dossier("E"), workspaceId: "other" }];
+    const index = new Map(list.map(d => [d.id,d]));
+    expect(dossierTrail(index,"A").map(d => d.id)).toEqual(["B","A"]);
+    expect(getDossierPath(list, "C")).toBe("C");
+    expect(getDossierPath(list, "D")).toBe("D");
   });
-});
-
-it("highlights legacy dossiers only for authors of their contracts", () => {
-  const items = [dossier("legacy-mine", null), dossier("legacy-other"), dossier("empty"),
-    dossier("known-other", "other"), dossier("known-mine", "me"),
-    dossier("old", null, { updatedAt: "2026-01-01" }),
-    dossier("classified", null, { status: "classified" })];
-  const metrics = {
-    "legacy-mine": { authorIds: ["other", "me"] },
-    "legacy-other": { authorIds: ["other"] },
-    "known-other": { authorIds: ["me"] },
-    old: { authorIds: ["me"] }, classified: { authorIds: ["me"] }
-  };
-  const groups = getUserDossierGroups(items, "me", metrics, now);
-  expect(groups.active.map(item => item.id)).toEqual(["legacy-mine", "known-mine"]);
-  expect(groups.others.map(item => item.id)).toEqual(["legacy-other", "empty", "known-other"]);
-  expect(groups.archived.map(item => item.id)).toEqual(["old"]);
-  expect(groups.classified.map(item => item.id)).toEqual(["classified"]);
-  expect(getUserDossierGroups(items, "other", metrics, now).active.map(item => item.id))
-    .toEqual(["legacy-mine", "legacy-other", "known-other"]);
+  it("does not rewrite legacy values to display or sort them", () => {
+    const old = Object.freeze(dossier("Ancien"));
+    expect(getDossierColor(old)).toMatch(/^#[0-9a-f]{6}$/);
+    expect(getDossierColor({ ...old, name: "Renommé" })).toBe(getDossierColor(old));
+    expect(getDossierColor({ ...old, color: "#abcdef" })).toBe("#abcdef");
+    expect(getDossierActivityDate(old)?.toISOString()).toBe("2020-01-01T00:00:00.000Z");
+    expect(old).not.toHaveProperty("color");
+  });
 });

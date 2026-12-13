@@ -1,11 +1,14 @@
-import { FormEvent, useState } from "react";
+import { FormEvent, useMemo, useState } from "react";
 import { Dossier } from "../../data/types";
+import { dossierColors, dossierTrail, getDossierColor, normalizeDossierName } from "../../lib/dossier";
 import { useCreateDossier, useUpdateDossier } from "./dossiersApi";
 import { DossierDialog } from "./DossierDialog";
 
-export function DossierForm({ workspaceId, dossier, onClose, onSaved }: {
+export function DossierForm({ workspaceId, dossier, dossiers, parentId, onClose, onSaved }: {
   workspaceId: string;
   dossier?: Dossier;
+  dossiers?: Dossier[];
+  parentId?: string | null;
   onClose: () => void;
   onSaved: (dossier: Dossier) => void;
 }) {
@@ -13,6 +16,15 @@ export function DossierForm({ workspaceId, dossier, onClose, onSaved }: {
   const update = useUpdateDossier();
   const busy = create.isPending || update.isPending;
   const [name, setName] = useState(dossier?.name ?? "");
+  const [parent, setParent] = useState(dossier?.parentId ?? parentId ?? "");
+  const [color, setColor] = useState<string>(() => dossier ? getDossierColor(dossier) : dossierColors[(dossiers?.length ?? 0) % dossierColors.length][0]);
+  const parents = useMemo(() => {
+    const items = (dossiers ?? []).filter(d => d.workspaceId === workspaceId && !d.deletedAt);
+    const index = new Map(items.map(d => [d.id, d]));
+    return items.filter(d => d.status !== "classified")
+      .map(d => ({ id: d.id, path: dossierTrail(index, d.id).map(item => item.name).join(" / ") }))
+      .sort((a, b) => a.path.localeCompare(b.path, "fr", { numeric: true }));
+  }, [dossiers, workspaceId]);
   const [deadline, setDeadline] = useState(dossier?.deadlineDate ?? "");
   const [priority, setPriority] = useState(dossier?.priority ?? "normal");
   const [target, setTarget] = useState(String(dossier?.contractTargetCount || ""));
@@ -27,38 +39,64 @@ export function DossierForm({ workspaceId, dossier, onClose, onSaved }: {
     event.preventDefault();
     if (busy || !workspaceId) return;
     if (!name.trim()) { setError("Le nom du dossier est obligatoire."); return; }
+    const normalizedName = normalizeDossierName(name);
+    if (dossiers?.some(d => d.workspaceId === workspaceId && !d.deletedAt && d.id !== dossier?.id &&
+      normalizeDossierName(d.name).toLocaleLowerCase("fr") === normalizedName.toLocaleLowerCase("fr"))) {
+      setError("Un dossier avec ce nom existe déjà.");
+      return;
+    }
+    if (!dossier && parent && !parents.some(p => p.id === parent)) {
+      setError("Le dossier parent n’est plus disponible.");
+      return;
+    }
     setError("");
     const input = {
-      workspaceId, name: name.trim(), deadlineDate: deadline || null, priority,
+      workspaceId, name: normalizedName, deadlineDate: deadline || null, priority,
+      ...(!dossier || color !== getDossierColor(dossier) ? { color } : {}),
       contractTargetCount: Number(target) || 0, defaultDurationMonths: duration ? Number(duration) : null,
       focalPoint: focalPoint.trim() || null, roadmapSheetNumber: roadmap.trim() || null,
       comment: comment.trim() || null, isEphemeral: ephemeral
     };
     try {
-      const saved = dossier ? await update.mutateAsync({ ...input, id: dossier.id }) : await create.mutateAsync(input);
+      const saved = dossier ? await update.mutateAsync({ ...input, id: dossier.id })
+        : await create.mutateAsync({ ...input, parentId: parent || null });
       onSaved(saved);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Impossible d’enregistrer le dossier.");
     }
   }
 
-  return <DossierDialog title={dossier ? "Modifier le dossier" : "Nouveau dossier"} onClose={onClose} busy={busy}>
+  return <DossierDialog title={dossier ? "Modifier le dossier" : parentId ? "Nouveau sous-dossier" : "Nouveau dossier"} onClose={onClose} busy={busy}>
     <form onSubmit={submit}>
       <fieldset className="dossiers-form-body" disabled={busy}>
         <label className="dossiers-field dossiers-field-full">Nom du dossier
           <input className="input" data-autofocus required value={name} onChange={e => setName(e.target.value)} />
         </label>
-        <label className="dossiers-field">Échéance
-          <input className="input" type="date" value={deadline} onChange={e => setDeadline(e.target.value)} />
-        </label>
-        <label className="dossiers-field">Priorité
-          <select className="select" value={priority} onChange={e => setPriority(e.target.value as Dossier["priority"])}>
-            <option value="normal">Normale</option><option value="urgence">Urgente</option>
+        <div role="radiogroup" aria-label="Couleur du dossier" className="dossiers-colors dossiers-field-full">
+          {dossierColors.map(([value, label]) => <label key={value} style={{ color: value }}>
+            <input type="radio" name="dossier-color" aria-label={label} checked={color === value} onChange={() => setColor(value)} />
+          </label>)}
+        </div>
+        {!dossier && parents.length > 0 && parentId === undefined && <label className="dossiers-field dossiers-field-full">Dossier parent
+          <select className="select" value={parent} onChange={e => setParent(e.target.value)}>
+            <option value="">À la racine</option>
+            {parents.map(p => <option key={p.id} value={p.id}>{p.path}</option>)}
           </select>
-        </label>
-        <details className="dossiers-form-options dossiers-field-full" open={dossier ? true : undefined}>
-          <summary>Planification et détails <span className="material-symbols-rounded" aria-hidden="true">expand_more</span></summary>
+        </label>}
+        {!dossier && parentId && <div className="dossiers-parent-path dossiers-field-full">
+          <span className="material-symbols-rounded" aria-hidden="true">folder</span>{parents.find(p => p.id === parentId)?.path}
+        </div>}
+        <details className="dossiers-form-options dossiers-field-full" open={Boolean(dossier)}>
+          <summary>Options avancées <span className="material-symbols-rounded" aria-hidden="true">expand_more</span></summary>
           <div className="dossiers-form-grid">
+            <label className="dossiers-field">Échéance
+              <input className="input" type="date" value={deadline} onChange={e => setDeadline(e.target.value)} />
+            </label>
+            <label className="dossiers-field">Priorité
+              <select className="select" value={priority} onChange={e => setPriority(e.target.value as Dossier["priority"])}>
+                <option value="normal">Normale</option><option value="urgence">Urgente</option>
+              </select>
+            </label>
             <label className="dossiers-field">Objectif de contrats
               <input className="input" type="number" min="0" step="1" value={target} onChange={e => setTarget(e.target.value)} />
             </label>
@@ -84,7 +122,7 @@ export function DossierForm({ workspaceId, dossier, onClose, onSaved }: {
       <footer className="dossiers-dialog-footer">
         <button type="button" className="btn btn-outline" disabled={busy} onClick={onClose}>Annuler</button>
         <button type="submit" className="btn btn-primary" disabled={busy || !workspaceId}>
-          {busy ? "Enregistrement…" : dossier ? "Enregistrer" : "Créer le dossier"}
+          {busy ? "Enregistrement…" : dossier ? "Enregistrer" : parent ? "Créer le sous-dossier" : "Créer le dossier"}
         </button>
       </footer>
     </form>

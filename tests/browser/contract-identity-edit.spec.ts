@@ -92,6 +92,7 @@ async function prepareIdentityFixture(page: Page) {
   await page.evaluate(async ({ identity, contracts, minister }) => {
     const { initializeLocalDb, loadDb, saveDb, flushLocalDbWrites } = await import('/src/data/local/localDb.ts');
     const { cacheMinisters } = await import('/src/features/settings/ministersCache.ts');
+    const { cacheSalaryGrid } = await import('/src/features/salary-grid/salaryGridCache.ts');
     localStorage.setItem('contribution_auth', JSON.stringify({ id: 'identity-editor', username: 'admin', name: 'Test',
       workspaceId: 'workspace_default', role: 'admin', taskSessionToken: 'fixture-only' }));
     localStorage.setItem('contribution_last_activity', String(Date.now()));
@@ -99,6 +100,8 @@ async function prepareIdentityFixture(page: Page) {
     localStorage.setItem('identity-fixture-offline', '1');
     await initializeLocalDb();
     cacheMinisters({ ministers: [minister], currentMinisterId: minister.id });
+    cacheSalaryGrid([{ id: 'comptable', masculine: 'Comptable', feminine: 'Comptable', category: 'Administration',
+      jobType: 'Universitaire', salaries: [35000, 45000, 55000], aliases: [], source: '', sourceRows: [], notes: '', active: true, version: 1 }]);
     const person = { id: identity.nif, workspaceId: identity.workspace_id, nif: identity.nif, ninu: identity.ninu,
       firstName: identity.prenom, lastName: identity.nom, gender: identity.sexe, address: identity.adresse,
       phone: identity.telephone, createdAt: identity.created_at, updatedAt: identity.updated_at,
@@ -151,6 +154,29 @@ async function editContract(page: Page, changes: { nif?: string; ninu?: string; 
   }
   await expect(page).toHaveURL(`http://127.0.0.1:5179/app/contrats/${contractId}`);
 }
+
+test('une correction du NIF sur la carte garde la même personne et les contrats liés', async ({ page }) => {
+  const fixture = await prepareIdentityFixture(page);
+  await page.goto('http://127.0.0.1:5179/app/contrats');
+  const card = page.locator('.contracts-row').first();
+  await card.getByText(originalNif, { exact: true }).dblclick();
+  const nif = card.getByRole('textbox', { name: 'NIF', exact: true });
+  await nif.fill('12345');
+  const save = card.getByRole('button', { name: 'Valider' });
+  await save.click();
+  await expect(card.getByRole('alert')).toContainText('NIF');
+  await nif.fill('2345678901');
+  await save.click();
+  await expect(card.getByText('234-567-890-1', { exact: true })).toBeVisible();
+  await card.getByRole('button', { name: 'Voir le contrat' }).click();
+  await expect(page.locator('.contract-document')).toContainText('234-567-890-1');
+  await fixture.synchronize();
+  expect(fixture.identities).toHaveLength(1);
+  expect(fixture.identities[0]).toMatchObject({ nif: '234-567-890-1', ninu: originalNinu, telephone: '37000000' });
+  for (const row of fixture.contracts) {
+    expect(row).toMatchObject({ nif: '234-567-890-1', titre: 'Comptable', salaire_en_chiffre: 35000 });
+  }
+});
 
 test('renames the existing NIF, preserves NINU and saves contract edits despite the server cascade clock', async ({ page }) => {
   const fixture = await prepareIdentityFixture(page);

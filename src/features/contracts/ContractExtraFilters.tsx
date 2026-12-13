@@ -1,8 +1,13 @@
-import { useMemo } from "react";
-import { MultiSelectDropdown } from "../../app/components/MultiSelectDropdown";
+import { useMemo, useState } from "react";
+import { Banknote, Bell, Ban, Building2, FileText, MessageSquareText, Paperclip, Search, Users, VenusAndMars, type LucideIcon } from "lucide-react";
+import type { ContractListParams } from "../../data/types";
+import { ContractFilterBar, type FilterItem } from "./ContractFilterBar";
+import type { SalaryGridEntry } from "../salary-grid/salaryGrid";
+import { ContractSalaryFilter } from "./ContractSalaryFilter";
+import { MultiSelectOptions, type MultiSelectOptionsProps } from "../../app/components/MultiSelectDropdown";
 import { alertDocuments } from "./contractAlertDocuments";
 import {
-  alertReasons, categoryKey, reasonLabels, salaryBounds, type ExtraFilters
+  alertReasons, categoryKey, reasonLabels, type ExtraFilters
 } from "./contractFilterCriteria";
 
 export function extraFilterChips(filters: ExtraFilters) {
@@ -10,6 +15,7 @@ export function extraFilterChips(filters: ExtraFilters) {
   const { gender, comment, alerts, documents, reasons, restrictions, categories, salaryMode, minimum, maximum } = filters;
   const summary = (values: string[], plural: string) => values.length > 1 ? values.length + " " + plural : values[0];
   if (gender) chips.push({ label: gender, clear: { gender: "" } });
+  if (filters.files) chips.push({ label: filters.files === "with" ? "Avec fichiers" : "Sans fichier", clear: { files: "" } });
   if (comment.trim()) chips.push({ label: "Commentaire · " + comment.trim(), clear: { comment: "" } });
   if (alerts) chips.push({
     label: alerts === "without" ? "Sans alerte" : ["Avec alerte", summary(documents, "pièces"),
@@ -29,73 +35,126 @@ export function extraFilterChips(filters: ExtraFilters) {
   return chips;
 }
 
+export function multiFilter(icon: LucideIcon, props: MultiSelectOptionsProps, disabled = false): FilterItem {
+  const { label, selectedValues, getOptionLabel, onChange } = props;
+  return {
+    label, icon, disabled,
+    value: selectedValues.map(value => getOptionLabel?.(value) ?? value).join(", "),
+    clear: () => onChange([]),
+    render: () => <MultiSelectOptions {...props} />
+  };
+}
+
 type Props = {
   filters: ExtraFilters;
   change: (patch: Partial<ExtraFilters>) => void;
   restrictionRows: { category: string }[];
   restrictionsReady: boolean;
-  gridReady: boolean;
+  contract: FilterItem[];
+  assignment: FilterItem[];
+  users: MultiSelectOptionsProps;
+  grid?: SalaryGridEntry[];
+  yearParams: ContractListParams;
 };
 
-export function ContractExtraFilters({ filters, change, restrictionRows, restrictionsReady, gridReady }: Props) {
-  const { gender, comment, alerts, documents, reasons, restrictions, categories, salaryMode, minimum, maximum } = filters;
-  const { invalidMin, invalidMax } = salaryBounds(filters);
-  const categoryOptions = useMemo(() => {
-    if (restrictions !== "with") return [];
-    const names = new Map(restrictionRows.map(row => [categoryKey(row.category), row.category]));
-    return [...names.values()].sort((a, b) => a.localeCompare(b, "fr"));
-  }, [restrictionRows, restrictions]);
+function Presence({ value, onChange, all = "Toutes" }: {
+  value: ExtraFilters["alerts"];
+  all?: string;
+  onChange: (value: ExtraFilters["alerts"]) => void;
+}) {
+  return <div className="filter-segments">
+    {(["", "with", "without"] as const).map((option, index) =>
+      <button key={option} type="button" aria-pressed={value === option} onClick={() => {
+        if (option !== value) onChange(option);
+      }}>{[all, "Avec", "Sans"][index]}</button>)}
+  </div>;
+}
 
+function AlertOptions({ filters, change }: Pick<Props, "filters" | "change">) {
+  const [tab, setTab] = useState<"Pièces" | "Motifs">("Pièces");
+  const { alerts, documents, reasons } = filters;
   return <>
-    <div className="contract-filter-field contract-filter-salary">
-      <label htmlFor="contracts-salary-mode">Salaire (HTG)</label>
-      <div className="contract-salary-fields">
-        <select id="contracts-salary-mode" value={salaryMode}
-          onChange={event => change({ salaryMode: event.target.value as ExtraFilters["salaryMode"], minimum: "", maximum: "" })}>
-          <option value="range">Intervalle</option>
-          <option value="exact">Montant exact</option>
-          <option value="outside" disabled={!gridReady}>Hors grille</option>
-        </select>
-        {salaryMode !== "outside" && <input inputMode="decimal" value={minimum} aria-invalid={invalidMin}
-          aria-label={salaryMode === "exact" ? "Salaire exact" : "Salaire minimum"}
-          placeholder={salaryMode === "exact" ? "Montant" : "Min."} onChange={event => change({ minimum: event.target.value })} />}
-        {salaryMode === "range" && <input inputMode="decimal" value={maximum} aria-invalid={invalidMax}
-          aria-label="Salaire maximum" placeholder="Max." onChange={event => change({ maximum: event.target.value })} />}
+    <Presence value={alerts} onChange={value => {
+      setTab("Pièces");
+      change({ alerts: value, documents: [], reasons: [] });
+    }} />
+    {alerts === "with" && <>
+      <div className="filter-tabs">
+        {(["Pièces", "Motifs"] as const).map(name => {
+          const count = name === "Pièces" ? documents.length : reasons.length;
+          return <button key={name} type="button" aria-label={name} aria-pressed={tab === name} onClick={() => setTab(name)}>
+            {name}{count > 0 && <span>{count}</span>}
+          </button>;
+        })}
       </div>
-    </div>
-    <label className="contract-filter-field">Commentaire
-      <input type="search" value={comment} placeholder="Rechercher…" autoComplete="off"
-        onChange={event => change({ comment: event.target.value })} />
-    </label>
-    <label className="contract-filter-field">Sexe
-      <select value={gender} onChange={event => change({ gender: event.target.value as ExtraFilters["gender"] })}>
-        <option value="">Tous</option><option>Femme</option><option>Homme</option>
-      </select>
-    </label>
-    <label className="contract-filter-field contract-filter-presence">Alertes
-      <select value={alerts} onChange={event => change({ alerts: event.target.value as ExtraFilters["alerts"], documents: [], reasons: [] })}>
-        <option value="">Toutes</option><option value="with">Avec alerte</option><option value="without">Sans alerte</option>
-      </select>
-    </label>
-    <label className="contract-filter-field contract-filter-presence">Restrictions
-      <select value={restrictions} disabled={!restrictionsReady && !restrictions}
-        onChange={event => change({ restrictions: event.target.value as ExtraFilters["restrictions"], categories: [] })}>
-        <option value="">Toutes</option><option value="with">Avec restriction</option><option value="without">Sans restriction</option>
-      </select>
-    </label>
-    {alerts === "with" && <div className="contract-filter-pair contract-filter-alerts">
-      <MultiSelectDropdown fullWidth label="Pièce" options={alertDocuments.map(doc => doc.name)}
-        selectedValues={documents} placeholder="Toutes les pièces" onChange={values => {
+      {tab === "Pièces" ? <MultiSelectOptions key="pieces" compactActions searchable={false}
+        label="Pièce" options={alertDocuments.map(doc => doc.name)} selectedValues={documents}
+        onChange={values => {
           const available = alertReasons(values);
           change({ documents: values, reasons: reasons.filter(code => available.includes(code)) });
-        }} />
-      <MultiSelectDropdown fullWidth label="Motif" options={alertReasons(documents)}
-        selectedValues={reasons} getOptionLabel={code => reasonLabels[code]} allOptionsLabel="Tous"
-        placeholder="Tous les motifs" onChange={values => change({ reasons: values })} />
-    </div>}
-    {restrictions === "with" && <div className="contract-filter-categories">
-      <MultiSelectDropdown fullWidth searchable label="Catégorie de restriction" options={categoryOptions}
-        selectedValues={categories} placeholder="Toutes les catégories" onChange={values => change({ categories: values })} />
-    </div>}
+        }} /> : <MultiSelectOptions key="motifs" compactActions label="Motif" options={alertReasons(documents)}
+          selectedValues={reasons} getOptionLabel={code => reasonLabels[code]} onChange={values => change({ reasons: values })} />}
+    </>}
   </>;
+}
+
+function RestrictionOptions({ filters, change, restrictionRows }: Pick<Props, "filters" | "change" | "restrictionRows">) {
+  const categories = useMemo(() => {
+    const names = new Map(restrictionRows.map(row => [categoryKey(row.category), row.category]));
+    return [...names.values()].sort((a, b) => a.localeCompare(b, "fr"));
+  }, [restrictionRows]);
+  return <>
+    <Presence value={filters.restrictions} onChange={value => change({ restrictions: value, categories: [] })} />
+    {filters.restrictions === "with" && <MultiSelectOptions compactActions searchable label="Catégorie de restriction"
+      options={categories} selectedValues={filters.categories} onChange={values => change({ categories: values })} />}
+  </>;
+}
+
+export function ContractExtraFilters({ filters, change, restrictionRows, restrictionsReady, contract, assignment, users, grid, yearParams }: Props) {
+  const chips = extraFilterChips(filters);
+  const value = (key: keyof ExtraFilters) => chips.find(chip => key in chip.clear)?.label;
+  return <ContractFilterBar shortcuts={[
+    { label: "Contrat", icon: FileText, items: contract },
+    { label: "Affectation", icon: Building2, items: assignment },
+    multiFilter(Users, users),
+    {
+      label: "Sexe", icon: VenusAndMars, value: filters.gender,
+      clear: () => change({ gender: "" }),
+      render: () => <div className="filter-segments">
+        {(["", "Femme", "Homme"] as const).map(gender => <button key={gender} type="button"
+          aria-pressed={filters.gender === gender} onClick={() => change({ gender })}>{gender || "Tous"}</button>)}
+      </div>
+    },
+    {
+      label: "Alertes", icon: Bell, value: value("alerts"),
+      clear: () => change({ alerts: "", documents: [], reasons: [] }),
+      render: () => <AlertOptions filters={filters} change={change} />
+    },
+    {
+      label: "Restrictions", icon: Ban, value: value("restrictions"), disabled: !restrictionsReady && !filters.restrictions,
+      clear: () => change({ restrictions: "", categories: [] }),
+      render: () => <RestrictionOptions filters={filters} change={change} restrictionRows={restrictionRows} />
+    },
+    {
+      label: "Salaire", icon: Banknote, value: value("salaryMode"),
+      clear: () => change({ salaryMode: "range", minimum: "", maximum: "" }),
+      render: () => <ContractSalaryFilter filters={filters} change={change} grid={grid} yearParams={yearParams} />
+    },
+    {
+      label: "Commentaire", icon: MessageSquareText, value: value("comment"),
+      clear: () => change({ comment: "" }),
+      render: close => <div className="contract-filter-field contract-comment-search">
+        <Search size={17} aria-hidden="true" />
+        <input id="contracts-comment-search" type="search" value={filters.comment} aria-label="Commentaire"
+          placeholder="Chercher un commentaire…" autoComplete="off"
+          onKeyDown={event => { if (event.key === "Enter" && !event.nativeEvent.isComposing) close(); }}
+          onChange={event => change({ comment: event.target.value })} />
+      </div>
+    },
+    {
+      label: "Fichiers", icon: Paperclip, value: value("files"),
+      clear: () => change({ files: "" }),
+      render: () => <Presence all="Tous" value={filters.files ?? ""} onChange={files => change({ files })} />
+    }
+  ]} />;
 }

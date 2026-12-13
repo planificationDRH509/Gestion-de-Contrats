@@ -1,54 +1,36 @@
-import { useDossierContractMetrics } from "./dossiersApi";
+import { useMemo } from "react";
+import type { Dossier } from "../../data/types";
+import { dossierTrail } from "../../lib/dossier";
 import { useAuth } from "../auth/auth";
-import { Dossier } from "../../data/types";
-import { getUserDossierGroups } from "../../lib/dossier";
+import { useDossierFavorites } from "./dossierFavorites";
 
-type DossierSelectOptionsProps = {
+export function useDossierChoices(dossiers: Dossier[]) {
+  const { user } = useAuth();
+  const { favorites } = useDossierFavorites(user?.workspaceId ?? "");
+  return useMemo(() => {
+    const index = new Map(dossiers.map(dossier => [dossier.id, dossier]));
+    const paths = dossiers.map(dossier => ({
+      dossier,
+      path: dossierTrail(index, dossier.id).map(item => item.name).join(" / "),
+      favorite: favorites.has(dossier.id)
+    })).sort((a, b) => a.path.localeCompare(b.path, "fr", { numeric: true, sensitivity: "base" }));
+    return [
+      { label: "Favoris", items: paths.filter(item => item.favorite && item.dossier.status !== "classified") },
+      { label: "En cours", items: paths.filter(item => !item.favorite && item.dossier.status !== "classified") },
+      { label: "Classés", items: paths.filter(item => item.dossier.status === "classified") }
+    ].filter(group => group.items.length);
+  }, [dossiers, favorites]);
+}
+
+export function DossierSelectOptions({ dossiers, emptyLabel = "Aucun dossier" }: {
   dossiers: Dossier[];
   emptyLabel?: string;
-};
-
-export function DossierSelectOptions({
-  dossiers,
-  emptyLabel = "Aucun dossier"
-}: DossierSelectOptionsProps) {
-  const { user } = useAuth();
-  const { data: metrics = {} } = useDossierContractMetrics(user?.workspaceId ?? "");
-  const groups = getUserDossierGroups(dossiers, user?.id, metrics);
-
-  return (
-    <>
-      <option value="">{emptyLabel}</option>
-      {groups.active.map((dossier) => (
-        <option key={dossier.id} value={dossier.id}>
-          {dossier.name}
-        </option>
-      ))}
-      {groups.others.length > 0 ? (
-        <optgroup label="Autres dossiers">
-          {groups.others.map((dossier) => (
-            <option key={dossier.id} value={dossier.id}>{dossier.name}</option>
-          ))}
-        </optgroup>
-      ) : null}
-      {groups.archived.length > 0 ? (
-        <optgroup label="Dossiers archivés">
-          {groups.archived.map((dossier) => (
-            <option key={dossier.id} value={dossier.id}>
-              {dossier.name}
-            </option>
-          ))}
-        </optgroup>
-      ) : null}
-      {groups.classified.length > 0 ? (
-        <optgroup label="Dossiers classés">
-          {groups.classified.map((dossier) => (
-            <option key={dossier.id} value={dossier.id}>
-              {dossier.name}
-            </option>
-          ))}
-        </optgroup>
-      ) : null}
-    </>
-  );
+}) {
+  const groups = useDossierChoices(dossiers);
+  return <>
+    <option value="">{emptyLabel}</option>
+    {groups.map(group => <optgroup key={group.label} label={group.label}>
+      {group.items.map(({ dossier, path }) => <option key={dossier.id} value={dossier.id}>{path}</option>)}
+    </optgroup>)}
+  </>;
 }

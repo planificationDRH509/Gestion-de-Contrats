@@ -1,12 +1,11 @@
 import { useSessionState } from "../../lib/navigationState";
 import { useMemo } from "react";
 import { listNifKey } from "../../lib/listPendingNif";
-import { getContractFiscalYear } from "../../lib/contractDateFilters";
 import { useAuth } from "../auth/auth";
 import { useContractsList } from "../contracts/contractsApi";
 import { useContractLists } from "./listsApi";
 import { listError } from "./listModel";
-import { matchListNifs } from "./listNifSelection";
+import { indexListCandidates, matchListNifs } from "./listNifSelection";
 
 export function useListContractSelection(duration: number, fiscalYear: string, mode: "create" | "add", listId?: string) {
   const { user } = useAuth();
@@ -16,11 +15,8 @@ export function useListContractSelection(duration: number, fiscalYear: string, m
   const lists = useContractLists();
   const contracts = useContractsList({ workspaceId: user?.workspaceId ?? "", all: true, sort: "name_asc" },
     { enabled: Boolean(user) && (mode === "add" || hasColumn) });
-  const available = useMemo(() => {
-    const assigned = new Set((lists.data ?? []).flatMap(list => list.members.map(member => member.id)));
-    return (contracts.data?.items ?? []).filter(contract =>
-      contract.durationMonths === duration && !assigned.has(contract.id) && getContractFiscalYear(contract) === fiscalYear);
-  }, [contracts.data, lists.data, duration, fiscalYear]);
+  const index = useMemo(() => indexListCandidates(contracts.data?.items ?? [], lists.data ?? []), [contracts.data, lists.data]);
+  const available = useMemo(() => index.availableFor(fiscalYear, duration), [index, duration, fiscalYear]);
   const matches = useMemo(() => matchListNifs(column, available), [column, available]);
   const target = lists.data?.find(list => list.id === listId);
   const alreadyInLot = new Set([...(target?.pendingNifs ?? []), ...(target?.members ?? []).map(member => listNifKey(member.nif))]);
@@ -58,6 +54,7 @@ export function useListContractSelection(duration: number, fiscalYear: string, m
   }
   const ready = !contracts.isPending && !contracts.isError && !contracts.isPlaceholderData && !lists.isPending && !lists.isError;
   return { available, column, updateColumn, hasColumn, pendingNifs, invalid, selected, select, ready,
+    pendingReason: (nif: string) => index.checkNif(nif, fiscalYear, duration).reason,
     error: contracts.error ?? lists.error, retry: () => { void contracts.refetch(); void lists.refetch(); } };
 }
 
@@ -74,7 +71,7 @@ export function ListNifColumn({ selection, disabled, creating = false }: { selec
       {creating && <p role="status">{selection.selected.size} contrat{selection.selected.size > 1 ? "s sélectionnés" : " sélectionné"}</p>}
       {pendingNifs.length > 0 && <details>
         <summary>NIF à mettre en attente ({pendingNifs.length})</summary>
-        <p>{pendingNifs.join(", ")}</p>
+        <ul>{pendingNifs.map(nif => <li key={nif}><strong>{nif}</strong> {selection.pendingReason(nif)}</li>)}</ul>
       </details>}
       {invalid.length > 0 && <details><summary>NIF invalides ({invalid.length})</summary><p>{invalid.join(", ")}</p></details>}
     </>}

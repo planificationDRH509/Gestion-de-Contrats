@@ -626,10 +626,20 @@ function mapApplicant(row: RawRecord) {
   };
 }
 
+function dossierColor(value: unknown) {
+  if (value == null) return null;
+  if (typeof value !== "string" || !/^#[a-f0-9]{6}$/i.test(value)) {
+    throw new HttpError(400, "Couleur de dossier invalide.");
+  }
+  return value;
+}
+
 function mapDossier(row: RawRecord) {
   return {
     id: asString(row.id),
     workspaceId: asString(row.workspace_id),
+    parentId: asNullableString(row.parent_id),
+    color: asNullableString(row.color),
     name: asString(row.name),
     status: asString(row.status) === "classified" ? "classified" : "active",
     isEphemeral: Number(row.is_ephemeral) === 1,
@@ -955,6 +965,14 @@ function getDb(): DatabaseSync {
   ]);
   ensureColumns("dossiers", [
     {
+      name: "parent_id",
+      sql: "ALTER TABLE dossiers ADD COLUMN parent_id TEXT REFERENCES dossiers(id) ON DELETE RESTRICT;"
+    },
+    {
+      name: "color",
+      sql: "ALTER TABLE dossiers ADD COLUMN color TEXT CHECK (color IS NULL OR color GLOB '#[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]');"
+    },
+    {
       name: "status",
       sql: "ALTER TABLE dossiers ADD COLUMN status TEXT NOT NULL DEFAULT 'active';"
     },
@@ -967,6 +985,24 @@ function getDb(): DatabaseSync {
       sql: "ALTER TABLE dossiers ADD COLUMN created_by TEXT;"
     }
   ]);
+  // Existing folders remain roots. New links are validated at insertion and cannot be changed later.
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS dossiers_parent_idx ON dossiers(parent_id) WHERE parent_id IS NOT NULL;
+    CREATE TRIGGER IF NOT EXISTS dossier_parent_insert BEFORE INSERT ON dossiers
+    WHEN NEW.parent_id IS NOT NULL AND NOT EXISTS (
+      SELECT 1 FROM dossiers WHERE id = NEW.parent_id AND workspace_id = NEW.workspace_id
+        AND deleted_at IS NULL AND id <> NEW.id
+    )
+    BEGIN SELECT RAISE(ABORT, 'Dossier parent introuvable.'); END;
+    CREATE TRIGGER IF NOT EXISTS dossier_parent_immutable BEFORE UPDATE OF parent_id, workspace_id ON dossiers
+    WHEN NEW.parent_id IS NOT OLD.parent_id OR NEW.workspace_id IS NOT OLD.workspace_id
+    BEGIN SELECT RAISE(ABORT, 'Le dossier parent et son espace ne peuvent pas être modifiés.'); END;
+    CREATE TRIGGER IF NOT EXISTS dossier_parent_delete BEFORE UPDATE OF deleted_at ON dossiers
+    WHEN NEW.deleted_at IS NOT NULL AND EXISTS (
+      SELECT 1 FROM dossiers WHERE parent_id = OLD.id AND deleted_at IS NULL
+    )
+    BEGIN SELECT RAISE(ABORT, 'Ce dossier contient des sous-dossiers.'); END;
+  `);
   ensureColumns("contrat", [
     {
       name: "identifier_alerts",
@@ -1897,6 +1933,12 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
     if (!name) {
       throw new HttpError(400, "Le nom du dossier est obligatoire.");
     }
+    const parentId = asNullableString(body.parentId);
+    if (body.parentId != null && (!parentId || !db.prepare(
+      "SELECT 1 FROM dossiers WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL"
+    ).get(parentId, workspaceId))) {
+      throw new HttpError(400, "Dossier parent introuvable.");
+    }
 
     const existing = db
       .prepare(`
@@ -1910,6 +1952,9 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
       .get({ workspace_id: workspaceId, name }) as RawRecord | undefined;
 
     if (existing) {
+      if (asNullableString(existing.parent_id) !== parentId) {
+        throw new HttpError(409, "Un dossier avec ce nom existe déjà dans cet espace.");
+      }
       sendJson(res, 200, mapDossier(existing));
       return;
     }
@@ -1921,6 +1966,8 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
       INSERT INTO dossiers (
         id,
         workspace_id,
+        parent_id,
+        color,
         id_contrat,
         name,
         status,
@@ -1938,6 +1985,8 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
       ) VALUES (
         :id,
         :workspace_id,
+        :parent_id,
+        :color,
         NULL,
         :name,
         :status,
@@ -1956,6 +2005,8 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
     `).run({
       id,
       workspace_id: workspaceId,
+      parent_id: parentId,
+      color: dossierColor(body.color),
       name,
       status: asString(body.status) === "classified" ? "classified" : "active",
       is_ephemeral: body.isEphemeral ? 1 : 0,
@@ -1988,6 +2039,10 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
     const workspaceId = asString(body.workspaceId);
     if (!id || !workspaceId) {
       throw new HttpError(400, "id et workspaceId sont obligatoires.");
+    }
+    if (db.prepare("SELECT 1 FROM dossiers WHERE parent_id = ? AND workspace_id = ? AND deleted_at IS NULL")
+      .get(id, workspaceId)) {
+      throw new HttpError(409, "Ce dossier contient des sous-dossiers.");
     }
 
     const timestamp = nowIso();
@@ -2067,6 +2122,9 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
     if (!current) {
       throw new HttpError(404, "Dossier introuvable.");
     }
+    if (body.parentId !== undefined && body.parentId !== current.parent_id) {
+      throw new HttpError(400, "Le dossier parent ne peut pas être modifié.");
+    }
 
     const nextNameRaw = asNullableString(body.name);
     const nextName = nextNameRaw ?? asString(current.name);
@@ -2098,6 +2156,7 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
     db.prepare(`
       UPDATE dossiers
       SET name = :name,
+          color = :color,
           status = :status,
           is_ephemeral = :is_ephemeral,
           priority = :priority,
@@ -2112,6 +2171,7 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
     `).run({
       id,
       name: nextName,
+      color: body.color === undefined ? asNullableString(current.color) : dossierColor(body.color),
       status:
         body.status !== undefined
           ? asString(body.status) === "classified"

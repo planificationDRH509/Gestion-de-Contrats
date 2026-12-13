@@ -55,6 +55,13 @@ export class LocalDossierRepository implements DossierRepository {
   ): Promise<Dossier> {
     const db = loadDb();
     const name = normalizeDossierName(input.name);
+    const parentId = resolveDossierId(db, input.workspaceId, input.parentId);
+    if (!name) throw new Error("Le nom du dossier est obligatoire.");
+    if (parentId && (parentId === input.id || !db.dossiers.some(d =>
+      d.workspaceId === input.workspaceId && d.id === parentId && !d.deletedAt))) {
+      throw new Error("Dossier parent introuvable.");
+    }
+    if (input.color && !/^#[0-9a-f]{6}$/i.test(input.color)) throw new Error("Couleur invalide.");
     const existing = db.dossiers.find(
       (dossier) =>
         dossier.workspaceId === input.workspaceId &&
@@ -62,6 +69,7 @@ export class LocalDossierRepository implements DossierRepository {
         dossier.name.toLocaleLowerCase() === name.toLocaleLowerCase()
     );
     if (existing) {
+      if ((existing.parentId ?? null) !== parentId) throw new Error("Un dossier avec ce nom existe déjà.");
       await flushLocalDbWrites();
       return existing;
     }
@@ -70,6 +78,8 @@ export class LocalDossierRepository implements DossierRepository {
     const dossier: Dossier = {
       id: input.id || createId(),
       workspaceId: input.workspaceId,
+      parentId,
+      color: input.color ?? null,
       name,
       status: normalizeDossierStatus(input.status),
       isEphemeral: input.isEphemeral ?? false,
@@ -113,6 +123,10 @@ export class LocalDossierRepository implements DossierRepository {
     }
 
     const current = db.dossiers[index];
+    if (input.parentId !== undefined && resolveDossierId(db, input.workspaceId, input.parentId) !== (current.parentId ?? null)) {
+      throw new Error("Le dossier parent ne peut pas être modifié.");
+    }
+    if (input.color && !/^#[0-9a-f]{6}$/i.test(input.color)) throw new Error("Couleur invalide.");
     const nextName = input.name ? normalizeDossierName(input.name) : current.name;
     const duplicate = db.dossiers.find(
       (dossier) =>
@@ -128,6 +142,7 @@ export class LocalDossierRepository implements DossierRepository {
     const timestamp = now();
     const updated: Dossier = {
       ...current,
+      ...(input.color !== undefined ? { color: input.color } : {}),
       name: nextName,
       status: input.status !== undefined ? normalizeDossierStatus(input.status) : normalizeDossierStatus(current.status),
       isEphemeral: input.isEphemeral ?? current.isEphemeral ?? false,
@@ -187,6 +202,9 @@ export class LocalDossierRepository implements DossierRepository {
       return 0;
     }
 
+    if (db.dossiers.some(child => child.workspaceId === workspaceId && child.parentId === id && !child.deletedAt)) {
+      throw new Error("Ce dossier contient des sous-dossiers.");
+    }
     const timestamp = now();
     let unassignedCount = 0;
     const contractIds: string[] = [];
@@ -214,7 +232,7 @@ export class LocalDossierRepository implements DossierRepository {
     };
     saveDb(db);
     if (shouldQueue) {
-      queueOutbox(workspaceId, "dossier.delete", { id, workspaceId, contractIds });
+      queueOutbox(workspaceId, "dossier.delete", { id, workspaceId, contractIds, parentId: db.dossiers[index].parentId });
     }
     await flushLocalDbWrites();
     return unassignedCount;

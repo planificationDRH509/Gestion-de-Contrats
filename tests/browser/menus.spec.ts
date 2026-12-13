@@ -12,7 +12,7 @@ for (const touch of [false, true]) {
       const contract = {
         id: 'contract1', workspaceId, createdBy: user.id, firstName: 'Marie', lastName: 'Jean',
         gender: 'Femme', address: 'Delmas', position: 'Infirmière', assignment: 'Direction',
-        status: 'saisie', nif: '1234567890', annee_fiscale: getFiscalYearForDate(date), durationMonths: 6,
+        status: 'saisie', nif: '1234567890', ninu: '9876543211', annee_fiscale: getFiscalYearForDate(date), durationMonths: 6,
         salaryNumber: 35000, salaryText: 'Trente-cinq mille', createdAt: date.toISOString(), updatedAt: date.toISOString()
       };
       await page.addInitScript(({ user, contract }) => {
@@ -21,7 +21,9 @@ for (const touch of [false, true]) {
         localStorage.setItem('contribution_last_activity', String(Date.now()));
         const dossier = { id: 'campagne', name: 'Campagne', workspaceId: user.workspaceId, createdBy: 'collègue',
           status: 'active', priority: 'normal', createdAt: contract.createdAt, updatedAt: contract.updatedAt };
-        const assigned = { ...contract, id: 'contract2', firstName: 'Paul', lastName: 'Louis', nif: '1234567891', dossierId: dossier.id };
+        const assigned = { ...contract, id: 'contract2', firstName: 'Paul', lastName: 'Louis', nif: '1234567891', ninu: '9876543210',
+          position: 'Responsable de la planification et du suivi', assignment: 'Direction départementale de la santé de l’Ouest',
+          dossierId: dossier.id, documentAlerts: [{ document: 'CV', status: 'missing' }] };
         localStorage.setItem('contribution_local_db', JSON.stringify({ contracts: [contract, assigned], dossiers: [dossier] }));
       }, { user, contract });
       await page.route('**/*.supabase.co/**', route => route.abort('internetdisconnected'));
@@ -52,11 +54,32 @@ for (const touch of [false, true]) {
       await checkToggle(button('Mes contrats'));
       const filters = toolbar.getByRole('button', { name: /Filtres/ });
       await activate(filters);
-      await checkToggle(button(/filter_list Étape/));
-      await checkToggle(button(/event Date/));
-      await checkToggle(button(/Tous les utilisateurs/), page.getByRole('searchbox', { name: 'Rechercher dans Utilisateurs' }));
-      await activate(button(/Toutes les durées/));
-      const panel = page.locator('.multi-select-menu');
+      const shortcuts = page.locator('#contract-advanced-filters');
+      const shortcut = (name: string) => shortcuts.getByRole('button', { name, exact: true });
+      const panel = page.locator('.contract-filter-popover');
+      const option = (name: string) => panel.getByRole('button', { name, exact: true });
+      await checkToggle(shortcut('Contrat'), panel);
+      await checkToggle(shortcut('Utilisateurs'), panel.getByRole('searchbox', { name: 'Rechercher dans Utilisateurs' }));
+      await activate(shortcut('Affectation'));
+      await activate(option('Institution'));
+      await expect(panel.getByRole('searchbox', { name: 'Rechercher dans Institution' })).toBeVisible();
+      await activate(option('Retour'));
+      await expect(panel).toHaveAccessibleName('Affectation');
+      await activate(shortcut('Alertes'));
+      await activate(option('Avec'));
+      await activate(option('Motifs'));
+      await expect(panel.getByRole('checkbox', { name: 'Illisible' })).toBeVisible();
+      await activate(option('Effacer ce filtre'));
+      await activate(shortcut('Commentaire'));
+      await expect(panel.getByRole('searchbox', { name: 'Commentaire' })).toBeFocused();
+      await activate(shortcut('Contrat'));
+      for (const name of ['Étape', 'Date']) {
+        await activate(option(name));
+        await expect(panel).toHaveAccessibleName(name);
+        await activate(option('Retour'));
+        await expect(panel).toHaveAccessibleName('Contrat');
+      }
+      await activate(option('Durée'));
       const list = panel.locator('.multi-select-options');
       await expect(panel).toBeInViewport({ ratio: 1 });
       await activate(list.getByText('1 mois', { exact: true }));
@@ -78,12 +101,14 @@ for (const touch of [false, true]) {
       const card = page.locator('.contracts-row').filter({ hasText: 'Marie' });
       const dossier = card.getByRole('button', { name: 'Ajouter au dossier' });
       const tags = card.getByRole('button', { name: 'Ajouter un tag au contrat de Marie Jean' });
-      await expect(dossier).toHaveText(/create_new_folder\s*Dossier$/);
-      await expect(dossier.locator('xpath=preceding-sibling::button[1]')).toContainText('Saisie');
-      await checkToggle(dossier);
+      await expect(dossier).toHaveText('Dossier');
+      await expect(card.locator('.contracts-main').getByRole('button', { name: 'Saisie' })).toBeVisible();
+      await expect(card.locator('.contracts-actions').getByRole('button', { name: 'Ajouter au dossier' })).toBeVisible();
+      const picker = page.getByRole('dialog', { name: 'Déplacer 1 contrat' });
       await activate(dossier);
-      await checkToggle(menu.getByRole('button', { name: /Autres dossiers/ }), menu.getByRole('button', { name: /Campagne/ }));
-      await activate(dossier);
+      await expect(picker.getByRole('button', { name: 'Campagne' })).toBeVisible();
+      await activate(picker.getByRole('button', { name: 'Fermer', exact: true }));
+      await expect(picker).toBeHidden();
       await checkToggle(card.getByRole('button', { name: /Saisie/ }));
       const actions = card.getByRole('button', { name: 'Actions autorisées' });
       await activate(actions);
@@ -98,10 +123,32 @@ for (const touch of [false, true]) {
       const assignedCard = page.locator('.contracts-row').filter({ hasText: 'Paul Louis' });
       const assignedDossier = assignedCard.getByRole('button', { name: 'Filtrer par dossier' });
       await expect(assignedDossier).toContainText('Campagne');
-      await expect(assignedDossier.locator('xpath=preceding-sibling::button[1]')).toContainText('Saisie');
+      await activate(assignedCard.getByRole('button', { name: 'Changer de dossier' }));
+      await expect(picker.getByRole('button', { name: 'Retirer du dossier Campagne' })).toBeEnabled();
+      await activate(picker.getByRole('button', { name: 'Fermer', exact: true }));
+      await expect(assignedCard.locator('.contracts-main').getByRole('button', { name: 'Saisie' })).toBeVisible();
+      await expect(assignedCard.locator('.contracts-actions').getByRole('button', { name: 'Filtrer par dossier' })).toBeVisible();
+      await expect(assignedCard.getByText('1 alerte', { exact: true })).toBeVisible();
+      await expect(assignedCard.getByText('9876543210', { exact: true })).toBeVisible();
+      const layout = (row: Locator) => row.evaluate(element => {
+        const job = element.querySelector('.contracts-top-meta')!.getBoundingClientRect();
+        const [nif, ninu] = Array.from(element.querySelectorAll('.contracts-ids strong'), number => number.getBoundingClientRect());
+        return {
+          sameLine: nif.top < job.bottom && nif.bottom > job.top,
+          aligned: Math.abs(nif.top - ninu.top) < 1 && nif.right < ninu.left,
+          fits: element.scrollWidth <= element.clientWidth + 1
+        };
+      });
+      await expect.poll(() => layout(assignedCard)).toEqual({ sameLine: !touch, aligned: true, fits: true });
+      if (!touch) {
+        await page.setViewportSize({ width: 1024, height: 900 });
+        await expect.poll(() => layout(card)).toEqual({ sameLine: true, aligned: true, fits: true });
+        await expect.poll(() => layout(assignedCard)).toEqual({ sameLine: false, aligned: true, fits: true });
+        await page.setViewportSize({ width: 1440, height: 900 });
+      }
       const assignedActions = assignedCard.getByRole('button', { name: 'Actions autorisées' });
       await activate(assignedActions);
-      await expect(menu.getByRole('menuitem', { name: 'Alertes' })).toBeEnabled();
+      await expect(menu.getByRole('menuitem', { name: 'Alertes (1)', exact: true })).toBeEnabled();
       await expect(menu.getByRole('menuitem')).toHaveCount(4);
       for (const name of ['Attribuer à un dossier', 'Créer un dossier…', 'Retirer du dossier']) {
         await expect(menu.getByRole('menuitem', { name })).toHaveCount(0);
@@ -123,11 +170,14 @@ for (const touch of [false, true]) {
       const selectionDossier = button('Changer le dossier de la sélection');
       const selectionStatus = button('Changer l’étape de la sélection');
       await activate(selectionDossier);
+      await expect(picker.getByRole('searchbox', { name: 'Rechercher un dossier' })).toBeFocused();
+      await page.keyboard.press('Escape');
+      await expect(picker).toBeHidden();
       await activate(selectionStatus);
       await expect(menu.getByText("Changer l’étape")).toBeVisible();
       await activate(selectionStatus);
       await expect(menu).toBeHidden();
-      for (const trigger of [selectionDossier, button('Gérer les tags de la sélection'), button('Exporter la sélection')]) {
+      for (const trigger of [button('Gérer les tags de la sélection'), button('Exporter la sélection')]) {
         await checkToggle(trigger);
       }
 

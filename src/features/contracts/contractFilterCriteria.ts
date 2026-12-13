@@ -7,6 +7,7 @@ import { normalizeNif, parseImportMoney } from "./contractImport";
 type Presence = "" | "with" | "without";
 export type ExtraFilters = {
   gender: Gender | "";
+  files: Presence;
   comment: string;
   alerts: Presence;
   documents: string[];
@@ -19,7 +20,7 @@ export type ExtraFilters = {
 };
 
 export const emptyExtraFilters: ExtraFilters = {
-  gender: "", comment: "", alerts: "", documents: [], reasons: [], restrictions: "", categories: [],
+  gender: "", files: "", comment: "", alerts: "", documents: [], reasons: [], restrictions: "", categories: [],
   salaryMode: "range", minimum: "", maximum: ""
 };
 
@@ -54,6 +55,7 @@ export function salaryBounds({ salaryMode, minimum, maximum }: ExtraFilters) {
 
 type References = {
   restrictions: Map<string, string[]>;
+  withFiles?: ReadonlySet<string>;
   grid?: SalaryGridEntry[];
 };
 
@@ -68,6 +70,7 @@ export function contractExtraMatcher(filters: ExtraFilters, refs: References) {
 
   return (contract: Contract) => {
     if (gender && contract.gender !== gender) return false;
+    if (filters.files && refs.withFiles?.has(contract.id) !== (filters.files === "with")) return false;
     if (comment && !fold(contract.commentaire ?? "").includes(comment)) return false;
     if (alerts === "without" && contractAlertCount(contract)) return false;
     if (alerts === "with" &&

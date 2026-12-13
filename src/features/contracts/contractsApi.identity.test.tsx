@@ -7,7 +7,8 @@ import type { Applicant, Contract } from "../../data/types";
 
 const mocks = vi.hoisted(() => ({ update: vi.fn(), applicant: vi.fn() }));
 vi.mock("../../data/dataProvider", () => ({ getDataProvider: () => ({
-  contracts: { update: mocks.update }, applicants: { upsert: mocks.applicant }
+  contracts: { update: mocks.update, getById: (id: string) => loadDb().contracts.find(item => item.id === id) },
+  applicants: { upsert: mocks.applicant }
 }) }));
 vi.mock("../auth/auth", () => ({ useAuth: () => ({ user: { id: "author", workspaceId: "w" } }) }));
 vi.stubEnv("VITE_DATA_PROVIDER", "supabase");
@@ -43,6 +44,21 @@ it("saves identity and contractual fields together and refreshes every linked de
   expect(mocks.applicant).not.toHaveBeenCalled(); expect(mocks.update).not.toHaveBeenCalled();
   expect(client.getQueryState(["contract", "linked"])?.isInvalidated).toBe(true);
   expect(client.getQueryState(["identification", "w"])?.isInvalidated).toBe(true);
+  unmount(); client.clear();
+});
+
+it("rejects a card edit when a linked identity has changed since the double-click", async () => {
+  const { result, client, unmount } = setup();
+  const db = loadDb();
+  db.applicants[0].address = "Pétion-Ville";
+  db.contracts.forEach(item => { item.address = "Pétion-Ville"; });
+  saveDb(db);
+  await act(async () => {
+    await expect(result.current.mutateAsync({ id: contract.id, workspaceId: "w", expected: contract,
+      applicant: { ...person, firstName: "Claire" } })).rejects.toThrow(/contrat a changé/);
+  });
+  expect(loadDb().applicants[0]).toMatchObject({ firstName: "Marie", address: "Pétion-Ville" });
+  expect(loadDb().outbox).toEqual([]);
   unmount(); client.clear();
 });
 

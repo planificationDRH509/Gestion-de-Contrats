@@ -16,7 +16,9 @@ const schema = {
   dossiers: {
     id: key, workspace_id: workspace, id_contrat: text, name: text, status: text, is_ephemeral: integer,
     priority: text, contract_target_count: integer, accent_color: text, comment: text, deadline_date: text, focal_point: text,
-    roadmap_sheet_number: text, default_duration_months: integer, created_by: text, ...timestamps, modified_at: text
+    roadmap_sheet_number: text, default_duration_months: integer, created_by: text, ...timestamps, modified_at: text,
+    // Supabase paginates by id, so a child can be restored before its parent.
+    parent_id: "TEXT REFERENCES dossiers(id) ON DELETE RESTRICT DEFERRABLE INITIALLY DEFERRED", color: text
   },
   contrat: {
     id_contrat: key, nif: "TEXT REFERENCES identification(nif) ON UPDATE CASCADE", duree_contrat: integer,

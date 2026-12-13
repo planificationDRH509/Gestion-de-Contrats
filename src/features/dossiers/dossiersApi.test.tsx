@@ -14,18 +14,18 @@ import { readCachedDossierContractMetrics, useDossierContractMetrics } from "./d
 
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
-describe("dossier contract authors", () => {
-  it("excludes deleted contracts and other workspaces from cached authors", () => {
+describe("dossier contract metrics", () => {
+  it("excludes deleted contracts and other workspaces from counts", () => {
     mocks.contracts = [
       { workspaceId: "w", dossierId: "d", createdBy: "me", status: "final" },
       { workspaceId: "w", dossierId: "d", createdBy: "me", status: "final" },
       { workspaceId: "w", dossierId: "d", createdBy: "other", status: "final", deletedAt: "2026-09-01" },
       { workspaceId: "elsewhere", dossierId: "d", createdBy: "other", status: "final" }
     ];
-    expect(readCachedDossierContractMetrics("w").d).toEqual({ assignedCount: 2, doneCount: 2, authorIds: ["me"] });
+    expect(readCachedDossierContractMetrics("w").d).toEqual({ assignedCount: 2, doneCount: 2 });
   });
 
-  it("collects authors across all contract pages", async () => {
+  it("counts contracts across all contract pages", async () => {
     mocks.list.mockResolvedValueOnce({ total: 201, items: [
       { dossierId: "d", createdBy: "other", status: "final" }
     ] }).mockResolvedValueOnce({ total: 201, items: [
@@ -38,7 +38,7 @@ describe("dossier contract authors", () => {
     });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(mocks.list).toHaveBeenCalledTimes(2);
-    expect(result.current.data?.d.authorIds).toEqual(["other", "me"]);
+    expect(result.current.data?.d).toEqual({ assignedCount: 2, doneCount: 2 });
     client.clear();
   });
 });

@@ -86,7 +86,7 @@ test('shares the colored paperclip across every fiscal period for the same ident
   await expect(personButton).toHaveClass(/has-attachments/);
   await expect(otherButton).not.toHaveClass(/has-attachments/);
 
-  await page.getByRole('link',{name:'badge Identification'}).click();
+  await page.getByRole('link',{name:'Identification',exact:true}).click();
   const identityRow = page.locator('.contracts-sheet-row-shell').filter({hasText:personNif});
   const identityButton = identityRow.getByRole('button',{name:'Pièces jointes',exact:true});
   const otherIdentityButton = page.locator('.contracts-sheet-row-shell').filter({hasText:otherNif})
@@ -107,7 +107,7 @@ test('shares the colored paperclip across every fiscal period for the same ident
   await dialog.getByRole('button',{name:'Ajouter',exact:true}).click();
   await expect(identityButton).toHaveClass(/has-attachments/);
   await dialog.getByRole('button',{name:'Fermer',exact:true}).click();
-  await page.getByRole('link',{name:'description Contrats',exact:true}).click();
+  await page.getByRole('link',{name:'Contrats',exact:true}).click();
   await expect(personButton).toHaveClass(/has-attachments/);
 });
 

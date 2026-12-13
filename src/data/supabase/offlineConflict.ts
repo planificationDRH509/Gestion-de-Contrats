@@ -39,5 +39,5 @@ export function mergeOfflinePatch<T extends object>(
 
 export const contractEditFields = ["status", "position", "assignment", "salaryNumber",
   "durationMonths", "dossierId", "applicantId", "nif", "documentAlerts", "identifierAlerts", "commentaire", "createdAt", "annee_fiscale"] as const;
-export const dossierEditFields = ["name", "status", "isEphemeral", "priority", "contractTargetCount",
+export const dossierEditFields = ["name", "status", "isEphemeral", "priority", "contractTargetCount", "color",
   "comment", "deadlineDate", "focalPoint", "roadmapSheetNumber", "defaultDurationMonths"] as const;

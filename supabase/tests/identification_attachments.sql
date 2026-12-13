@@ -26,6 +26,19 @@ begin
   assert failed, 'Direct table access denied';
   items := public.manage_identification_attachments(token,w,'add',jsonb_build_object('id',document_id,'name','test.pdf','kind','file','content','SGVsbG8='));
   assert jsonb_array_length(items)=1 and not (items->0 ? 'content'), 'Metadata excludes file contents';
+  assert public.identification_attachment_presence(reader_token,w,array[w,w,w||'-other']) = array[w],
+    'Readers receive just the unique requested identification with a file';
+  assert public.identification_attachment_presence(token,w,array[w||'-other']) = array[]::text[],
+    'Unrequested identifications are never returned';
+  failed := false;
+  begin perform public.identification_attachment_presence(outsider_token,w,array[w]); exception when others then failed := true; end;
+  assert failed, 'Presence index denies an unauthorized workspace';
+  failed := false;
+  begin perform public.identification_attachment_presence('invalid',w,array[w]); exception when others then failed := true; end;
+  assert failed, 'Presence index denies an invalid session';
+  failed := false;
+  begin perform public.identification_attachment_presence(token,w,array[w,w||'-unknown']); exception when others then failed := true; end;
+  assert failed, 'An unresolved identification cannot silently be classified as empty';
   perform public.manage_identification_attachments(token,w,'add',jsonb_build_object('id',document_id,'name','test.pdf','kind','file','content','SGVsbG8='));
   assert jsonb_array_length(public.manage_identification_attachments(reader_token,w,'list'))=1, 'Readers see person files from another contract';
   assert public.manage_identification_attachments(reader_token,w,'get',jsonb_build_object('id',document_id))->>'content'='SGVsbG8=', 'Reader downloads exact file bytes';
@@ -59,6 +72,8 @@ begin
   assert jsonb_array_length(public.manage_identification_attachments(reader_token,w,'list'))=3, 'All source types persisted';
   perform public.manage_identification_attachments(token,w,'delete',jsonb_build_object('id',document_id));
   assert jsonb_array_length(public.manage_identification_attachments(reader_token,w,'list'))=2, 'Deletion shared across contracts';
+  assert public.identification_attachment_presence(reader_token,w,array[w]) = array[w],
+    'Links and paths count even when no binary file remains';
   reset role;
   -- Only create contracts after adding the identification's documents.
   insert into public.contrat(id_contrat,nif,duree_contrat,annee_fiscale,salaire_en_chiffre,titre,lieu_affectation,workspace_id) values
@@ -75,6 +90,10 @@ begin
   update public.identification set nif=w||'-renamed' where nif=w;
   set local role anon;
   assert jsonb_array_length(public.manage_identification_attachments(token,w||'-renamed','list'))=2, 'Files follow identification corrections';
+  perform public.manage_identification_attachments(token,w||'-renamed','delete',jsonb_build_object('id',link_id));
+  perform public.manage_identification_attachments(token,w||'-renamed','delete',jsonb_build_object('id',path_id));
+  assert public.identification_attachment_presence(token,w,array[w||'-renamed']) = array[]::text[],
+    'Deleting the last attachment removes the identification from the index';
   reset role;
 end;
 $$;

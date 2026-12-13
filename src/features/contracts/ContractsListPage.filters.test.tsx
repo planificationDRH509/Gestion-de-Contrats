@@ -3,7 +3,7 @@ import type { ContractList } from "../lists/listModel";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { MemoryRouter } from "react-router-dom";
+import { Link, MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ lists: [] as ContractList[], list: vi.fn(() => ({ data: { items: [] as Contract[], total: 0, page: 1, pageSize: 25 }, isLoading: false })) }));
@@ -11,6 +11,7 @@ vi.mock("../auth/auth", () => ({ useAuth: () => ({ user: { id: "u", workspaceId:
 vi.mock("./contractsApi", () => ({
   useContractsList: mocks.list,
   useContractsByIds: () => ({ data: [] }),
+  useUpdateContract: () => ({}),
   useAppendContractComments: () => ({}),
   useAssignContractsToDossier: () => ({}), useDeleteContracts: () => ({}), usePrintJob: () => ({}),
   useChangeContractsStatus: () => ({}), useChangeContractsDuration: () => ({}), useUpdateContractComment: () => ({})
@@ -51,11 +52,26 @@ afterEach(() => {
 });
 function setup() {
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-    <MemoryRouter><ContractsListPage /></MemoryRouter>
+    <MemoryRouter>
+      <Link to="/app/contrats" state={{ dossierView: "dossier-test" }}>Ouvrir les contrats de Campagne</Link>
+      <ContractsListPage />
+    </MemoryRouter>
   </QueryClientProvider>);
 }
 function expectParams(params: object) {
   expect(mocks.list).toHaveBeenLastCalledWith(expect.objectContaining(params));
+}
+function filterButton(name: string) {
+  return screen.getByRole("button", { name });
+}
+async function openContractFilter(name: "Étape" | "Date" | "Lots" | "Durée") {
+  await userEvent.click(filterButton("Contrat"));
+  await userEvent.click(filterButton(name));
+}
+async function removeFilterChip(title: string) {
+  await userEvent.click(screen.getByRole("button", { name: /Filtres/ }));
+  await userEvent.click(screen.getByTitle(title));
+  await userEvent.click(screen.getByRole("button", { name: /Filtres/ }));
 }
 
 describe("contract list filters", () => {
@@ -64,9 +80,9 @@ describe("contract list filters", () => {
     await userEvent.type(screen.getByRole("searchbox", { name: "Rechercher par nom, NIF ou NINU" }), "Louis");
     await userEvent.click(screen.getByRole("button", { name: "Aujourd'hui" }));
     await userEvent.click(screen.getByRole("button", { name: /Filtres/ }));
-    await userEvent.click(screen.getByRole("button", { name: /Toutes les durées/ }));
+    await openContractFilter("Durée");
     await userEvent.click(screen.getByRole("checkbox", { name: "6 mois" }));
-    await userEvent.click(screen.getByRole("button", { name: /Tous les utilisateurs/ }));
+    await userEvent.click(filterButton("Utilisateurs"));
     await userEvent.type(screen.getByRole("searchbox", { name: "Rechercher dans Utilisateurs" }), "marie");
     expect(screen.getAllByRole("checkbox")).toHaveLength(2);
     await userEvent.click(screen.getByRole("checkbox", { name: "Marie Jean (@marie)" }));
@@ -74,16 +90,17 @@ describe("contract list filters", () => {
     expect(screen.getByRole("button", { name: "Tous les contrats" })).toBeInTheDocument();
     await userEvent.clear(screen.getByRole("searchbox", { name: "Rechercher dans Utilisateurs" }));
     await userEvent.click(screen.getByRole("checkbox", { name: "Jean Pierre" }));
-    await userEvent.click(screen.getByRole("button", { name: /Étape/ }));
+    await openContractFilter("Étape");
     await userEvent.click(screen.getByRole("button", { name: /Signé/ }));
     expectParams({ createdByIds: ["marie", "jean"], status: "signe", durations: [6], query: "Louis", dateFilterMode: "day" });
-    await userEvent.click(screen.getByTitle("Retirer le filtre utilisateurs"));
+    await removeFilterChip("Retirer le filtre utilisateurs");
     expectParams({ createdByIds: undefined, onlyMine: false, status: "signe", durations: [6], page: 1 });
-    await userEvent.click(screen.getByRole("button", { name: /Tous les utilisateurs/ }));
+    await userEvent.click(filterButton("Utilisateurs"));
     await userEvent.click(screen.getByRole("checkbox", { name: "Marie Jean (@marie2)" }));
     expectParams({ createdByIds: ["other-marie"] });
     await userEvent.click(screen.getByRole("button", { name: "Réinitialiser" }));
     expectParams({ createdByIds: undefined, status: undefined, durations: undefined, query: undefined, dateFilterMode: undefined, page: 1 });
+    await userEvent.click(screen.getByRole("button", { name: /Filtres/ }));
     expect(screen.queryByTitle("Retirer le filtre utilisateurs")).not.toBeInTheDocument();
   });
 
@@ -91,11 +108,12 @@ describe("contract list filters", () => {
     setup();
     await userEvent.click(screen.getByRole("button", { name: "Aujourd'hui" }));
     await userEvent.click(screen.getByRole("button", { name: /Filtres/ }));
-    await userEvent.click(screen.getByRole("button", { name: /Tous les utilisateurs/ }));
+    await userEvent.click(filterButton("Utilisateurs"));
     await userEvent.click(screen.getByRole("checkbox", { name: "Jean Pierre" }));
     await userEvent.click(screen.getByRole("button", { name: "Tous les contrats" }));
     await userEvent.click(screen.getByRole("menuitemradio", { name: "Mes contrats" }));
     expectParams({ onlyMine: true, createdByIds: undefined, dateFilterMode: "day", page: 1 });
+    await userEvent.click(screen.getByRole("button", { name: /Filtres/ }));
     expect(screen.queryByTitle("Retirer le filtre utilisateurs")).not.toBeInTheDocument();
   });
 
@@ -113,7 +131,7 @@ describe("contract list filters", () => {
     expect(screen.getByRole("button", { name: /En lot/ })).toBeDisabled();
     expect(screen.queryByText("Signé")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /Filtres/ }));
-    await userEvent.click(screen.getByRole("button", { name: /Étape/ }));
+    await openContractFilter("Étape");
     await userEvent.click(screen.getByRole("button", { name: /Signé/ }));
     expectParams({ status: "signe" });
     mocks.lists = [];
@@ -126,7 +144,7 @@ describe("contract list filters", () => {
   it("filters En lot from the database even when lists are not cached", async () => {
     setup();
     await userEvent.click(screen.getByRole("button", { name: /Filtres/ }));
-    await userEvent.click(screen.getByRole("button", { name: /Étape/ }));
+    await openContractFilter("Étape");
     await userEvent.click(screen.getByRole("button", { name: /En lot/ }));
     expectParams({ status: "liste", page: 1 });
     mocks.lists = [];
@@ -145,16 +163,16 @@ describe("contract list filters", () => {
     setup();
     await userEvent.click(screen.getByRole("button", { name: "Aujourd'hui" }));
     await userEvent.click(screen.getByRole("button", { name: /Filtres/ }));
-    await userEvent.click(screen.getByRole("button", { name: /Tous les lots/ }));
+    await openContractFilter("Lots");
     await userEvent.click(screen.getByRole("checkbox", { name: /LOT-0/ }));
     expectParams({ includeIds: [], dateFilterMode: "day", page: 1 });
     await userEvent.click(screen.getByRole("checkbox", { name: /LOT-1.*V-01/ }));
     expectParams({ includeIds: ["c1"] });
     await userEvent.click(screen.getByRole("checkbox", { name: /LOT-1.*V-02/ }));
     expectParams({ includeIds: ["c1", "c2"], dateFilterMode: "day" });
-    await userEvent.click(screen.getByTitle("Retirer le filtre par lot"));
+    await removeFilterChip("Retirer le filtre par lot");
     expectParams({ includeIds: undefined, dateFilterMode: "day" });
-    await userEvent.click(screen.getByRole("button", { name: /Tous les lots/ }));
+    await openContractFilter("Lots");
     await userEvent.click(screen.getByRole("checkbox", { name: /LOT-0/ }));
     await userEvent.click(screen.getByRole("button", { name: "Réinitialiser" }));
     expectParams({ includeIds: undefined, dateFilterMode: undefined, page: 1 });
@@ -164,7 +182,6 @@ describe("contract list filters", () => {
     setup();
     const currentYear = getFiscalYearForDate(new Date());
     expectParams({ fiscalYear: currentYear, dateFilterMode: undefined });
-    await userEvent.click(screen.getByRole("button", { name: /Filtres/ }));
     const yearSelect = screen.getByRole("combobox", { name: "Exercice fiscal" });
     expect(yearSelect).toHaveValue(currentYear);
     await userEvent.selectOptions(yearSelect, "2024-2025");
@@ -199,9 +216,8 @@ describe("contract list filters", () => {
     setup();
     await userEvent.type(screen.getByRole("searchbox", { name: "Rechercher par nom, NIF ou NINU" }), "Jean");
     await userEvent.click(screen.getByRole("button", { name: "Aujourd'hui" }));
-    await userEvent.click(screen.getByRole("button", { name: /Dossiers/ }));
-    await userEvent.click(screen.getByRole("button", { name: /Autres dossiers/ }));
-    await userEvent.click(screen.getByRole("button", { name: "Ouvrir les contrats de Campagne" }));
+    expect(screen.queryByRole("button", { name: "Dossiers" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("link", { name: "Ouvrir les contrats de Campagne" }));
     expectParams({ dossierId: "dossier-test", onlyMine: false, query: undefined, dateFilterMode: undefined, fiscalYear: getFiscalYearForDate(new Date()), page: 1 });
     expect(screen.getByRole("button", { name: "Tous les contrats" })).toBeInTheDocument();
   });
@@ -230,7 +246,7 @@ describe("contract list filters", () => {
 
   it("keeps Date in the filter panel and toggles today directly from the toolbar", async () => {
     setup();
-    expect(screen.queryByRole("button", { name: /event Date/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Date" })).not.toBeInTheDocument();
     const today = screen.getByRole("button", { name: "Aujourd'hui" });
     await userEvent.click(today);
     expectParams({ dateFilterMode: "day", dateFilterDate: getTodayDateInputValue(), page: 1 });
@@ -239,7 +255,7 @@ describe("contract list filters", () => {
     expectParams({ dateFilterMode: undefined, fiscalYear: getFiscalYearForDate(new Date()), dateFilterDate: undefined, page: 1 });
     expect(today).toHaveAttribute("aria-pressed", "false");
     await userEvent.click(screen.getByRole("button", { name: /Filtres/ }));
-    await userEvent.click(screen.getByRole("button", { name: /event Date/ }));
+    await openContractFilter("Date");
     await userEvent.click(screen.getByRole("button", { name: /Semaine actuelle/ }));
     expectParams({ dateFilterMode: "week" });
     await userEvent.click(today);
@@ -250,19 +266,21 @@ describe("contract list filters", () => {
   it("combines durations with other filters and supports removal and reset", async () => {
     setup();
     await userEvent.click(screen.getByRole("button", { name: /Filtres/ }));
-    await userEvent.click(screen.getByRole("button", { name: /Toutes les durées/ }));
+    await openContractFilter("Durée");
     await userEvent.click(screen.getByRole("checkbox", { name: "6 mois" }));
     await userEvent.click(screen.getByRole("checkbox", { name: "12 mois" }));
     expectParams({ durations: [6, 12], page: 1 });
-    await userEvent.click(screen.getByRole("button", { name: /Étape/ }));
+    await userEvent.click(filterButton("Retour"));
+    await userEvent.click(filterButton("Étape"));
     await userEvent.click(screen.getByRole("button", { name: /Imp\. Part\./ }));
     expectParams({ durations: [6, 12], status: "impression_partiel" });
-    await userEvent.click(screen.getByTitle("Retirer le filtre durée"));
+    await removeFilterChip("Retirer le filtre durée");
     expectParams({ durations: undefined, status: "impression_partiel", page: 1 });
-    await userEvent.click(screen.getByRole("button", { name: /Toutes les durées/ }));
+    await openContractFilter("Durée");
     await userEvent.click(screen.getByRole("checkbox", { name: "9 mois" }));
     await userEvent.click(screen.getByRole("button", { name: "Réinitialiser" }));
     expectParams({ durations: undefined, status: undefined, page: 1 });
+    await userEvent.click(screen.getByRole("button", { name: /Filtres/ }));
     expect(screen.queryByTitle("Retirer le filtre durée")).not.toBeInTheDocument();
   });
   it("resets the tag even when it is the only active filter", async () => {
@@ -278,10 +296,11 @@ describe("contract list filters", () => {
   it("filters by feminine job titles and partial printing status", async () => {
     setup();
     await userEvent.click(screen.getByRole("button", { name: /Filtres/ }));
-    await userEvent.click(screen.getByRole("button", { name: /Toutes les fonctions/ }));
+    await userEvent.click(filterButton("Affectation"));
+    await userEvent.click(filterButton("Fonction"));
     await userEvent.click(screen.getByRole("checkbox", { name: "Infirmière" }));
     expectParams({ positions: ["Infirmière"], page: 1 });
-    await userEvent.click(screen.getByRole("button", { name: /Étape/ }));
+    await openContractFilter("Étape");
     await userEvent.click(screen.getByRole("button", { name: /Imp\. Part\./ }));
     expectParams({ positions: ["Infirmière"], status: "impression_partiel", page: 1 });
   });
@@ -289,39 +308,75 @@ describe("contract list filters", () => {
   it("locks the location implied by a commune and releases it when removed", async () => {
     setup();
     await userEvent.click(screen.getByRole("button", { name: /Filtres/ }));
-    await userEvent.click(screen.getByRole("button", { name: /Toutes les communes/ }));
+    await userEvent.click(filterButton("Affectation"));
+    await userEvent.click(filterButton("Commune"));
     await userEvent.click(screen.getByRole("checkbox", { name: "Delmas" }));
     expectParams({ assignments: ["Hôpital de Delmas"] });
-    expect(screen.getByRole("button", { name: /Ouest/ })).toBeDisabled();
-    expect(screen.getByRole("button", { name: /Hôpital de Delmas/ })).toBeDisabled();
-    await userEvent.click(screen.getByTitle("Retirer le filtre commune"));
-    expect(screen.getByRole("button", { name: /Tous les départements/ })).toBeEnabled();
-    expect(screen.getByRole("button", { name: /Toutes les institutions/ })).toBeEnabled();
+    await userEvent.click(filterButton("Retour"));
+    expect(filterButton("Département")).toBeDisabled();
+    expect(filterButton("Département")).toHaveTextContent("Ouest");
+    expect(filterButton("Institution")).toBeDisabled();
+    expect(filterButton("Institution")).toHaveTextContent("Hôpital de Delmas");
+    await removeFilterChip("Retirer le filtre commune");
+    await userEvent.click(filterButton("Affectation"));
+    expect(filterButton("Département")).toBeEnabled();
+    expect(filterButton("Institution")).toBeEnabled();
     expectParams({ assignments: undefined });
-    await userEvent.click(screen.getByRole("button", { name: /Tous les départements/ }));
+    await userEvent.click(filterButton("Département"));
     await userEvent.click(screen.getByRole("checkbox", { name: "Nord" }));
     expectParams({ assignments: ["Hôpital du Cap"], page: 1 });
-    expect(screen.getByRole("button", { name: /Cap-Haïtien/ })).toBeDisabled();
-    expect(screen.getByRole("button", { name: /Hôpital du Cap/ })).toBeDisabled();
+    await userEvent.click(filterButton("Retour"));
+    expect(filterButton("Commune")).toBeDisabled();
+    expect(filterButton("Commune")).toHaveTextContent("Cap-Haïtien");
+    expect(filterButton("Institution")).toBeDisabled();
+    expect(filterButton("Institution")).toHaveTextContent("Hôpital du Cap");
     await userEvent.click(screen.getByRole("button", { name: "Réinitialiser" }));
-    expect(screen.getByRole("button", { name: /Toutes les communes/ })).toBeEnabled();
-    expect(screen.getByRole("button", { name: /Toutes les institutions/ })).toBeEnabled();
+    await userEvent.click(filterButton("Affectation"));
+    expect(filterButton("Commune")).toBeEnabled();
+    expect(filterButton("Institution")).toBeEnabled();
   });
 
   it("derives commune and department from institutions and permits multiple institutions", async () => {
     setup();
     await userEvent.click(screen.getByRole("button", { name: /Filtres/ }));
-    await userEvent.click(screen.getByRole("button", { name: /Toutes les institutions/ }));
+    await userEvent.click(filterButton("Affectation"));
+    await userEvent.click(filterButton("Institution"));
     await userEvent.click(screen.getByRole("checkbox", { name: "Hôpital de Delmas" }));
-    expect(screen.getByRole("button", { name: /Ouest/ })).toBeDisabled();
-    expect(screen.getByRole("button", { name: /^Delmas expand/ })).toBeDisabled();
+    await userEvent.click(filterButton("Retour"));
+    expect(filterButton("Département")).toBeDisabled();
+    expect(filterButton("Département")).toHaveTextContent("Ouest");
+    expect(filterButton("Commune")).toBeDisabled();
+    expect(filterButton("Commune")).toHaveTextContent("Delmas");
+    await userEvent.click(filterButton("Institution"));
+    expect(screen.getByRole("checkbox", { name: "Hôpital de Delmas" })).toBeChecked();
     await userEvent.click(screen.getByRole("checkbox", { name: "Hôpital du Cap" }));
     expectParams({ assignments: ["Hôpital de Delmas", "Hôpital du Cap"] });
-    expect(screen.getByRole("button", { name: /Tous les départements/ })).toBeEnabled();
-    expect(screen.getByRole("button", { name: /Toutes les communes/ })).toBeEnabled();
-    await userEvent.click(screen.getByRole("button", { name: /Tous les départements/ }));
+    await userEvent.click(filterButton("Retour"));
+    expect(filterButton("Département")).toBeEnabled();
+    expect(filterButton("Commune")).toBeEnabled();
+    await userEvent.click(filterButton("Département"));
     await userEvent.click(screen.getByRole("checkbox", { name: "Nord" }));
     expectParams({ assignments: ["Hôpital du Cap"] });
-    expect(screen.getByRole("button", { name: /Hôpital du Cap/ })).toBeDisabled();
+    await userEvent.click(filterButton("Retour"));
+    expect(filterButton("Institution")).toBeDisabled();
+    expect(filterButton("Institution")).toHaveTextContent("Hôpital du Cap");
+  });
+
+  it("clears all explicit location filters from the group without clearing the contract date", async () => {
+    setup();
+    await userEvent.click(filterButton("Aujourd'hui"));
+    await userEvent.click(screen.getByRole("button", { name: /Filtres/ }));
+    await userEvent.click(filterButton("Affectation"));
+    await userEvent.click(filterButton("Institution"));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Hôpital de Delmas" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Hôpital du Cap" }));
+    await userEvent.click(filterButton("Retour"));
+    await userEvent.click(filterButton("Département"));
+    await userEvent.click(screen.getByRole("button", { name: /^Tou(s|tes)$/ }));
+    expect(screen.getAllByRole("checkbox", { checked: true })).toHaveLength(2);
+    await userEvent.click(filterButton("Retour"));
+    await userEvent.click(filterButton("Effacer ce filtre"));
+    expectParams({ assignments: undefined, dateFilterMode: "day", page: 1 });
+    expect(filterButton("Effacer ce filtre")).toBeDisabled();
   });
 });

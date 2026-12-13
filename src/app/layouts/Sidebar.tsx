@@ -63,6 +63,7 @@ export function Sidebar({ collapsed, onToggle, onResizeStart, isResizing, isOnli
           collapsed={collapsed} 
           end 
         />
+        <NavItem to="/app/dossiers" icon="folder" label="Dossiers" collapsed={collapsed} />
         <NavItem to="/app/listes" icon="inventory_2" label="Lots" collapsed={collapsed} />
         {can("contracts.create") ? (
           <NavItem

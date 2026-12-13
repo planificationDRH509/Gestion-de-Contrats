@@ -92,6 +92,8 @@ export type Dossier = {
   remoteUpdatedAt?: string | null;
   deletedAt?: string | null;
   createdBy?: string | null;
+  parentId?: string | null;
+  color?: string | null;
 };
 
 export type DossierStatus = "active" | "classified";
@@ -286,6 +288,8 @@ export type CreateDossierInput = {
   roadmapSheetNumber?: string | null;
   defaultDurationMonths?: number | null;
   createdBy?: string;
+  parentId?: string | null;
+  color?: string | null;
 };
 
 export type UpdateDossierInput = {
@@ -301,6 +305,8 @@ export type UpdateDossierInput = {
   focalPoint?: string | null;
   roadmapSheetNumber?: string | null;
   defaultDurationMonths?: number | null;
+  parentId?: string | null;
+  color?: string | null;
 };
 
 export type AppUser = {

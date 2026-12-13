@@ -9,7 +9,8 @@ import { PanelLeftClose, PanelLeftOpen, Plus } from "lucide-react";
 import { printContractList } from "./printContractList";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth/auth";
-import { useChangeContractsStatus, useContractsByIds } from "./contractsApi";
+import { useContractsByIds } from "./contractsApi";
+import { useSchedulePrintStatus } from "./PrintStatusProvider";
 import {
   ContractDocuments,
   CONTRACT_PAGES,
@@ -28,7 +29,7 @@ export function ContractsPrintPage() {
   const navigate = useNavigate();
   const { user, can } = useAuth();
   const workspaceId = user?.workspaceId ?? "";
-  const changeContractsStatus = useChangeContractsStatus();
+  const schedulePrintStatus = useSchedulePrintStatus();
   const lastAfterPrintAtRef = useRef<number | null>(null);
   const listPrintInProgressRef = useRef(false);
   const listPrintCleanupRef = useRef<(() => void) | null>(null);
@@ -176,21 +177,12 @@ export function ContractsPrintPage() {
       }
       lastAfterPrintAtRef.current = now;
       const isPartialPrint = pageSelection.length !== CONTRACT_PAGES.length;
-      const nextStatus = isPartialPrint ? "impression_partiel" : "imprime";
-      const nextStatusLabel = isPartialPrint ? "Impression partielle" : "Imprimé";
       if (can("contracts.change_status")) {
-        const shouldMarkAsPrinted = window.confirm(
-          printableContracts.length === 1
-            ? `Voulez-vous changer l’étape de ce contrat en « ${nextStatusLabel} » ?`
-            : `Voulez-vous changer l’étape de ces ${printableContracts.length} contrats en « ${nextStatusLabel} » ?`
-        );
-        if (shouldMarkAsPrinted) {
-          changeContractsStatus.mutate({
-            workspaceId,
-            contractIds: printableContracts.map(contract => contract.id),
-            status: nextStatus
-          });
-        }
+        schedulePrintStatus({
+          workspaceId,
+          contractIds: printableContracts.map(contract => contract.id),
+          status: isPartialPrint ? "impression_partiel" : "imprime"
+        });
       }
       if (user) {
         appendPrintHistory(user.id, workspaceId, printableContracts, {
@@ -200,7 +192,7 @@ export function ContractsPrintPage() {
     };
     window.addEventListener("afterprint", handleAfterPrint);
     return () => window.removeEventListener("afterprint", handleAfterPrint);
-  }, [printableContracts, workspaceId, changeContractsStatus, user, can, pageSelection, documentsReady]);
+  }, [printableContracts, workspaceId, schedulePrintStatus, user, can, pageSelection, documentsReady]);
 
   if (isLoading) {
     return <div className="card print-stack no-print">Chargement des contrats…</div>;

@@ -33,8 +33,13 @@ test.beforeEach(async ({ page }) => {
         history: [], version: 2, members: [{ id: "001" }], pendingNifs: ["0000123456"] }],
       workspaces: [{ id: workspace, name: "Test" }],
       identification: [{ workspace_id: workspace, nif: "001", nom: name }, { workspace_id: workspace, nif: "002", nom: "B" }],
+      dossiers: [
+        { id: "child", workspace_id: workspace, name: "Équipe", parent_id: "root", color: "#116699" },
+        { id: "root", workspace_id: workspace, name: "Campagne", accent_color: "#EEC680" }
+      ],
       contrat: ["001", "002"].map((id, index) => ({
         workspace_id: workspace, id_contrat: id, nif: id, salaire_en_chiffre: 12345.67, ministre_id: "m", draft_id: "d",
+        dossier_id: index ? "root" : "child",
         historique_saisie: [{ text: "l'hôpital" }], commentaire: "'); DROP TABLE identification; --",
         deleted_at: index ? "2026-09-01" : null, status: index ? "saisie" : "liste"
       })),
@@ -75,14 +80,18 @@ test("exports without a revision RPC and restores all pages, trash and sealed lo
     expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
     expect(db.prepare("SELECT nom FROM identification WHERE nif = '001'").get()).toEqual({ nom: name });
     expect(db.prepare("SELECT * FROM contrat ORDER BY id_contrat").all()).toMatchObject([
-      { id_contrat: "001", deleted_at: null, salaire_en_chiffre: 12345.67, historique_saisie: JSON.stringify([{ text: "l'hôpital" }]) },
-      { id_contrat: "002", deleted_at: "2026-09-01" }
+      { id_contrat: "001", dossier_id: "child", deleted_at: null, salaire_en_chiffre: 12345.67, historique_saisie: JSON.stringify([{ text: "l'hôpital" }]) },
+      { id_contrat: "002", dossier_id: "root", deleted_at: "2026-09-01" }
     ]);
     expect(db.prepare("SELECT * FROM contract_list_members").get()).toMatchObject({ contract_id: "001", list_id: "lot" });
     expect(db.prepare("SELECT pending_nifs FROM contract_lists").get()).toEqual({ pending_nifs: '["0000123456"]' });
     expect(db.prepare("SELECT * FROM contract_tags").get()).toMatchObject({ contract_id: "001", tag_id: "tag" });
     expect(db.prepare("SELECT * FROM restriction_entries").get()).toMatchObject({ nom: name, categorie: "Test" });
-    expect(db.prepare("SELECT count(*) AS n FROM dossiers").get()).toEqual({ n: 0 });
+    expect(db.prepare("SELECT id, parent_id, color, accent_color FROM dossiers ORDER BY id").all()).toEqual([
+      { id: "child", parent_id: "root", color: "#116699", accent_color: null },
+      { id: "root", parent_id: null, color: null, accent_color: "#EEC680" }
+    ]);
+    expect(db.prepare("SELECT count(*) AS n FROM autocompletion").get()).toEqual({ n: 0 });
   } finally { db.close(); }
 });
 

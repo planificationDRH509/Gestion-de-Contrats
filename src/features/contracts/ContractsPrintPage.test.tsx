@@ -1,5 +1,5 @@
-import { StrictMode } from "react";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { StrictMode, type ReactElement } from "react";
+import { act, cleanup, fireEvent, render as renderView, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../settings/draftsApi", () => ({ useDrafts: () => ({ registry: undefined }) }));
 vi.mock("../settings/ministersApi", () => ({ useMinisters: () => ({ registry: undefined }) }));
@@ -53,6 +53,11 @@ vi.mock("../../lib/printHistory", () => ({
 }));
 
 import { ContractsPrintPage } from "./ContractsPrintPage";
+import { PrintStatusProvider } from "./PrintStatusProvider";
+
+function render(page: ReactElement) {
+  return renderView(page, { wrapper: PrintStatusProvider });
+}
 
 describe("ContractsPrintPage", () => {
   it("waits for grade preferences and allows a legacy-only print after a grid failure", () => {
@@ -206,9 +211,10 @@ describe("ContractsPrintPage", () => {
     for (const page of [2, 3, 4]) fireEvent.click(screen.getByRole("button", { name: `Page ${page}` }));
     act(() => window.dispatchEvent(new Event("afterprint")));
 
-    expect(window.confirm).toHaveBeenCalledWith(
-      'Voulez-vous changer l’étape de ces 2 contrats en « Impression partielle » ?'
-    );
+    expect(screen.getByRole("status")).toHaveTextContent("2 contrats → Impression partielle");
+    expect(mocks.mutate).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Page 2" }));
+    act(() => vi.advanceTimersByTime(6000));
     expect(mocks.mutate).toHaveBeenCalledWith({
       workspaceId: "workspace-1",
       contractIds: ["contract-1", "contract-2"],
@@ -231,9 +237,10 @@ describe("ContractsPrintPage", () => {
     expect(screen.getAllByTestId("contract-document")).toHaveLength(1);
     expect(screen.getByTestId("contract-document")).toHaveAttribute("data-contract-id", "contract-1");
     act(() => window.dispatchEvent(new Event("afterprint")));
-    expect(mocks.mutate).toHaveBeenCalledWith({ workspaceId: "workspace-1", contractIds: ["contract-1"], status: "imprime" });
     expect(mocks.appendPrintHistory).toHaveBeenCalledWith("user-1", "workspace-1", [mocks.contracts[0]], { partial: false });
     fireEvent.click(screen.getByRole("button", { name: "Réintégrer contract-2" }));
+    act(() => vi.advanceTimersByTime(6000));
+    expect(mocks.mutate).toHaveBeenCalledWith({ workspaceId: "workspace-1", contractIds: ["contract-1"], status: "imprime" });
     expect(screen.getAllByTestId("contract-document").map(element => element.getAttribute("data-contract-id"))).toEqual(["contract-1", "contract-2"]);
   });
 
@@ -285,6 +292,7 @@ describe("ContractsPrintPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Imprimer la Liste" }));
     expect(mocks.printList).toHaveBeenCalledWith([mocks.contracts[0]], expect.any(Function));
     act(() => window.dispatchEvent(new Event("afterprint")));
+    act(() => vi.advanceTimersByTime(6000));
     expect(window.confirm).not.toHaveBeenCalled();
     expect(mocks.mutate).not.toHaveBeenCalled();
     expect(mocks.appendPrintHistory).not.toHaveBeenCalled();
@@ -295,14 +303,22 @@ describe("ContractsPrintPage", () => {
     expect(screen.getByRole("button", { name: "Imprimer la Liste" })).toBeDisabled();
   });
 
-  it("asks before changing the contract status after printing", () => {
-    render(<ContractsPrintPage />);
+  it("changes the step once after six seconds, even after returning to the list", () => {
+    const view = render(<ContractsPrintPage />);
 
     act(() => window.dispatchEvent(new Event("afterprint")));
-
-    expect(window.confirm).toHaveBeenCalledWith(
-      'Voulez-vous changer l’étape de ce contrat en « Imprimé » ?'
-    );
+    act(() => window.dispatchEvent(new Event("afterprint")));
+    expect(window.confirm).not.toHaveBeenCalled();
+    expect(screen.getByRole("status")).toHaveTextContent("1 contrat → Imprimé");
+    expect(screen.getByRole("timer")).toHaveTextContent("6 s");
+    act(() => vi.advanceTimersByTime(2000));
+    view.rerender(<div>Liste</div>);
+    act(() => vi.advanceTimersByTime(3999));
+    expect(screen.getByRole("timer")).toHaveTextContent("1 s");
+    expect(mocks.mutate).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(1));
+    expect(screen.queryByRole("timer")).not.toBeInTheDocument();
+    expect(mocks.mutate).toHaveBeenCalledOnce();
     expect(mocks.mutate).toHaveBeenCalledWith({
       workspaceId: "workspace-1",
       contractIds: ["contract-1"],
@@ -311,14 +327,39 @@ describe("ContractsPrintPage", () => {
     expect(mocks.appendPrintHistory).toHaveBeenCalledOnce();
   });
 
-  it("keeps the current status when the confirmation is refused", () => {
-    vi.mocked(window.confirm).mockReturnValue(false);
+  it("cancels at the last millisecond without any status write or rollback", () => {
     render(<ContractsPrintPage />);
 
     act(() => window.dispatchEvent(new Event("afterprint")));
+    act(() => vi.advanceTimersByTime(5999));
+    fireEvent.click(screen.getByRole("button", { name: "Annuler" }));
+    expect(screen.queryByRole("timer")).not.toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(7000));
 
     expect(mocks.mutate).not.toHaveBeenCalled();
     expect(mocks.appendPrintHistory).toHaveBeenCalledOnce();
+  });
+
+  it("keeps successive print deadlines and cancellation independent", () => {
+    render(<ContractsPrintPage />);
+    act(() => window.dispatchEvent(new Event("afterprint")));
+    act(() => vi.advanceTimersByTime(2000));
+    fireEvent.click(screen.getByRole("button", { name: "Page 1" }));
+    act(() => window.dispatchEvent(new Event("afterprint")));
+    fireEvent.click(screen.getAllByRole("button", { name: "Annuler" })[0]);
+    act(() => vi.advanceTimersByTime(5999));
+    expect(mocks.mutate).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(1));
+    expect(mocks.mutate).toHaveBeenCalledOnce();
+    expect(mocks.mutate).toHaveBeenCalledWith(expect.objectContaining({ status: "impression_partiel" }));
+  });
+
+  it("discards pending changes when the session ends", () => {
+    const view = render(<ContractsPrintPage />);
+    act(() => window.dispatchEvent(new Event("afterprint")));
+    view.unmount();
+    act(() => vi.advanceTimersByTime(6000));
+    expect(mocks.mutate).not.toHaveBeenCalled();
   });
 
   it("does not offer a status change to a read-only account", () => {
@@ -326,6 +367,8 @@ describe("ContractsPrintPage", () => {
     render(<ContractsPrintPage />);
 
     act(() => window.dispatchEvent(new Event("afterprint")));
+    expect(screen.queryByRole("timer")).not.toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(6000));
 
     expect(window.confirm).not.toHaveBeenCalled();
     expect(mocks.mutate).not.toHaveBeenCalled();

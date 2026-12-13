@@ -180,6 +180,7 @@ function normalizeDb(value: LocalDb): LocalDb {
     dossiers: Array.isArray(value.dossiers)
         ? value.dossiers.map((dossier) => ({
           ...dossier,
+          ...(dossier.parentId ? { parentId: resolveDossierId(value, dossier.workspaceId, dossier.parentId) } : {}),
           status: normalizeDossierStatus(dossier.status),
           isEphemeral: dossier.isEphemeral ?? false,
           priority: dossier.priority ?? "normal",

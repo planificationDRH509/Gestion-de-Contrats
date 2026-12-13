@@ -526,10 +526,20 @@ function mapApplicant(row) {
         deletedAt: asNullableString(row.deleted_at)
     };
 }
+function dossierColor(value) {
+    if (value == null)
+        return null;
+    if (typeof value !== "string" || !/^#[a-f0-9]{6}$/i.test(value)) {
+        throw new HttpError(400, "Couleur de dossier invalide.");
+    }
+    return value;
+}
 function mapDossier(row) {
     return {
         id: asString(row.id),
         workspaceId: asString(row.workspace_id),
+        parentId: asNullableString(row.parent_id),
+        color: asNullableString(row.color),
         name: asString(row.name),
         status: asString(row.status) === "classified" ? "classified" : "active",
         isEphemeral: Number(row.is_ephemeral) === 1,
@@ -670,6 +680,14 @@ function getDb() {
     ]);
     ensureColumns("dossiers", [
         {
+            name: "parent_id",
+            sql: "ALTER TABLE dossiers ADD COLUMN parent_id TEXT REFERENCES dossiers(id) ON DELETE RESTRICT;"
+        },
+        {
+            name: "color",
+            sql: "ALTER TABLE dossiers ADD COLUMN color TEXT CHECK (color IS NULL OR color GLOB '#[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]');"
+        },
+        {
             name: "status",
             sql: "ALTER TABLE dossiers ADD COLUMN status TEXT NOT NULL DEFAULT 'active';"
         },
@@ -682,6 +700,8 @@ function getDb() {
             sql: "ALTER TABLE dossiers ADD COLUMN created_by TEXT;"
         }
     ]);
+    // Existing folders remain roots. New links are validated at insertion and cannot be changed later.
+    db.exec("\n    CREATE INDEX IF NOT EXISTS dossiers_parent_idx ON dossiers(parent_id) WHERE parent_id IS NOT NULL;\n    CREATE TRIGGER IF NOT EXISTS dossier_parent_insert BEFORE INSERT ON dossiers\n    WHEN NEW.parent_id IS NOT NULL AND NOT EXISTS (\n      SELECT 1 FROM dossiers WHERE id = NEW.parent_id AND workspace_id = NEW.workspace_id\n        AND deleted_at IS NULL AND id <> NEW.id\n    )\n    BEGIN SELECT RAISE(ABORT, 'Dossier parent introuvable.'); END;\n    CREATE TRIGGER IF NOT EXISTS dossier_parent_immutable BEFORE UPDATE OF parent_id, workspace_id ON dossiers\n    WHEN NEW.parent_id IS NOT OLD.parent_id OR NEW.workspace_id IS NOT OLD.workspace_id\n    BEGIN SELECT RAISE(ABORT, 'Le dossier parent et son espace ne peuvent pas \u00EAtre modifi\u00E9s.'); END;\n    CREATE TRIGGER IF NOT EXISTS dossier_parent_delete BEFORE UPDATE OF deleted_at ON dossiers\n    WHEN NEW.deleted_at IS NOT NULL AND EXISTS (\n      SELECT 1 FROM dossiers WHERE parent_id = OLD.id AND deleted_at IS NULL\n    )\n    BEGIN SELECT RAISE(ABORT, 'Ce dossier contient des sous-dossiers.'); END;\n  ");
     ensureColumns("contrat", [
         {
             name: "identifier_alerts",
@@ -993,7 +1013,7 @@ function handleRestrictions(req, res, db, url, method) {
 }
 function handleApiRequest(req, res) {
     return __awaiter(this, void 0, void 0, function () {
-        var db, method, url, pathname, input, input, dump, timestamp, filename, rows, body, id, workspaceId, rows, body, workspaceId, name_2, color, existing, timestamp, id, row, body, workspaceId, contractId, tagId, contract, tag, body, workspaceId, contractId, tagId, workspaceId, rows, body, workspaceId, nifs, ninus, params_1, filters, placeholders, placeholders, rows, body, workspaceId, existingId, nif, ninu, hasPhone, phone, gender, firstName, lastName, address, timestamp, byNif, byNinu, byExistingId, target, previousNif, nifOwner, saved, body, id, workspaceId, workspaceId, nif, ninu, row, applicantByIdMatch, nif, row, workspaceId, rows, body, workspaceId, name_3, existing, timestamp, id, created, body, id, workspaceId, timestamp, dossierDeletion, unassigned, dossierByIdMatch, id, row, id, body, workspaceId, current, nextNameRaw, nextName, duplicate, timestamp, updated, body, payload_1, workspaceId, page, pageSize, items, included_1, excluded_1, creators_1, q_1, targetDossier_1, total, start, paged, body, workspaceId, ids, idSet_1, items, body, workspaceId, nif, identification, durationMonths, salaryNumber, position, assignment, status_1, timestamp, requestedFiscalYear, _a, id, fiscalYearLabel, fiscalYear, operator, history_1, createdRow, body, workspaceId, contractIds, timestamp, dossierId, operator, statement, updatedCount, _i, contractIds_1, contractId, current, previousDossierId, history_2, result, body, workspaceId, contractIds, status_2, timestamp, operator, statement, updatedCount, _b, contractIds_2, contractId, current, previousStatus, history_3, result, body, workspaceId, contractIds, durationMonths, timestamp, operator, statement, updatedCount, _c, contractIds_3, contractId, current, previousDuration, history_4, result, body, id, workspaceId, timestamp, current, history_5, operator, body, id, workspaceId, contract, duplicate, timestamp, history_6, body, id, workspaceId, result, contractByIdMatch, id, row, id, body, current, nextNif, linkedIdentification, nextStatus, nextDuration, nextSalaryNumber, nextTitle, nextAssignment, nextDossierId, previousIdentifiers, nextIdentifiers, previousAlerts, nextAlerts, nextComment, nextCreatedAt, timestamp, operator, history_7, changes_1, addChange, action, updatedRow, body, workspaceId, contractIds, timestamp, id, actor, body, workspaceId, id, result, actor, body, workspaceId, entry, rows, previous, label, prefix, timestamp, version, order, contracts, update, _d, contracts_1, contract, history_8, keywords, searchParams, workspaceId, rows, result_1, body, workspaceId_1, data, now_1, insertAuto_2, searchParams, nifParam, rawNif, nifFormatted, msppUrl, formData, msppRes, html, injectedStyle, err_1;
+        var db, method, url, pathname, input, input, dump, timestamp, filename, rows, body, id, workspaceId, rows, body, workspaceId, name_2, color, existing, timestamp, id, row, body, workspaceId, contractId, tagId, contract, tag, body, workspaceId, contractId, tagId, workspaceId, rows, body, workspaceId, nifs, ninus, params_1, filters, placeholders, placeholders, rows, body, workspaceId, existingId, nif, ninu, hasPhone, phone, gender, firstName, lastName, address, timestamp, byNif, byNinu, byExistingId, target, previousNif, nifOwner, saved, body, id, workspaceId, workspaceId, nif, ninu, row, applicantByIdMatch, nif, row, workspaceId, rows, body, workspaceId, name_3, parentId, existing, timestamp, id, created, body, id, workspaceId, timestamp, dossierDeletion, unassigned, dossierByIdMatch, id, row, id, body, workspaceId, current, nextNameRaw, nextName, duplicate, timestamp, updated, body, payload_1, workspaceId, page, pageSize, items, included_1, excluded_1, creators_1, q_1, targetDossier_1, total, start, paged, body, workspaceId, ids, idSet_1, items, body, workspaceId, nif, identification, durationMonths, salaryNumber, position, assignment, status_1, timestamp, requestedFiscalYear, _a, id, fiscalYearLabel, fiscalYear, operator, history_1, createdRow, body, workspaceId, contractIds, timestamp, dossierId, operator, statement, updatedCount, _i, contractIds_1, contractId, current, previousDossierId, history_2, result, body, workspaceId, contractIds, status_2, timestamp, operator, statement, updatedCount, _b, contractIds_2, contractId, current, previousStatus, history_3, result, body, workspaceId, contractIds, durationMonths, timestamp, operator, statement, updatedCount, _c, contractIds_3, contractId, current, previousDuration, history_4, result, body, id, workspaceId, timestamp, current, history_5, operator, body, id, workspaceId, contract, duplicate, timestamp, history_6, body, id, workspaceId, result, contractByIdMatch, id, row, id, body, current, nextNif, linkedIdentification, nextStatus, nextDuration, nextSalaryNumber, nextTitle, nextAssignment, nextDossierId, previousIdentifiers, nextIdentifiers, previousAlerts, nextAlerts, nextComment, nextCreatedAt, timestamp, operator, history_7, changes_1, addChange, action, updatedRow, body, workspaceId, contractIds, timestamp, id, actor, body, workspaceId, id, result, actor, body, workspaceId, entry, rows, previous, label, prefix, timestamp, version, order, contracts, update, _d, contracts_1, contract, history_8, keywords, searchParams, workspaceId, rows, result_1, body, workspaceId_1, data, now_1, insertAuto_2, searchParams, nifParam, rawNif, nifFormatted, msppUrl, formData, msppRes, html, injectedStyle, err_1;
         var _e, _f, _g, _h, _j, _k, _l, _m, _o, _p, _q, _r, _s, _t, _u, _v, _w, _x, _y, _z, _0, _1, _2, _3, _4, _5, _6, _7, _8, _9, _10, _11, _12, _13, _14;
         return __generator(this, function (_15) {
             switch (_15.label) {
@@ -1364,18 +1384,27 @@ function handleApiRequest(req, res) {
                     if (!name_3) {
                         throw new HttpError(400, "Le nom du dossier est obligatoire.");
                     }
+                    parentId = asNullableString(body.parentId);
+                    if (body.parentId != null && (!parentId || !db.prepare("SELECT 1 FROM dossiers WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL").get(parentId, workspaceId))) {
+                        throw new HttpError(400, "Dossier parent introuvable.");
+                    }
                     existing = db
                         .prepare("\n        SELECT *\n        FROM dossiers\n        WHERE workspace_id = :workspace_id\n          AND deleted_at IS NULL\n          AND lower(name) = lower(:name)\n        LIMIT 1\n      ")
                         .get({ workspace_id: workspaceId, name: name_3 });
                     if (existing) {
+                        if (asNullableString(existing.parent_id) !== parentId) {
+                            throw new HttpError(409, "Un dossier avec ce nom existe déjà dans cet espace.");
+                        }
                         sendJson(res, 200, mapDossier(existing));
                         return [2 /*return*/];
                     }
                     timestamp = nowIso();
                     id = asString(body.id) || randomUUID();
-                    db.prepare("\n      INSERT INTO dossiers (\n        id,\n        workspace_id,\n        id_contrat,\n        name,\n        status,\n        is_ephemeral,\n        priority,\n        contract_target_count,\n        comment,\n        deadline_date,\n        focal_point,\n        roadmap_sheet_number,\n        default_duration_months,\n        created_at,\n        updated_at,\n        created_by\n      ) VALUES (\n        :id,\n        :workspace_id,\n        NULL,\n        :name,\n        :status,\n        :is_ephemeral,\n        :priority,\n        :contract_target_count,\n        :comment,\n        :deadline_date,\n        :focal_point,\n        :roadmap_sheet_number,\n        :default_duration_months,\n        :created_at,\n        :updated_at,\n        :created_by\n      )\n    ").run({
+                    db.prepare("\n      INSERT INTO dossiers (\n        id,\n        workspace_id,\n        parent_id,\n        color,\n        id_contrat,\n        name,\n        status,\n        is_ephemeral,\n        priority,\n        contract_target_count,\n        comment,\n        deadline_date,\n        focal_point,\n        roadmap_sheet_number,\n        default_duration_months,\n        created_at,\n        updated_at,\n        created_by\n      ) VALUES (\n        :id,\n        :workspace_id,\n        :parent_id,\n        :color,\n        NULL,\n        :name,\n        :status,\n        :is_ephemeral,\n        :priority,\n        :contract_target_count,\n        :comment,\n        :deadline_date,\n        :focal_point,\n        :roadmap_sheet_number,\n        :default_duration_months,\n        :created_at,\n        :updated_at,\n        :created_by\n      )\n    ").run({
                         id: id,
                         workspace_id: workspaceId,
+                        parent_id: parentId,
+                        color: dossierColor(body.color),
                         name: name_3,
                         status: asString(body.status) === "classified" ? "classified" : "active",
                         is_ephemeral: body.isEphemeral ? 1 : 0,
@@ -1406,6 +1435,10 @@ function handleApiRequest(req, res) {
                     workspaceId = asString(body.workspaceId);
                     if (!id || !workspaceId) {
                         throw new HttpError(400, "id et workspaceId sont obligatoires.");
+                    }
+                    if (db.prepare("SELECT 1 FROM dossiers WHERE parent_id = ? AND workspace_id = ? AND deleted_at IS NULL")
+                        .get(id, workspaceId)) {
+                        throw new HttpError(409, "Ce dossier contient des sous-dossiers.");
                     }
                     timestamp = nowIso();
                     dossierDeletion = db
@@ -1450,6 +1483,9 @@ function handleApiRequest(req, res) {
                     if (!current) {
                         throw new HttpError(404, "Dossier introuvable.");
                     }
+                    if (body.parentId !== undefined && body.parentId !== current.parent_id) {
+                        throw new HttpError(400, "Le dossier parent ne peut pas être modifié.");
+                    }
                     nextNameRaw = asNullableString(body.name);
                     nextName = nextNameRaw !== null && nextNameRaw !== void 0 ? nextNameRaw : asString(current.name);
                     if (!nextName) {
@@ -1466,9 +1502,10 @@ function handleApiRequest(req, res) {
                         throw new HttpError(400, "Un dossier avec ce nom existe déjà.");
                     }
                     timestamp = nowIso();
-                    db.prepare("\n      UPDATE dossiers\n      SET name = :name,\n          status = :status,\n          is_ephemeral = :is_ephemeral,\n          priority = :priority,\n          contract_target_count = :contract_target_count,\n          comment = :comment,\n          deadline_date = :deadline_date,\n          focal_point = :focal_point,\n          roadmap_sheet_number = :roadmap_sheet_number,\n          default_duration_months = :default_duration_months,\n          updated_at = :updated_at\n      WHERE id = :id\n    ").run({
+                    db.prepare("\n      UPDATE dossiers\n      SET name = :name,\n          color = :color,\n          status = :status,\n          is_ephemeral = :is_ephemeral,\n          priority = :priority,\n          contract_target_count = :contract_target_count,\n          comment = :comment,\n          deadline_date = :deadline_date,\n          focal_point = :focal_point,\n          roadmap_sheet_number = :roadmap_sheet_number,\n          default_duration_months = :default_duration_months,\n          updated_at = :updated_at\n      WHERE id = :id\n    ").run({
                         id: id,
                         name: nextName,
+                        color: body.color === undefined ? asNullableString(current.color) : dossierColor(body.color),
                         status: body.status !== undefined
                             ? asString(body.status) === "classified"
                                 ? "classified"

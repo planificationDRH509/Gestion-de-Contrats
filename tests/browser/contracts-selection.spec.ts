@@ -38,21 +38,36 @@ test('keeps row actions aligned and navigation and filters within the viewport',
   const row = page.locator('.contracts-row').first();
   await expect(row).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
-  const drift = await row.evaluate(card => {
+  const alignment = await row.evaluate(card => {
     const center = (selector: string) => {
       const rect = card.querySelector(selector)!.getBoundingClientRect();
       return rect.top + rect.height / 2;
     };
-    return Math.abs(center('.contracts-cell') - center('.contracts-actions'));
+    return {
+      name: Math.abs(center('.contracts-cell') - center('.contracts-name')),
+      step: Math.abs(center('.contract-step') - center('.contracts-name')),
+      footer: Math.abs(center('.dossier-badge') - center('.icon-actions')),
+      actionsBelowData: center('.contracts-actions') > center('.contracts-ids')
+    };
   });
-  expect(drift).toBeLessThan(1);
+  expect(alignment.name).toBeLessThan(1);
+  expect(alignment.step).toBeLessThan(1);
+  expect(alignment.footer).toBeLessThan(1);
+  expect(alignment.actionsBelowData).toBe(true);
 
   await page.getByRole('searchbox', { name: 'Rechercher par nom, NIF ou NINU' }).fill('Jean');
   await expect(page.locator('.contracts-reset-button')).toBeVisible();
   const links = page.locator('.sidebar-nav a');
-  await expect(links).toHaveCount(7);
+  await expect(links).toHaveCount(8);
+  await expect(page.getByRole('link', { name: 'Dossiers', exact: true })).toHaveAttribute('href', '/app/dossiers');
   for (const width of [1370, 960, 390, 320]) {
     await page.setViewportSize({ width, height: 844 });
+    await expect.poll(() => row.evaluate(card =>
+      [card, ...card.querySelectorAll('.contracts-main, .contracts-ids, .contracts-actions, .icon-actions')]
+        .every(element => element.scrollWidth <= element.clientWidth + 1)
+    )).toBe(true);
+    await expect(row.getByLabel('Imprimer le contrat')).toHaveCount(width <= 760 ? 0 : 1);
+    await expect(row.getByLabel('Voir le contrat')).toHaveCount(width <= 760 ? 0 : 1);
     await expect.poll(() => links.evaluateAll(items => items.every(item => {
       const rect = item.getBoundingClientRect();
       return rect.top >= 0 && rect.bottom <= innerHeight && rect.left >= 0 && rect.right <= innerWidth;
@@ -105,16 +120,159 @@ test('selects the current page first and optionally all results in its scope', a
 
   await page.getByRole('searchbox', { name: 'Rechercher par nom, NIF ou NINU' }).fill('Marie Jean');
   await expect(cardCheckboxes).toHaveCount(1);
-  await expect(cardCheckboxes.first()).not.toBeChecked();
+  await expect(cardCheckboxes.first()).toBeChecked();
+  await expect(counter).toHaveText('245 sélectionnés');
+  await expect(page.getByRole('button', { name: 'Sélectionner 1', exact: true })).toBeHidden();
+  await selectPage.uncheck();
+  await expect(counter).toHaveText('244 sélectionnés');
+  await page.getByRole('button', { name: 'Tout désélectionner' }).click();
   await selectPage.check();
   await expect(counter).toHaveText('1 sélectionné');
-  await expect(page.getByRole('button', { name: 'Sélectionner 1', exact: true })).toBeHidden();
+});
+
+test('adds filtered results even when hidden checks bring the selection up to the result count', async ({ page }) => {
+  const counter = page.locator('.selection-actions-head').getByRole('status');
+  const search = page.getByRole('searchbox', { name: /Rechercher par nom/ });
+  const selectPage = page.getByRole('checkbox', { name: 'Sélectionner cette page' });
+  await selectPage.check();
+  await page.getByRole('button', { name: 'Sélectionner 246', exact: true }).click();
+  await page.getByRole('button', { name: 'Dernière page' }).click();
+  for (const index of [243, 244, 245]) {
+    await page.getByRole('checkbox', { name: 'Sélectionner Camille Exemple-' + index, exact: true }).uncheck();
+  }
+  await expect(counter).toHaveText('243 sélectionnés');
+  await search.fill('Camille');
+  await expect(page.getByRole('status', { name: 'Nombre de contrats' })).toHaveText('243');
+  await expect(selectPage).toBeChecked();
+  const selectAll = page.getByRole('button', { name: 'Sélectionner 243', exact: true });
+  await selectAll.click();
+  await expect(counter).toHaveText('246 sélectionnés');
+  await expect(selectAll).toBeHidden();
+  await search.clear();
+  await expect(page.getByRole('checkbox', { name: 'Sélectionner Marie Jean' })).toBeChecked();
+  await expect(counter).toHaveText('246 sélectionnés');
+});
+
+test('the selection counter shows hidden checks and restores filters, page and scroll', async ({ page }, testInfo) => {
+  const main = page.locator('.main');
+  const rows = page.locator('.contracts-row');
+  const search = page.getByRole('searchbox', { name: /Rechercher par nom/ });
+  const counter = page.locator('.selection-counter-toggle');
+  const total = page.getByRole('status', { name: 'Nombre de contrats' });
+  const gender = page.locator('#contract-advanced-filters').getByRole('button', { name: 'Sexe', exact: true });
+  const female = page.getByRole('dialog', { name: 'Sexe' }).getByRole('button', { name: 'Femme' });
+  const marie = page.getByRole('checkbox', { name: 'Sélectionner Marie Jean', exact: true });
+  const camille = page.getByRole('checkbox', { name: 'Sélectionner Camille Exemple-42', exact: true });
+  await marie.check();
+  await search.fill('Camille');
+  await expect(total).toHaveText('243');
+  await page.getByRole('button', { name: /Filtres/ }).click();
+  await gender.click();
+  await female.click();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Suivant', exact: true }).click();
+  await camille.check();
+  await expect(counter).toHaveAccessibleName('2 sélectionnés');
+  await expect(counter).toHaveAttribute('aria-pressed', 'false');
+  const top = await main.evaluate(el => el.scrollTop);
+  expect(top).toBeGreaterThan(500);
+  const color = await counter.evaluate(el => getComputedStyle(el).backgroundColor);
+  await counter.click();
+  await expect(counter).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(() => counter.evaluate(el => getComputedStyle(el).backgroundColor)).not.toBe(color);
+  await expect(total).toHaveText('2');
+  await expect(rows).toHaveCount(2);
+  await expect(marie).toBeChecked();
+  await expect(camille).toBeChecked();
+  await expect(page.getByRole('button', { name: 'Voir plus de résultats' })).toBeHidden();
+  await expect(rows.first()).toBeInViewport();
+  await page.screenshot({ path: testInfo.outputPath('selected-contracts.png') });
+  await marie.click();
+  await expect(rows).toHaveCount(1);
+  await expect(camille).toBeChecked();
+  await expect(counter).toHaveText('1 sélectionné');
+  await counter.press('Enter');
+  await expect(counter).toHaveAttribute('aria-pressed', 'false');
+  await expect.poll(() => main.evaluate(el => el.scrollTop)).toBe(top);
+  await expect(search).toHaveValue('Camille');
+  await expect(rows.first()).toContainText('Exemple-28');
+  await expect(camille).toBeChecked();
+  await expect(total).toHaveText('243');
+  await gender.click();
+  await expect(female).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('the selection counter has its own pages and contract navigation', async ({ page }) => {
+  const pagination = page.getByRole('navigation', { name: 'Pagination des contrats' });
+  const rows = page.locator('.contracts-row');
+  const counter = page.locator('.selection-counter-toggle');
+  await page.getByRole('checkbox', { name: 'Sélectionner cette page' }).check();
+  await page.getByRole('button', { name: 'Dernière page' }).click();
+  await page.getByRole('checkbox', { name: 'Sélectionner Camille Exemple-245', exact: true }).check();
+  await counter.click();
+  await expect(pagination).toContainText('Page 1 / 2');
+  await expect(counter).toHaveText('26 sélectionnés');
+  await rows.nth(24).getByLabel('Voir le contrat').click();
+  await page.getByRole('button', { name: 'Contrat suivant' }).click();
+  await expect(page).toHaveURL(/contract-245$/);
+  await page.goBack();
+  await expect(counter).toHaveAttribute('aria-pressed', 'true');
+  await expect(pagination).toContainText('Page 2 / 2');
+  await expect(rows).toHaveCount(1);
+  await rows.first().getByRole('checkbox').click();
+  await expect(pagination).toContainText('Page 1 / 1');
+  await expect(counter).toHaveText('25 sélectionnés');
+  await page.getByLabel('Contrats par page').selectOption('50');
+  await page.getByRole('button', { name: 'Tout désélectionner' }).click();
+  await expect(counter).toBeHidden();
+  await expect(pagination).toContainText('Page 10 / 10');
+  await expect(page.getByLabel('Contrats par page')).toHaveValue('25');
+  await expect(rows.first()).toContainText('Exemple-225');
+  await expect(page.locator('.contracts-row input:checked')).toHaveCount(0);
+});
+
+test.describe('touch selection counter', () => {
+  test.use({ hasTouch: true });
+  test('returns to empty results after unchecking the last contract', async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 360, height: 780 });
+    const search = page.getByRole('searchbox', { name: /Rechercher par nom/ });
+    const total = page.getByRole('status', { name: 'Nombre de contrats' });
+    const counter = page.getByRole('button', { name: '1 sélectionné', exact: true });
+    const marie = page.getByRole('checkbox', { name: 'Sélectionner Marie Jean', exact: true });
+    await marie.tap();
+    await search.fill('Introuvable');
+    await expect(total).toHaveText('0');
+    await expect(counter).toBeInViewport();
+    await counter.tap();
+    await expect(marie).toBeChecked();
+    await expect(counter).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('button', { name: 'Tout désélectionner' })).toBeInViewport();
+    const remove = page.locator('.selection-actions-row').getByRole('button', { name: 'Supprimer la sélection', exact: true });
+    for (const width of [320, 390, 360]) {
+      await page.setViewportSize({ width, height: 780 });
+      const toolbar = page.locator('.contracts-controls-row');
+      await expect.poll(() => toolbar.evaluate(node => node.scrollWidth <= node.clientWidth + 1
+        && node.clientHeight < 60)).toBe(true);
+      await expect(page.locator('.selection-actions-head')).toBeInViewport({ ratio: 1 });
+      await expect(remove).toBeInViewport({ ratio: 1 });
+    }
+    await page.screenshot({ path: testInfo.outputPath('selected-mobile.png') });
+    await page.getByRole('button', { name: 'Exporter la sélection' }).scrollIntoViewIfNeeded();
+    await expect(remove).toBeInViewport({ ratio: 1 });
+    await marie.tap();
+    await expect(counter).toBeHidden();
+    await expect(search).toHaveValue('Introuvable');
+    await expect(total).toHaveText('0');
+    await expect(page.locator('.contracts-row')).toHaveCount(0);
+  });
 });
 
 test('moves only the confirmed selection across pages to the trash', async ({ page }) => {
   const remove = page.getByRole('button', { name: 'Supprimer la sélection', exact: true });
   await expect(remove).toBeHidden();
   await page.getByRole('checkbox', { name: 'Sélectionner Marie Jean', exact: true }).check();
+  await expect(page.locator('.selection-actions-head .selection-delete-button')).toHaveCount(0);
+  await expect(page.locator('.selection-actions-row .selection-delete-button')).toBeVisible();
   await page.getByRole('button', { name: 'Dernière page' }).click();
   const last = page.getByRole('checkbox', { name: 'Sélectionner Camille Exemple-245', exact: true });
   await expect(last).toBeVisible();
@@ -188,7 +346,16 @@ test('restores search, controls, selection and scroll after both kinds of return
   }
   await search.fill('Marie');
   await expect(rows).toHaveCount(1);
-  await expect(page.getByRole('button', { name: 'Supprimer la sélection' })).toHaveCount(0);
+  await expect(rows.first().getByRole('checkbox')).not.toBeChecked();
+  await expect(page.locator('.selection-actions-head')).toContainText('1 sélectionné');
+  await rows.first().getByRole('checkbox').check();
+  await expect(page.locator('.selection-actions-head')).toContainText('2 sélectionnés');
+  await search.fill('Introuvable');
+  await expect(page.getByRole('status', { name: 'Nombre de contrats' })).toHaveText('0');
+  await page.reload();
+  await expect(page.locator('.selection-actions-head')).toContainText('2 sélectionnés');
+  await search.fill('Exemple-42');
+  await expect(page.getByRole('checkbox', { name: 'Sélectionner Camille Exemple-42', exact: true })).toBeChecked();
 });
 
 test('moves across result pages and returns directly to the last contract', async ({ page }) => {

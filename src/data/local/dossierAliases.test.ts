@@ -47,3 +47,34 @@ it("never resolves an alias into another workspace", async () => {
   queueOutbox("other", "dossier.delete", { id: local.id });
   expect(getPendingOutbox().find(item => item.workspaceId === "other" && item.type === "dossier.delete")?.payload.id).toBe(local.id);
 });
+
+it("keeps parent IDs consistent on reconciliation across local and queued subfolder records", async () => {
+  const folders = new LocalDossierRepository();
+  const parent = await folders.create({workspaceId:"w",name:"Parent"});
+  const child = await folders.create({workspaceId:"w",name:"Enfant",parentId:parent.id,color:"#4059ce"});
+  await folders.update({id:child.id,workspaceId:"w",color:"#087b71"});
+  replaceLocalDossierId("w",parent.id,{...parent,id:"remote"});
+  expect(await folders.getById(child.id)).toMatchObject({parentId:"remote",color:"#087b71"});
+  expect(getPendingOutbox().find(op=>op.payload.id===child.id && op.type==="dossier.create")?.payload.parentId).toBe("remote");
+  expect(getPendingOutbox().find(op=>op.type==="dossier.update")?.payload.baseDossier).toMatchObject({parentId:"remote"});
+  expect((await folders.create({workspaceId:"w",name:"Autre",parentId:parent.id})).parentId).toBe("remote");
+});
+
+it("does not reassign old records or detach their contracts when adding or protecting a branch", async () => {
+  const folders = new LocalDossierRepository();
+  const contracts = new LocalContractRepository();
+  const parent = await folders.create({workspaceId:"w",name:"Administration"});
+  const original = await contracts.create({...input,dossierId:parent.id});
+  const before = await contracts.getById(original.id);
+  const oldFolder = await folders.getById(parent.id);
+  const child = await folders.create({workspaceId:"w",name:"Service",parentId:parent.id});
+  await folders.create({workspaceId:"w",name:"Section",parentId:child.id});
+  await expect(folders.delete(parent.id,"w")).rejects.toThrow(/sous-dossiers/);
+  await expect(folders.delete(child.id,"w")).rejects.toThrow(/sous-dossiers/);
+  await expect(folders.update({id:parent.id,workspaceId:"w",parentId:child.id})).rejects.toThrow(/parent/);
+  await expect(folders.create({workspaceId:"other",name:"Invalid",parentId:child.id})).rejects.toThrow(/parent/);
+  await expect(folders.create({workspaceId:"w",name:"Service"})).rejects.toThrow(/existe/);
+  expect(await folders.getById(parent.id)).toEqual(oldFolder);
+  expect(await contracts.getById(original.id)).toEqual(before);
+  expect(getPendingOutbox().some(op=>op.type==="dossier.delete")).toBe(false);
+});

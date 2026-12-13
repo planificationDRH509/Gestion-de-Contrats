@@ -18,7 +18,8 @@ import { useAuth } from "../auth/auth";
 import { numberToFrenchWords } from "../../lib/numberToFrenchWords";
 import { parseMoney, formatFirstName, formatLastName } from "../../lib/format";
 import { formatNifInputElement, prepareNifDigitOverwrite } from "../../lib/nifInput";
-import { useCreateDossier, useDossiersList } from "../dossiers/dossiersApi";
+import { useDossiersList } from "../dossiers/dossiersApi";
+import { DossierForm } from "../dossiers/DossierForm";
 import { DossierSelectOptions } from "../dossiers/DossierSelectOptions";
 import { AutocompleteField, type AutocompleteItem } from "../../app/ui/AutocompleteField";
 import {
@@ -49,7 +50,7 @@ export function ContractEditPage() {
   const isMobile = useIsMobileViewport();
   const { data, isLoading } = useContract(contractId);
   const updateContract = useUpdateContract();
-  const createDossier = useCreateDossier();
+  const [creatingDossier, setCreatingDossier] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const draftHydratedRef = useRef(false);
@@ -280,26 +281,6 @@ export function ContractEditPage() {
     event.preventDefault();
   }
 
-  async function handleCreateDossier() {
-    if (!user || !can("dossiers.manage")) return;
-    const name = window.prompt("Nom du nouveau dossier");
-    if (!name?.trim()) {
-      return;
-    }
-    try {
-      const dossier = await createDossier.mutateAsync({
-        workspaceId: user.workspaceId,
-        name
-      });
-      setValue("dossierId", dossier.id, { shouldDirty: true });
-      setSuccessMessage(`Dossier "${dossier.name}" sélectionné pour ce contrat.`);
-      setServerError(null);
-    } catch (error) {
-      console.error(error);
-      setServerError("Impossible de créer le dossier.");
-    }
-  }
-
   async function onSubmit(values: ContractFormSchema) {
     if (!user || !data) return;
     setServerError(null);
@@ -405,6 +386,14 @@ export function ContractEditPage() {
         </div>
       </div>
 
+      {creatingDossier && can("dossiers.manage") && <DossierForm workspaceId={workspaceId} dossiers={dossiers}
+        onClose={() => setCreatingDossier(false)}
+        onSaved={dossier => {
+          setValue("dossierId", dossier.id, { shouldDirty: true });
+          setSuccessMessage(`Dossier "${dossier.name}" sélectionné pour ce contrat.`);
+          setServerError(null);
+          setCreatingDossier(false);
+        }} />}
       <form className={`card form-compact ${fiscalYearIsPast ? "fiscal-year-past-outline" : ""}`} onSubmit={handleSubmit(onSubmit)} onKeyDown={handleFormKeyDown}>
         <RestrictionWarning nif={nifValue} />
         <EditorMandateAlert contract={{ ...data, durationMonths: watch("durationMonths") }} />
@@ -624,15 +613,15 @@ export function ContractEditPage() {
           <div className="field span-2">
             <span>Dossier</span>
             <div className="field-inline-actions">
-              <select className="select" {...register("dossierId")}>
+              <select className="select" {...register("dossierId")} value={dossierIdValue ?? ""}>
                 <DossierSelectOptions dossiers={dossiers} />
               </select>
               {can("dossiers.manage") ? (
                 <button
                   type="button"
                   className="btn btn-outline"
-                  onClick={handleCreateDossier}
-                  disabled={createDossier.isPending}
+                  aria-haspopup="dialog"
+                  onClick={() => setCreatingDossier(true)}
                 >
                   <span className="material-symbols-rounded icon">create_new_folder</span>
                   Dossier

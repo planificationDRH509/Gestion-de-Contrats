@@ -58,6 +58,8 @@ for (const selection of [{ name: 'complete', pages: [1, 2, 3, 4] }, { name: 'par
     expect(clean.toString('latin1').match(/\/Type \/Page\b/g)).toHaveLength(selection.pages.length * 2);
 
     await page.emulateMedia({ media: 'screen' });
+    await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+    await expect(page.locator('.print-status-notice').first()).toBeVisible();
     // These controls intentionally have no .no-print class or known UI class.
     await page.evaluate(() => {
       for (const selector of ['body', '#root', '.app-shell', '.main', '.app-content', '.print-stack', '.print-preview-layout', '.print-preview-documents']) {
@@ -84,6 +86,7 @@ for (const selection of [{ name: 'complete', pages: [1, 2, 3, 4] }, { name: 'par
     // Browser print (Ctrl/Cmd+P) must be safe without any click handler cleanup.
     await page.emulateMedia({ media: 'print' });
     await expect(skip).toBeHidden();
+    await expect(page.locator('.print-status-notice:visible')).toHaveCount(0);
     for (const probe of await probes.all()) await expect(probe).toBeHidden();
     await expect(page.locator('button:visible, [role="tooltip"]:visible')).toHaveCount(0);
     await expect(sheets).toHaveCount(selection.pages.length * 2);
@@ -97,6 +100,19 @@ for (const selection of [{ name: 'complete', pages: [1, 2, 3, 4] }, { name: 'par
     await expect(skip).toBeInViewport();
   });
 }
+
+test('the step change can still be cancelled after returning to the list', async ({ page }) => {
+  await page.getByRole('button', { name: 'Page 1', exact: true }).click();
+  await page.getByRole('button', { name: 'Imprimer', exact: true }).click();
+  await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+  const notice = page.locator('.print-status-notice');
+  await expect(notice).toContainText('2 contrats → Impression partielle');
+  await expect(notice).toBeInViewport();
+  await page.getByRole('button', { name: 'Retour', exact: true }).click();
+  await expect(page).toHaveURL(/\/app\/contrats$/);
+  await notice.getByRole('button', { name: 'Annuler' }).click();
+  await expect(notice).toHaveCount(0);
+});
 
 test('the old model toggle also controls the printed pages in a mixed batch', async ({ page }) => {
   const old = page.locator('#print-contract-print-0');

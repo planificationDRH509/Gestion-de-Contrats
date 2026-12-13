@@ -24,7 +24,8 @@ import { parseMoney, formatFirstName, formatLastName } from "../../lib/format";
 import { formatNifInputElement, prepareNifDigitOverwrite } from "../../lib/nifInput";
 import { saveDraftContract } from "./contractDraft";
 import { useFiscalYear } from "../settings/settingsApi";
-import { useCreateDossier, useDossiersList } from "../dossiers/dossiersApi";
+import { useDossiersList } from "../dossiers/dossiersApi";
+import { DossierForm } from "../dossiers/DossierForm";
 import { DossierSelectOptions } from "../dossiers/DossierSelectOptions";
 import { AutocompleteField, type AutocompleteItem } from "../../app/ui/AutocompleteField";
 
@@ -65,7 +66,7 @@ export function ContractNewPage() {
   const [searchParams] = useSearchParams();
   const createContract = useCreateContract();
   const upsertApplicant = useApplicantUpsert();
-  const createDossier = useCreateDossier();
+  const [creatingDossier, setCreatingDossier] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [alertsOpen, setAlertsOpen] = useState(false);
@@ -106,7 +107,7 @@ export function ContractNewPage() {
   );
   const { data: spreadsheetData, isLoading: spreadsheetLoading } = useContractsList(spreadsheetQueryParams);
   const [entryMode, setEntryMode] = useState<"form" | "sheet">(
-    () => (localStorage.getItem("new_contract_entry_mode") === "form" ? "form" : "sheet")
+    () => (preselectedDossierId || localStorage.getItem("new_contract_entry_mode") === "form" ? "form" : "sheet")
   );
   const isSheetMode = entryMode === "sheet";
   const [isSheetFullscreen, setIsSheetFullscreen] = useState(false);
@@ -367,8 +368,8 @@ export function ContractNewPage() {
   }, [fiscalYear, nifLookup, nifFetching, nifIsComplete]);
 
   useEffect(() => {
-    localStorage.setItem("new_contract_entry_mode", entryMode);
-  }, [entryMode]);
+    if (!preselectedDossierId) localStorage.setItem("new_contract_entry_mode", entryMode);
+  }, [entryMode, preselectedDossierId]);
 
   useEffect(() => {
     localStorage.setItem(SHEET_ZOOM_MODE_STORAGE_KEY, sheetZoomMode);
@@ -621,26 +622,6 @@ export function ContractNewPage() {
     focusFormField(nextField);
   }
 
-  async function handleCreateDossier() {
-    if (!user) return;
-    const name = window.prompt("Nom du nouveau dossier");
-    if (!name?.trim()) {
-      return;
-    }
-    try {
-      const dossier = await createDossier.mutateAsync({
-        workspaceId: user.workspaceId,
-        name
-      });
-      setValue("dossierId", dossier.id, { shouldDirty: true });
-      setSuccessMessage(`Dossier "${dossier.name}" sélectionné pour ce contrat.`);
-      setServerError(null);
-    } catch (error) {
-      console.error(error);
-      setServerError("Impossible de créer le dossier.");
-    }
-  }
-
   function handleClearForm() {
     if (isSubmitting) return;
 
@@ -748,6 +729,14 @@ export function ContractNewPage() {
         </div>
       </div>
 
+      {creatingDossier && can("dossiers.manage") && <DossierForm workspaceId={workspaceId} dossiers={dossiers}
+        onClose={() => setCreatingDossier(false)}
+        onSaved={dossier => {
+          setValue("dossierId", dossier.id, { shouldDirty: true });
+          setSuccessMessage(`Dossier "${dossier.name}" sélectionné pour ce contrat.`);
+          setServerError(null);
+          setCreatingDossier(false);
+        }} />}
       {alertsOpen && <ContractAlertsDialog initial={documentAlerts} initialIdentifiers={identifierAlerts} onClose={() => setAlertsOpen(false)}
         onSave={(alerts, identifiers) => {
           setValue("documentAlerts", alerts, { shouldDirty: true });
@@ -1000,6 +989,7 @@ export function ContractNewPage() {
                 className="select"
                 aria-label="Dossier facultatif"
                 {...dossierField}
+                value={dossierIdValue ?? ""}
                 ref={(element) => {
                   dossierField.ref(element);
                   dossierSelectRef.current = element;
@@ -1007,16 +997,16 @@ export function ContractNewPage() {
               >
                 <DossierSelectOptions dossiers={dossiers} emptyLabel="Dossier facultatif" />
               </select>
-              <button
+              {can("dossiers.manage") && <button
                 type="button"
                 className="icon-btn"
                 title="Créer un dossier"
                 aria-label="Créer un dossier"
-                onClick={handleCreateDossier}
-                disabled={createDossier.isPending}
+                aria-haspopup="dialog"
+                onClick={() => setCreatingDossier(true)}
               >
                 <span className="material-symbols-rounded">create_new_folder</span>
-              </button>
+              </button>}
             </div>
           </div>
 

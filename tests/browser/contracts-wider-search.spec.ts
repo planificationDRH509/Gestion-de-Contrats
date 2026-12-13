@@ -40,8 +40,10 @@ test("appends matches outside the active filters and restores the scoped search"
     contract("Sans rapport", { firstName: "Claude" })
   ]);
   await expect(more).toHaveCount(0);
-  await page.getByRole("button", { name: /Filtres/ }).click();
-  await page.getByRole("button", { name: /Toutes les durées/ }).click();
+  const filters = page.locator('[aria-controls="contract-advanced-filters"]');
+  await filters.click();
+  await page.locator("#contract-advanced-filters").getByRole("button", { name: "Contrat", exact: true }).click();
+  await page.getByRole("dialog", { name: "Contrat" }).getByRole("button", { name: "Durée" }).click();
   await page.getByRole("checkbox", { name: "6 mois", exact: true }).click();
   await input.fill("Camille");
   await expect(names).toHaveText(["Camille Personnel"]);
@@ -56,6 +58,7 @@ test("appends matches outside the active filters and restores the scoped search"
   await expect(page.getByRole("button", { name: "Mes contrats", exact: true })).toBeVisible();
   await more.click();
   await expect(names).toHaveCount(4);
+  await filters.click();
   await page.getByTitle("Retirer le filtre durée").click();
   await expect(names).toHaveCount(2);
   await expect(more).toBeVisible();

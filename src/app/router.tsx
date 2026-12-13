@@ -31,6 +31,7 @@ import { TrashPage } from "../features/settings/TrashPage";
 import { DesktopOnlyContractFeature } from "../features/contracts/DesktopOnlyContractFeature";
 
 import { ListsPage } from "../features/lists/ListsPage";
+import { DossiersPage } from "../features/dossiers/DossiersPage";
 
 const StatisticsPage = lazy(() => import("../features/statistics/StatisticsPage").then(
   ({ StatisticsPage }) => ({ default: StatisticsPage })
@@ -57,7 +58,7 @@ export function AppRoutes({ storageReady }: { storageReady: boolean }) {
         <Route path="listes" element={<ListsPage />} />
         <Route path="taches" element={<TasksPage />} />
         <Route path="taches/contrat/:nif" element={<TaskContractPage />} />
-        <Route path="dossiers" element={<Navigate to="/app/contrats" replace />} />
+        <Route path="dossiers" element={<DossiersPage />} />
         <Route path="contrats/nouveau" element={<RequirePermission permission="contracts.create"><ContractNewPage /></RequirePermission>} />
         <Route path="contrats/preview" element={<RequirePermission permission="contracts.create"><DesktopOnlyContractFeature><ContractPreviewPage /></DesktopOnlyContractFeature></RequirePermission>} />
         <Route path="contrats/:contractId/modifier" element={<RequirePermission permission="contracts.edit"><ContractEditPage /></RequirePermission>} />

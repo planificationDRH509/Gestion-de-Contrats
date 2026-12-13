@@ -37,7 +37,13 @@ test('prints the checked contracts across pages directly from the selection coun
   await page.getByRole('button', { name: 'Suivant', exact: true }).click();
   await page.getByRole('checkbox', { name: /^Sélectionner Marie Antoine$/i }).check();
   const counter = page.locator('.selection-actions-head');
-  const documentPrint = counter.getByRole('button').first();
+  const toggle = counter.getByRole('button').first();
+  await expect(toggle).toHaveAccessibleName('2 sélectionnés');
+  await toggle.click();
+  await expect(page.locator('.contracts-row')).toHaveCount(2);
+  await toggle.click();
+  await expect(page.locator('.contracts-row')).toHaveCount(1);
+  const documentPrint = counter.getByRole('button').nth(1);
   await expect(documentPrint).toHaveAccessibleName('Imprimer la sélection');
   await expect(documentPrint).toHaveText('print');
   await expect(print).toHaveText('format_list_bulleted');

@@ -174,6 +174,52 @@ describe('ListsPage', () => {
     expect(screen.queryByRole('button',{name:/Nouveau lot|Ajouter des contrats|Modifier le visa|Exporter en Excel|Sceller le lot/})).not.toBeInTheDocument();
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
   });
+  it('explains pending NIFs in read-only lots using only active contracts of the lot’s year and workspace', async () => {
+    mocks.role = 'reader';
+    const nif = '012345678';
+    const person = { ...mocks.lists[0].members[0], workspaceId: 'w', nif: '012-345-678', createdAt: '2026-06-01' };
+    mocks.lists[0].pendingNifs = [nif, '0012345678'];
+    mocks.candidates = [
+      { ...person, id: 'deleted', deletedAt: '2026-06-02' },
+      { ...person, id: 'other', workspaceId: 'elsewhere' },
+      { ...person, id: 'past', annee_fiscale: '2024-2025', durationMonths: 12 },
+      { ...person, id: 'long', durationMonths: 9 },
+      { ...person, id: 'short', durationMonths: 3 },
+    ];
+    mount();
+    await userEvent.click(screen.getByText('NIF en attente (2)'));
+    const rows = screen.getAllByRole('listitem');
+    expect(rows[0]).toHaveTextContent('Durée incompatible (3 ou 9 mois au lieu de 6 mois)');
+    expect(rows[1]).toHaveTextContent('Aucun contrat trouvé pour ce NIF');
+    expect(screen.queryByRole('button', { name: /Ajouter au lot|Retirer le NIF/ })).not.toBeInTheDocument();
+  });
+  it('keeps a compatible contract pending while the lot is sealed', async () => {
+    mocks.lists[0].sealedAt = '2026-09-25';
+    mocks.lists[0].pendingNifs = ['0123456789'];
+    mocks.candidates = [{ ...mocks.lists[0].members[0], id: 'free', workspaceId: 'w', nif: null,
+      applicantId: '012-345-678-9', createdAt: '2026-09-15' }];
+    mount();
+    await userEvent.click(screen.getByText('NIF en attente (1)'));
+    expect(screen.getByRole('listitem')).toHaveTextContent('Contrat disponible, lot scellé');
+    expect(screen.queryByRole('button', { name: /Ajouter au lot|Retirer le NIF/ })).not.toBeInTheDocument();
+  });
+  it('proposes the latest free contract even when a newer one is already in another lot', async () => {
+    const nif = '0123456789';
+    const person = { ...mocks.lists[0].members[0], workspaceId: 'w', nif, id: 'assigned' };
+    mocks.lists.push({ ...mocks.lists[0], id: 'other', members: [person] });
+    mocks.lists[0].pendingNifs = [nif];
+    mocks.candidates = [
+      { ...person, createdAt: '2026-09-23' },
+      { ...person, id: 'older', createdAt: '2026-09-21' },
+      { ...person, id: 'latest', firstName: 'Marc', createdAt: '2026-09-22' },
+    ];
+    mount();
+    await userEvent.click(screen.getByText('NIF en attente (1)'));
+    const row = screen.getByRole('listitem');
+    expect(row).toHaveTextContent('Marc LOUIS');
+    expect(row).toHaveTextContent('Contrat disponible, ajout à confirmer');
+    expect(within(row).getByRole('button', { name: 'Ajouter au lot' })).toBeEnabled();
+  });
   it('lets mobile users only browse and export, including when they are administrators', async () => {
     mocks.mobile=true; mount('/app/listes');
     expect(screen.queryByRole('heading',{name:'LOT-2-ÉTIENNE-Ana'})).not.toBeInTheDocument();

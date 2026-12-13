@@ -37,7 +37,10 @@ export function outboxKeys(item: OutboxItem): string[] {
     add("applicant", p.applicantId); add("applicant", p.nif); add("dossier", p.dossierId);
     if (typeof p.ministerId === "string" && p.ministerId) keys.add(`reference:global:ministers:minister:${p.ministerId}`);
   }
-  if (item.type.startsWith("dossier.")) add("dossier", p.id);
+  if (item.type.startsWith("dossier.")) {
+    add("dossier", p.id);
+    add("dossier", p.parentId);
+  }
   if (item.type === "dossier.delete" && Array.isArray(p.contractIds)) p.contractIds.forEach(id => add("contract", id));
   if (item.type === "tag.create") add("tag", p.id);
   if (item.type === "tag.assign" || item.type === "tag.remove") {
@@ -51,6 +54,7 @@ export function outboxWriteKeys(item: OutboxItem): string[] {
   if (item.type === "print.create") return [];
   const keys = outboxKeys(item);
   const prefix = `${item.workspaceId}:`;
+  if (item.type === "dossier.create") return keys.filter(key => key === prefix + "dossier:" + item.payload.id);
   if (item.type.startsWith("contract.") || item.type === "tag.assign" || item.type === "tag.remove") {
     return keys.filter(key => key.startsWith(`${prefix}contract:`));
   }

@@ -15,7 +15,6 @@ export type DossierContractMetrics = Record<
   {
     assignedCount: number;
     doneCount: number;
-    authorIds: string[];
   }
 >;
 
@@ -33,12 +32,8 @@ export function readCachedDossierContractMetrics(workspaceId: string): DossierCo
 
       const dossierMetrics = metrics[contract.dossierId] ?? {
         assignedCount: 0,
-        doneCount: 0,
-        authorIds: []
+        doneCount: 0
       };
-      if (contract.createdBy && !dossierMetrics.authorIds.includes(contract.createdBy)) {
-        dossierMetrics.authorIds.push(contract.createdBy);
-      }
       dossierMetrics.assignedCount += 1;
       if (isContractDone(contract.status)) dossierMetrics.doneCount += 1;
       metrics[contract.dossierId] = dossierMetrics;
@@ -99,14 +94,10 @@ export function useDossierContractMetrics(workspaceId: string) {
             metrics[contract.dossierId] = {
               assignedCount: 0,
               doneCount: 0,
-              authorIds: []
             };
           }
 
           const dossierMetrics = metrics[contract.dossierId];
-          if (contract.createdBy && !dossierMetrics.authorIds.includes(contract.createdBy)) {
-            dossierMetrics.authorIds.push(contract.createdBy);
-          }
           dossierMetrics.assignedCount += 1;
           if (isContractDone(contract.status)) {
             metrics[contract.dossierId].doneCount += 1;
@@ -133,7 +124,7 @@ export function useCreateDossier() {
   return useMutation({
     networkMode: "always",
     mutationFn: (input: CreateDossierInput) => 
-      provider.dossiers.create({ ...input, createdBy: user?.id } as any),
+      provider.dossiers.create({ ...input, createdBy: user?.id }),
     onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({ queryKey: ["dossiers", variables.workspaceId] });
       queryClient.invalidateQueries({

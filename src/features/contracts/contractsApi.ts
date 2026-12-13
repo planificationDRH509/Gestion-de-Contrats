@@ -1,4 +1,4 @@
-import { undoContractImport } from "./contractImportBatch";
+import { sameImportContract, undoContractImport } from "./contractImportBatch";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../auth/auth";
 import { getDataProvider } from "../../data/dataProvider";
@@ -161,12 +161,19 @@ export function useContract(contractId: string | undefined) {
   });
 }
 
-export function useContractsByIds(ids: string[], workspaceId: string) {
+export function useContractsByIds(ids: string[], workspaceId: string, keepCheckedRows = false) {
   return useQuery({
     queryKey: ["contracts", "byIds", ids, workspaceId],
     networkMode: "always",
     queryFn: () => provider.contracts.getByIds(ids, workspaceId),
     enabled: ids.length > 0,
+    // Deselecting a row must not collapse the list and reset its scroll position.
+    placeholderData: keepCheckedRows ? previous => {
+      if (!previous || !ids.length) return;
+      const checked = new Set(ids);
+      const rows = previous.filter(row => row.workspaceId === workspaceId && checked.has(row.id));
+      return rows.length === checked.size ? rows : undefined;
+    } : undefined,
     initialData: usesSupabase
       ? () => hasWorkspaceOfflineCache(workspaceId)
         ? readCachedContractsByIds(ids, workspaceId)
@@ -236,6 +243,13 @@ export function useUpdateContract() {
     networkMode: "always",
     mutationFn: async ({ applicant, expected, ...input }: UpdateContractInput & { applicant?: UpsertApplicantInput; expected?: Contract }) => {
       if (!applicant) return provider.contracts.update(input, expected);
+      // Check the original card before an identity change propagates to linked contracts.
+      if (expected) {
+        const current = await provider.contracts.getById(input.id);
+        if (!current || current.updatedAt !== expected.updatedAt || !sameImportContract(current, expected)) {
+          throw new Error("Le contrat a changé. Rouvrez le champ pour le modifier.");
+        }
+      }
       const identity = { ...applicant, createdBy: user?.id };
       if (usesSupabase) return updateContractWithApplicantOffline(input, identity);
       const saved = await provider.applicants.upsert(identity);
