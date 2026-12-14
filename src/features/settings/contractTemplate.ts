@@ -730,10 +730,24 @@ export function buildTemplateVariables(
   };
 }
 
+// Keep existing cabinet drafts aligned in both preview and print.
+function alignCabinetPages(html: string) {
+  if (!html.includes("comme membre de son cabinet")) return html;
+  return html
+    .replace(/(<p class="contract-article"><strong>Article 2\.- Documents contractuels<\/strong><\/p>\s*<p>[^<]*<\/p>\s*<ul>\s*<li>[^<]*<\/li>)\s*<\/ul>\s*(<span class="contract-page-number"[^>]*>1<\/span>\s*<\/section>\s*<section [^>]*data-page="2"[^>]*>)\s*<ul>/,
+      (_, article, boundary) => boundary.replace("14.5pt", "14pt") + "\n    " + article)
+    .replace(/(<p>Il est interdit au contractant [^<]*<\/p>)\s*(<span class="contract-page-number"[^>]*>2<\/span>\s*<\/section>\s*<section [^>]*data-page="3"[^>]*>)/i,
+      (_, paragraph, boundary) => boundary.replace("14.75pt", "14.5pt") + "\n    " + paragraph)
+    .replace(/(<li>Après trois \(3\) avertissements[^<]*<\/li>\s*<li>[^<]*<\/li>)\s*(<\/ul>\s*<span class="contract-page-number"[^>]*>3<\/span>\s*<\/section>\s*<section [^>]*data-page="4"[^>]*>)/,
+      (_, points, boundary) => boundary.replace("15pt", "14.25pt") + "\n    <ul>\n      " + points + "\n    </ul>")
+    .replace('data-page="1" style="--contract-leading: 14pt"', 'data-page="1" style="--contract-leading: 15pt"');
+}
+
 export function renderTemplate(html: string, variables: Record<string, string>) {
   const variants = /^\s*<!-- contract-variant:female -->\s*([\s\S]*?)<!-- contract-variant:male -->\s*([\s\S]*)$/.exec(html);
   // The stored 2026 drafts have a literal singular verb after the institution placeholder.
   let selectedHtml = variants ? variants[variables.gender === "Femme" ? 1 : 2] : html;
+  if (variants && variables.gender === "Homme") selectedHtml = alignCabinetPages(selectedHtml);
   // The stored male cabinet draft spells out its appointment title.
   if (variants && variables.gender === "Homme" && variables.position_level) {
     selectedHtml = selectedHtml.replace(

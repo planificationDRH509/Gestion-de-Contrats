@@ -290,7 +290,11 @@ test('prints each 2026 draft and its gender variants on four pages with no orpha
     const sheets = document.locator('.contract-sheet');
     await expect(sheets).toHaveCount(4);
     const draftId = await document.getAttribute('data-contract-draft');
-    if (draftId === CONTRACT_DRAFT_IDS_2026.support || draftId === CONTRACT_DRAFT_IDS_2026.other) {
+    if (draftId === CONTRACT_DRAFT_IDS_2026.cabinet) {
+      await expect(sheets.nth(1).locator(':scope > :first-child')).toHaveText(/^Article 2\./);
+      await expect(sheets.nth(2).locator(':scope > :first-child')).toHaveText(/^Il est interdit/);
+      await expect(sheets.nth(3).locator(':scope > :first-child li')).toHaveCount(2);
+    } else if (draftId === CONTRACT_DRAFT_IDS_2026.support || draftId === CONTRACT_DRAFT_IDS_2026.other) {
       const pages = await sheets.evaluateAll(sheets => sheets.map(sheet => {
         const content = Array.from(sheet.children).filter(child => !child.matches('.contract-page-number'));
         const first = content[0];
