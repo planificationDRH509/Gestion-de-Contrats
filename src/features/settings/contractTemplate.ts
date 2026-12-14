@@ -731,7 +731,7 @@ export function buildTemplateVariables(
 }
 
 // Keep existing cabinet drafts aligned in both preview and print.
-function alignCabinetPages(html: string) {
+function normalizeCabinetDraft(html: string) {
   if (!html.includes("comme membre de son cabinet")) return html;
   return html
     .replace(/(<p class="contract-article"><strong>Article 2\.- Documents contractuels<\/strong><\/p>\s*<p>[^<]*<\/p>\s*<ul>\s*<li>[^<]*<\/li>)\s*<\/ul>\s*(<span class="contract-page-number"[^>]*>1<\/span>\s*<\/section>\s*<section [^>]*data-page="2"[^>]*>)\s*<ul>/,
@@ -740,21 +740,21 @@ function alignCabinetPages(html: string) {
       (_, paragraph, boundary) => boundary.replace("14.75pt", "14.5pt") + "\n    " + paragraph)
     .replace(/(<li>Après trois \(3\) avertissements[^<]*<\/li>\s*<li>[^<]*<\/li>)\s*(<\/ul>\s*<span class="contract-page-number"[^>]*>3<\/span>\s*<\/section>\s*<section [^>]*data-page="4"[^>]*>)/,
       (_, points, boundary) => boundary.replace("15pt", "14.25pt") + "\n    <ul>\n      " + points + "\n    </ul>")
-    .replace('data-page="1" style="--contract-leading: 14pt"', 'data-page="1" style="--contract-leading: 15pt"');
+    .replace(/data-page="1" style="--contract-leading: 14(?:\.5)?pt"/, 'data-page="1" style="--contract-leading: 15.5pt"')
+    .replace(/administration centrale<\/p>\s*<p>de l’État/, "administration centrale de l’État")
+    .replace(/nombre de membres<\/p>\s*<p>de cabinet/, "nombre de membres de cabinet")
+    .replace("à titre de Membre de Cabinet au sein du Ministère", "à titre <strong>{{position_prefixed}}</strong>, au sein du Ministère")
+    .replace("Le contractant reconnaît", "Le Contractant reconnaît")
+    .replace("Il est interdit au contractant", "Il est interdit au Contractant")
+    .replace("Le contractant est tenu", "Le Contractant est tenu")
+    .replace("(Gdes : <strong>{{salary_number}}", "(Gdes <strong>{{salary_number}}");
 }
 
 export function renderTemplate(html: string, variables: Record<string, string>) {
   const variants = /^\s*<!-- contract-variant:female -->\s*([\s\S]*?)<!-- contract-variant:male -->\s*([\s\S]*)$/.exec(html);
   // The stored 2026 drafts have a literal singular verb after the institution placeholder.
   let selectedHtml = variants ? variants[variables.gender === "Femme" ? 1 : 2] : html;
-  if (variants && variables.gender === "Homme") selectedHtml = alignCabinetPages(selectedHtml);
-  // The stored male cabinet draft spells out its appointment title.
-  if (variants && variables.gender === "Homme" && variables.position_level) {
-    selectedHtml = selectedHtml.replace(
-      "à titre de Membre de Cabinet au sein du Ministère de la Santé Publique et de la Population.",
-      "à titre {{position_prefixed}} au sein du Ministère de la Santé Publique et de la Population."
-    );
-  }
+  if (variants) selectedHtml = normalizeCabinetDraft(selectedHtml);
   const agreedHtml = variants && variables.assignment_needs ? selectedHtml.replace(
     /(\{\{\s*assignment_subject\s*\}\}(?:<\/(?:strong|b|em|span)>)*\s+)a besoin\b/g, "$1{{assignment_needs}}"
   ) : selectedHtml;

@@ -85,10 +85,15 @@ describe("reference contract template", () => {
     }
     const hidden = buildTemplateVariables({ ...employee, position: "Opérateur informatique 2", salaryNumber: 35100 }, grid);
     expect(hidden.position).toBe(gender === "Femme" ? "Opératrice informatique" : "Opérateur informatique");
-    if (gender === "Homme") {
-      const cabinet = CONTRACT_DRAFTS_2026.find(draft => draft.id === CONTRACT_DRAFT_IDS_2026.cabinet)!;
-      expect(renderTemplate(cabinet.html, hidden)).toContain("à titre de Membre de Cabinet au sein du Ministère");
-    }
+    const cabinet = CONTRACT_DRAFTS_2026.find(draft => draft.id === CONTRACT_DRAFT_IDS_2026.cabinet)!;
+    const rendered = renderTemplate(cabinet.html, hidden);
+    expect(rendered).toContain(`à titre <strong>d&#39;${hidden.position}</strong>, au sein du Ministère`);
+    expect(rendered).toContain("administration centrale de l’État");
+    expect(rendered).toContain("nombre de membres de cabinet");
+    expect(rendered).not.toMatch(/(?:Le|au) contractant\b/);
+    expect(rendered).toContain(`(Gdes <strong>${hidden.salary_number}</strong>)`);
+    expect(rendered).toContain('data-page="1" style="--contract-leading: 15.5pt"');
+    expect(rendered).toContain(gender === "Femme" ? "les gérer avec diligence et prudence." : "les gérer en bon père de famille.");
   });
   beforeEach(() => {
     localStorage.clear();

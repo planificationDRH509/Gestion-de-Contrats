@@ -328,7 +328,11 @@ test('prints each 2026 draft and its gender variants on four pages with no orpha
     const salaryEntry = salaryGrid.find(entry => entry.masculine === contract.titre)!;
     const titleWithLevel = (feminine ? salaryEntry.feminine : salaryEntry.masculine).replace(' 2', ' II');
     await expect(sheets.first().getByText(/^L’Employeur engage /)).toContainText(titleWithLevel);
-    if (draftId !== CONTRACT_DRAFT_IDS_2026.cabinet) {
+    if (draftId === CONTRACT_DRAFT_IDS_2026.cabinet) {
+      const title = sheets.first().getByText(/^L’Employeur engage /).locator('strong');
+      await expect(title).toContainText(titleWithLevel);
+      await expect(title).toHaveCSS('font-weight', '700');
+    } else {
       const subjectAndVerb = feminine ? 'la Direction de l’Organisation des Services de Santé a besoin' : 'les Services départementaux de santé ont besoin';
       const complement = feminine ? 'de la Direction de l’Organisation des Services de Santé' : 'des Services départementaux de santé';
       await expect(sheets.first()).toContainText(`Considérant que ${subjectAndVerb}`);
