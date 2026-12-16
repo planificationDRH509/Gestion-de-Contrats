@@ -22,13 +22,13 @@ let middleware: Connect.NextHandleFunction;
 let originalFolder: unknown;
 let originalContract: unknown;
 
-function request(path: string, body?: object, method = body ? "POST" : "GET") {
+function request(path: string, body?: object, method = body ? "POST" : "GET", role = "agent") {
   return new Promise<{ status: number; data: unknown }>((resolve, reject) => {
     const stream = new PassThrough();
     const req = stream as unknown as IncomingMessage;
     req.url = "/api/local/dossiers" + path;
     req.method = method;
-    req.headers = {};
+    req.headers = { "x-operator-id": "test", "x-operator-role": role };
     const res = {
       statusCode: 200, setHeader: () => {},
       end: (payload: string) => resolve({ status: res.statusCode, data: JSON.parse(payload) })
@@ -79,6 +79,23 @@ function expectOriginalsPreserved() {
 
 it("adds nullable fields without rewriting existing folders or contracts", async () => {
   expect((await request("/root")).data).toMatchObject({ id: "root", parentId: null, color: null });
+  expectOriginalsPreserved();
+});
+
+it("appends roadmap pages atomically, keeping dossier and contract rows untouched", async () => {
+  const list = "/roadmaps/pages?workspaceId=" + workspaceId;
+  const path = list + "&dossierId=root";
+  const first = { id: "1", image: "/9j/4P/Z" };
+  const second = { id: "2", image: "/9j/4f/Z" };
+  expect((await request(path, { pages: [first] }, "POST", "reader")).status).toBe(403);
+  expect((await request(path.replace(workspaceId, "other"), { pages: [first] })).status).toBe(404);
+  expect((await request(path, { pages: [first, { id: "bad", image: "text" }] })).status).toBe(400);
+  expect((await request(list)).data).toEqual([]);
+  expect((await request(path, { pages: [first, second] })).status).toBe(200);
+  expect((await request(path, { pages: [second] })).status).toBe(200);
+  expect((await request(list)).data).toEqual([{ dossier_id: "root", id: "1" }, { dossier_id: "root", id: "2" }]);
+  expect((await request(path + "&id=2", undefined, "GET", "reader")).data).toBe(second.image);
+  expect((await request(path.replace(workspaceId, "other") + "&id=1")).status).toBe(404);
   expectOriginalsPreserved();
 });
 

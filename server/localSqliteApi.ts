@@ -840,6 +840,13 @@ function getDb(): DatabaseSync {
     CREATE INDEX IF NOT EXISTS dossiers_workspace_idx
       ON dossiers (workspace_id);
 
+    CREATE TABLE IF NOT EXISTS dossier_roadmaps (
+      dossier_id TEXT NOT NULL REFERENCES dossiers(id) ON DELETE CASCADE,
+      id TEXT NOT NULL,
+      image TEXT NOT NULL,
+      PRIMARY KEY (dossier_id, id)
+    );
+
     CREATE TABLE IF NOT EXISTS contrat (
       id_contrat TEXT PRIMARY KEY,
       nif TEXT NOT NULL,
@@ -1303,6 +1310,52 @@ function operatorFromRequest(req: IncomingMessage): AuditActor {
     name,
     role: typeof roleHeader === "string" ? roleHeader : null
   };
+}
+
+async function handleRoadmapPages(req: IncomingMessage, res: ServerResponse, db: DatabaseSync, url: URL, method: string) {
+  const actor = operatorFromRequest(req);
+  const workspace = url.searchParams.get("workspaceId");
+  const dossier = url.searchParams.get("dossierId");
+  const id = url.searchParams.get("id");
+  if (!workspace || !actor.id || !["admin", "agent", "controller", "reader"].includes(actor.role ?? "")) {
+    throw new HttpError(403, "Connexion requise.");
+  }
+  if (method === "GET") {
+    const scope = `FROM dossier_roadmaps p JOIN dossiers d ON d.id = p.dossier_id
+      WHERE d.workspace_id = ? AND d.deleted_at IS NULL`;
+    if (id) {
+      const row = db.prepare(`SELECT p.image ${scope} AND p.dossier_id = ? AND p.id = ?`).get(workspace, dossier, id);
+      if (!row) throw new HttpError(404, "Image introuvable.");
+      sendJson(res, 200, row.image);
+    } else {
+      sendJson(res, 200, db.prepare(`SELECT p.dossier_id, p.id ${scope} ORDER BY p.dossier_id, p.id`).all(workspace));
+    }
+    return;
+  }
+  if (method !== "POST") throw new HttpError(405, "Méthode non autorisée.");
+  if (actor.role !== "agent" && actor.role !== "admin") throw new HttpError(403, "Modification non autorisée.");
+  const { pages } = await parseBody(req);
+  if (!db.prepare("SELECT 1 FROM dossiers WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL").get(dossier, workspace)) {
+    throw new HttpError(404, "Dossier introuvable.");
+  }
+  if (!Array.isArray(pages) || !pages.length) throw new HttpError(400, "Image requise.");
+  const insert = db.prepare("INSERT INTO dossier_roadmaps (dossier_id, id, image) VALUES (?, ?, ?) ON CONFLICT DO NOTHING");
+  db.exec("BEGIN");
+  try {
+    for (const page of pages) {
+      const image = page?.image;
+      if (typeof page?.id !== "string" || !page.id || page.id.length > 100 || typeof image !== "string" ||
+        image.length > 8388608 || !image.startsWith("/9j/") || Buffer.from(image, "base64").subarray(-2).toString("hex") !== "ffd9") {
+        throw new HttpError(400, "Image invalide.");
+      }
+      insert.run(dossier, page.id, image);
+    }
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+  sendJson(res, 200, true);
 }
 
 async function handleLotMagnets(req: IncomingMessage, res: ServerResponse, db: DatabaseSync, url: URL, method: string) {
@@ -1944,6 +1997,10 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
 
     sendJson(res, 200, row ? mapApplicant(row) : null);
     return;
+  }
+
+  if (pathname === `${API_PREFIX}/dossiers/roadmaps/pages`) {
+    return handleRoadmapPages(req, res, db, url, method);
   }
 
   if (pathname === `${API_PREFIX}/dossiers` && method === "GET") {

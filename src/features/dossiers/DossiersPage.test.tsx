@@ -30,6 +30,7 @@ vi.mock("../auth/usersApi", () => ({ useAppUsers: () => ({ data: [
 ] }) }));
 vi.mock("./DossierContracts", () => ({ DossierContracts: () => null }));
 vi.mock("./dossiersApi", () => ({
+  useRoadmapPages: () => ({}),
   useDossiersList: () => ({ data: entries }),
   useDossierContractMetrics: () => ({ isError: metricsError, data: {
     p: { assignedCount: 4, doneCount: 3 }, c: { assignedCount: 1, doneCount: 1 }

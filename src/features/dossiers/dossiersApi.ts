@@ -6,9 +6,36 @@ import { isContractDone } from "../../lib/dossier";
 import { readCachedDossiers } from "../../data/local/localDossierRepository";
 import { hasWorkspaceOfflineCache } from "../../data/local/offlineStore";
 import { selectDb } from "../../data/local/localDb";
+import { refreshRoadmaps, type RoadmapPage } from "./roadmapPages";
 
 const provider = getDataProvider();
 const usesSupabase = (import.meta.env.VITE_DATA_PROVIDER ?? "local") === "supabase";
+
+export function useRoadmapPages(enabled: boolean) {
+  const { user } = useAuth();
+  const client = useQueryClient();
+  const queryKey = ["dossier-roadmaps", user?.workspaceId, user?.id];
+  const query = useQuery({
+    queryKey,
+    enabled: enabled && !!user,
+    queryFn: () => refreshRoadmaps(user!),
+    networkMode: "always",
+    staleTime: 0,
+    retry: false,
+    refetchOnReconnect: "always",
+    refetchOnWindowFocus: true,
+    refetchInterval: 30_000
+  });
+  function saved(dossierId: string, ids: string[]) {
+    // Show the saved pages immediately, even on a slow mobile connection.
+    client.setQueryData<RoadmapPage[]>(queryKey, (current = []) => [
+      ...current.filter(page => page.dossier_id !== dossierId || !ids.includes(page.id)),
+      ...ids.map(id => ({ dossier_id: dossierId, id, pending: usesSupabase }))
+    ]);
+    void query.refetch();
+  }
+  return { pages: query.data, saved };
+}
 
 export type DossierContractMetrics = Record<
   string,

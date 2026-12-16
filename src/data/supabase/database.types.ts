@@ -14,6 +14,12 @@ export type Database = {
   }
   public: {
     Tables: {
+      dossier_roadmaps: {
+        Row: { dossier_id: string; workspace_id: string; id: string; image: string }
+        Insert: { dossier_id: string; workspace_id: string; id: string; image: string }
+        Update: never
+        Relationships: [{ foreignKeyName: "dossier_roadmaps_dossier_id_fkey"; columns: ["dossier_id"]; isOneToOne: false; referencedRelation: "dossiers"; referencedColumns: ["id"] }]
+      }
       private_lot_magnets: {
         Row: { owner_id: string; workspace_id: string; fiscal_year: string; revision: string; document: Json }
         Insert: { owner_id: string; workspace_id: string; fiscal_year: string; revision: string; document: Json }

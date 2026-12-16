@@ -225,3 +225,33 @@
   .dx-paper { transition: transform .18s ease-out; }
   .dx-case:hover .dx-paper { transform: translateY(-4px) rotate(-1deg); }
 }
+
+.dx-page .dx-roadmap {
+  position: relative; width: 44px; height: 44px; border-radius: 13px;
+  background: var(--panel-muted); border-color: var(--border-soft); color: var(--ink);
+}
+.dx-page .dx-roadmap:active { background: var(--accent-soft); }
+.dx-roadmap > span {
+  position: absolute; top: -4px; right: -3px; min-width: 18px; padding: 2px 4px;
+  font: 600 10px/14px var(--font-body); color: #fff; background: #087b71; border-radius: 10px;
+}
+.dx-roadmap > span[data-pending=true] { background: #a45a0b; }
+.dx-case .dx-roadmap { position: absolute; top: -6px; right: 0; background: var(--panel); box-shadow: 0 1px 5px #15152526; }
+.dx-case:has(.dx-roadmap) strong { padding-right: 0; }
+.dx-case:has(.dx-roadmap) .dx-open { padding-top: 19px; }
+.dx-roadmap-body { display: grid; gap: 16px; padding: 16px; grid-template-columns: minmax(0,1fr); overflow-wrap: anywhere; }
+.dx-roadmap-body > strong { font-size: 14px; font-weight: 600; }
+.dx-roadmap-body > [role=status], .dx-roadmap-viewer > [role=status] { margin: auto; }
+.dx-roadmap-sources { display: flex; gap: 10px; }
+.dx-roadmap-sources .btn, .dx-roadmap-body + footer .btn { flex: 1; min-height: 44px; padding-inline: 6px; }
+.dx-roadmap-viewer { position: relative; display: grid; gap: 6px; min-width: 0; }
+.dossiers-detail-body > .dx-roadmap-viewer { margin-top: 18px; }
+.dx-roadmap-viewer img { display: block; width: 100%; max-height: 57dvh; object-fit: contain; background: var(--panel-muted); border-radius: 8px; }
+.dx-roadmap-body:has(+ footer) img { max-height: clamp(190px, 100dvh - 370px, 57dvh); }
+.dx-roadmap-viewer nav { position: relative; display: flex; gap: 10px; align-items: center; justify-content: center; font-variant-numeric: tabular-nums; }
+.dx-roadmap-viewer nav button:nth-of-type(3) { position: absolute; right: 0; color: var(--danger); }
+.dx-roadmap-viewer nav button:disabled { cursor: default; }
+@media (prefers-reduced-motion:no-preference) {
+  .dx-roadmap-body [role=status], .dx-roadmap-viewer > [role=status] { animation: dx-spin 1s linear infinite; }
+  @keyframes dx-spin { to { transform: rotate(360deg); } }
+}

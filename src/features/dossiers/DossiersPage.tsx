@@ -1,6 +1,6 @@
 import { CommentList } from "../../app/ui/CommentEditor";
 import { readComments } from "../../lib/comments";
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   ArchiveRestore, ArrowDownWideNarrow, ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, ChevronUp,
@@ -15,8 +15,10 @@ import { DossierContracts } from "./DossierContracts";
 import { DossierCreatorFilter, useDossierCreatorFilter } from "./DossierCreatorFilter";
 import { DossierDialog } from "./DossierDialog";
 import { DossierForm } from "./DossierForm";
+import { DossierRoadmap, RoadmapButton, RoadmapViewer } from "./DossierRoadmap";
+import type { RoadmapPage } from "./roadmapPages";
 import { useDossierFavorites } from "./dossierFavorites";
-import { useDeleteDossier, useDossierContractMetrics, useDossiersList, useUpdateDossier, type DossierContractMetrics } from "./dossiersApi";
+import { useDeleteDossier, useDossierContractMetrics, useDossiersList, useRoadmapPages, useUpdateDossier, type DossierContractMetrics } from "./dossiersApi";
 import "./explorer.css";
 
 type Sort = "recent" | "deadline" | "priority" | "name" | "progress";
@@ -56,7 +58,8 @@ function revealSelection(element: HTMLDivElement | null) {
   element?.scrollIntoView?.({ block: "nearest" });
 }
 
-function FolderEntry({ dossier, path, pinned, cover, active, metrics, onOpen, toggle, depth, search }: {
+function FolderEntry({ dossier, path, pinned, cover, active, metrics, onOpen, toggle, depth, search, roadmap }: {
+  roadmap: ReactNode;
   dossier: Dossier; path: string; pinned: boolean; cover: boolean; active: boolean; metrics?: Metrics;
   onOpen: (d: Dossier) => void; toggle?: (id: string) => void; depth: number; search: boolean;
 }) {
@@ -82,11 +85,13 @@ function FolderEntry({ dossier, path, pinned, cover, active, metrics, onOpen, to
         {cover && meter}
       </span>
     </button>
+    {roadmap}
     {toggle && <Favorite dossier={dossier} pinned={pinned} toggle={toggle} />}
   </div>;
 }
 
-function FolderSummary({ dossier, metrics, pinned, toggle, openActions, canManage, addChild, onClose }: {
+function FolderSummary({ dossier, metrics, pinned, toggle, openActions, canManage, addChild, onClose, roadmap }: {
+  roadmap: ReactNode;
   dossier: Dossier; metrics?: Metrics; pinned: boolean; toggle?: (id: string) => void;
   openActions: () => void; canManage: boolean; addChild: () => void; onClose?: () => void;
 }) {
@@ -107,6 +112,7 @@ function FolderSummary({ dossier, metrics, pinned, toggle, openActions, canManag
         </div>
       </div>
       <div className="dx-actions">
+        {roadmap}
         {toggle && <Favorite dossier={dossier} pinned={pinned} toggle={toggle} />}
         {canManage && !classified && <button type="button" className="dossiers-icon-button" onClick={addChild}
           aria-label="Nouveau sous-dossier" title="Nouveau sous-dossier"><FolderPlus size={18} /></button>}
@@ -144,6 +150,16 @@ export function DossiersPage() {
   const [folded, setFolded] = useSessionState("dossiers.folded", false);
   const [form, setForm] = useState<Form | null>(null);
   const [actionsId, setActionsId] = useState<string | null>(null);
+  const [roadmapId, setRoadmapId] = useState<string | null>(null);
+  const roadmaps = useRoadmapPages(mobile || !!actionsId);
+  const pagesByFolder = useMemo(() => {
+    const groups = new Map<string, RoadmapPage[]>();
+    for (const page of roadmaps.pages ?? []) {
+      if (!groups.has(page.dossier_id)) groups.set(page.dossier_id, []);
+      groups.get(page.dossier_id)!.push(page);
+    }
+    return groups;
+  }, [roadmaps.pages]);
   const [confirm, setConfirm] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -201,6 +217,7 @@ export function DossiersPage() {
   const current = requested && visible.includes(requested) ? requested : undefined;
   const children = current ? scoped.filter(d => d.parentId === current.id) : [];
   const selected = actionsId ? index.get(actionsId) : undefined;
+  const roadmap = mobile && roadmapId ? index.get(roadmapId) : undefined;
   const showList = !mobile || !current;
   const ordinal = current ? visible.indexOf(current) : -1;
 
@@ -245,7 +262,13 @@ export function DossiersPage() {
       setNotice("Dossier supprimé. Les contrats sont conservés.");
     } catch { setError("Impossible de supprimer le dossier."); }
   }
-  const entry = (d: Dossier, cover: boolean) => <FolderEntry key={d.id} dossier={d} path={getPath(d)}
+  function roadmapButton(d: Dossier) {
+    if (!mobile) return null;
+    const pages = pagesByFolder.get(d.id) ?? [];
+    if (!can("dossiers.manage") && !pages.length) return null;
+    return <RoadmapButton name={getPath(d)} pages={pages} canAdd={can("dossiers.manage")} onClick={() => setRoadmapId(d.id)} />;
+  }
+  const entry = (d: Dossier, cover: boolean) => <FolderEntry key={d.id} dossier={d} path={getPath(d)} roadmap={roadmapButton(d)}
     active={d === current} depth={cover || !current ? 0 : branches.get(d.id)!.length - 1} search={Boolean(search)}
     pinned={favorites.has(d.id)} cover={cover} toggle={mobile ? undefined : pin} onOpen={open} metrics={getCounts(d)} />;
 
@@ -311,7 +334,7 @@ export function DossiersPage() {
                 ? <span key={parent.id}>{parent.name}<ChevronRight size={15} /></span>
                 : <button key={parent.id} type="button" onClick={() => open(parent)}>{parent.name}<ChevronRight size={15} /></button>)}
           </nav>}
-          <FolderSummary dossier={current} metrics={getCounts(current)} pinned={favorites.has(current.id)} toggle={mobile ? undefined : pin}
+          <FolderSummary dossier={current} roadmap={roadmapButton(current)} metrics={getCounts(current)} pinned={favorites.has(current.id)} toggle={mobile ? undefined : pin}
             onClose={mobile ? undefined : closeFolder}
             openActions={() => setActionsId(current.id)} canManage={canManage} addChild={() => setForm({ parentId: current.id })} />
           {!!children.length && <section className="dx-children"><h3>Sous-dossiers</h3>
@@ -326,6 +349,12 @@ export function DossiersPage() {
           } />
         </section>}
       </div>}
+    {roadmap && <DossierRoadmap key={roadmap.id} dossier={roadmap} pages={pagesByFolder.get(roadmap.id) ?? []}
+      onClose={() => setRoadmapId(null)} onSaved={ids => {
+        setRoadmapId(null);
+        setNotice("Feuille de route enregistrée sur cet appareil.");
+        roadmaps.saved(roadmap.id, ids);
+      }} />}
     {selected && <DossierDialog title={selected.name} onClose={closeActions} busy={busy} drawer>
       <div className="dossiers-detail-body">
         {canManage && selected.status !== "classified" && <button className="btn btn-outline dossiers-view-contracts" onClick={() => { closeActions(); setForm({ parentId: selected.id }); }}><FolderPlus size={16} />Nouveau sous-dossier</button>}
@@ -338,6 +367,7 @@ export function DossiersPage() {
           {!!selected.defaultDurationMonths && <div><dt>Durée par défaut</dt><dd>{selected.defaultDurationMonths} mois</dd></div>}
           <div><dt>Modifié le</dt><dd>{dateLabel(selected.updatedAt || selected.createdAt)}</dd></div>
         </dl>
+        {!mobile && pagesByFolder.has(selected.id) && <RoadmapViewer pages={pagesByFolder.get(selected.id)!} />}
         {selected.comment && <section className="dossiers-notes"><h3>Commentaires</h3><CommentList entries={readComments(selected.comment)} /></section>}
         {error && <p role="alert" className="dossiers-error">{error}</p>}
       </div>
