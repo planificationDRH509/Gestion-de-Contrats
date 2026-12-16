@@ -59,20 +59,40 @@ test('le tri par dernières modifications remonte un contrat corrigé sur la deu
   await expect(first.locator('.contracts-name')).toHaveText('Marie Jean');
 });
 
-test('expands the search without covering the new contract button', async ({ page }) => {
+test('keeps the toolbar icons visible and fills the available space with search', async ({ page }) => {
   const search = page.getByRole('searchbox', { name: 'Rechercher par nom, NIF ou NINU' });
   const toolbar = page.locator('.contracts-controls-row');
   const invert = toolbar.getByRole('button', { name: 'Inverser les filtres' });
+  const filters = toolbar.getByRole('button', { name: 'Filtres', exact: true });
   const widthOfSearch = () => search.evaluate(input => input.clientWidth);
+  const fillsSpace = () => toolbar.evaluate(bar => {
+    const input = bar.querySelector('input[type="search"]')!.getBoundingClientRect();
+    const sort = bar.querySelector('.contracts-sort-button')?.getBoundingClientRect();
+    const actions = bar.querySelector('.contracts-toolbar-actions, [aria-controls="contract-advanced-filters"]')!.getBoundingClientRect();
+    const bounds = bar.getBoundingClientRect();
+    const gap = parseFloat(getComputedStyle(bar).columnGap);
+    const left = sort && sort.top < input.bottom && sort.bottom > input.top ? sort.right + gap : bounds.left;
+    const right = actions.top < input.bottom ? actions.left - gap : bounds.right;
+    return Math.abs(input.left - left) < 1 && Math.abs(input.right - right) < 1;
+  });
   await expect(page.getByRole('status', { name: 'Nombre de contrats' })).toHaveText('246');
   await page.evaluate(() => document.fonts.ready);
-  for (const width of [1440, 1024, 680, 390, 320]) {
+  for (const width of [1920, 1440, 1366, 1280, 1024, 680, 390, 320]) {
     await page.setViewportSize({ width, height: 844 });
+    await expect.poll(fillsSpace, { message: 'Recherche à ' + width + ' px' }).toBe(true);
+    if (width <= 760) await filters.click();
+    for (const name of ['Trier', 'Hashtag', 'Filtres']) {
+      const button = toolbar.getByRole('button', { name, exact: true });
+      await expect(button.locator('svg')).toBeVisible();
+      await expect(button.getByText(name, { exact: true })).toBeVisible();
+    }
     if (width <= 760) {
+      await filters.click();
       await expect(toolbar.locator('.contracts-new-button')).toHaveCount(0);
       await search.fill('Jean');
       await expect(page.locator('.mobile-contract').first()).toContainText('Jean');
       await expect(toolbar.locator('.contracts-reset-button')).toBeInViewport();
+      await expect.poll(fillsSpace).toBe(true);
       await search.clear();
       continue;
     }
@@ -81,10 +101,11 @@ test('expands the search without covering the new contract button', async ({ pag
     await search.scrollIntoViewIfNeeded();
     const initialWidth = await widthOfSearch();
     await search.focus();
-    await expect.poll(widthOfSearch).toBeGreaterThan(initialWidth);
+    await expect.poll(widthOfSearch).toBe(initialWidth);
     await search.fill('Jean');
     await search.blur();
     await expect(invert).toBeVisible();
+    await expect.poll(fillsSpace).toBe(true);
     await expect.poll(() => toolbar.evaluate(bar => {
       const sort = bar.querySelector('.contracts-sort-button')!.getBoundingClientRect();
       const input = bar.querySelector('input[type="search"]')!.getBoundingClientRect();
@@ -459,6 +480,32 @@ test('moves across result pages and returns directly to the last contract', asyn
   await page.goBack();
   await expect(rows.first()).toContainText('Exemple-25');
   await expect(rows.first()).toBeInViewport();
+});
+
+test('Ctrl+F reprend les trois colonnes de la carte et son statut en bas', async ({ page }) => {
+  await page.locator('.contracts-list .contracts-row').first().waitFor();
+  await page.keyboard.press('Control+f');
+  const dialog = page.getByRole('dialog', { name: 'Recherche rapide de contrats' });
+  await dialog.getByRole('combobox').fill('Camille');
+  const card = dialog.getByRole('option').first();
+  await expect(card).toBeEnabled();
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of [1440, 1024, 768]) {
+    await page.setViewportSize({ width, height: 850 });
+    await expect(card.locator('.contracts-top > svg')).toBeVisible();
+    await expect(card.locator('.contract-card-pay > svg')).toBeVisible();
+    expect(await card.evaluate(row => {
+      const box = (selector: string) => row.querySelector(selector)!.getBoundingClientRect();
+      const identity = box('.contracts-top');
+      const job = box('.contracts-top-meta');
+      const terms = box('.contract-terms');
+      return identity.right <= job.left && job.right <= terms.left &&
+        box('.contract-step').top >= Math.max(identity.bottom, job.bottom, terms.bottom) &&
+        row.scrollWidth <= row.clientWidth + 1;
+    })).toBe(true);
+  }
+  await dialog.getByRole('combobox').press('Enter');
+  await expect(page).toHaveURL(/contrats\/contract-3$/);
 });
 
 test('reopens global results on return and respects explicit dismissal', async ({ page }) => {

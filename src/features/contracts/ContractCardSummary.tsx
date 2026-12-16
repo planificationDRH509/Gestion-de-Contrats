@@ -1,5 +1,5 @@
-import { memo } from "react";
-import { BriefcaseBusiness, CircleDollarSign, Clock3, MapPin, TriangleAlert, UserRound } from "lucide-react";
+import { memo, useEffect, useMemo, useState } from "react";
+import { BriefcaseBusiness, ChevronDown, CircleDollarSign, Clock3, MapPin, TriangleAlert, UserRound } from "lucide-react";
 import type { Contract, ContractStatus, Tag } from "../../data/types";
 import { getContractFiscalYear } from "../../lib/contractDateFilters";
 import { contractAlertCount, describeDocumentAlerts, describeIdentifierAlerts } from "../../lib/contractDocumentAlerts";
@@ -63,22 +63,40 @@ const ContractSalary = memo(function ContractSalary({ contract, grid, input }: {
   );
 });
 
+export function useContractStepInFooter() {
+  const finePointer = useMemo(() => window.matchMedia?.("(pointer: fine)"), []);
+  const [stepInFooter, setStepInFooter] = useState(finePointer?.matches);
+  useEffect(() => {
+    const update = () => setStepInFooter(finePointer?.matches);
+    finePointer?.addEventListener("change", update);
+    return () => finePointer?.removeEventListener("change", update);
+  }, [finePointer]);
+  return Boolean(stepInFooter);
+}
+
 type ContractCardSummaryProps = {
+  stepInFooter: boolean;
+  children?: React.ReactNode;
   contract: Contract;
   grid?: SalaryGridEntry[];
   ministerRegistry?: MinisterRegistry;
   restrictions: ReadonlyMap<string, string[]>;
   list?: {
     currentFiscalYear: string;
-    step: React.ReactNode;
-    edit: Pick<ReturnType<typeof useContractCardEdit>, "input" | "preview"> | null;
+    edit: ReturnType<typeof useContractCardEdit> | null;
+    onDoubleClick: React.MouseEventHandler;
+    statusDisabled: boolean;
+    onStatusClick: React.MouseEventHandler<HTMLButtonElement>;
+    selection: React.ReactNode;
+    badges: (step: React.ReactNode) => React.ReactNode;
+    actions: React.ReactNode;
     tagsDisabled: boolean;
     onFilterTag: (id: string) => void;
     onRemoveTag?: (tag: Tag) => void;
   };
 };
 
-export function ContractCardSummary({ contract, grid, ministerRegistry, restrictions, list }: ContractCardSummaryProps) {
+export function ContractCardSummary({ contract, grid, ministerRegistry, restrictions, stepInFooter, list, children }: ContractCardSummaryProps) {
   const edit = list?.edit;
   const onRemoveTag = list?.onRemoveTag;
   const step = statusBadges[contract.status];
@@ -90,76 +108,99 @@ export function ContractCardSummary({ contract, grid, ministerRegistry, restrict
   const nif = contract.nif?.trim() || contract.applicantId?.trim() || "";
   const restriction = restrictions.get(normalizeNif(nif) ?? "")?.join(" · ");
 
+  const Block = list ? "div" : "span";
+  const status = list ? (
+    <button type="button" className={stepClass} disabled={list.statusDisabled} onClick={list.onStatusClick}>
+      {stepLabel}
+      <ChevronDown size={13} aria-hidden="true" />
+    </button>
+  ) : <span className={stepClass}>{step?.searchLabel ?? stepLabel}</span>;
+
   return (
     <>
-      <span className="contracts-top">
-        <UserRound size={16} aria-hidden="true" />
-        <span className="contracts-name" data-contract-field="name">
-          {edit?.input("firstName") ?? contract.firstName} {edit?.input("lastName") ?? contract.lastName}
-        </span>
-        {(contract.nif || contract.ninu || contract.gender) && (
-          <span className="contracts-ids">
-            {(contract.nif || contract.ninu) && (
-              <span className="contract-numbers">
-                {contract.nif && <span>NIF <strong data-contract-field="nif">{edit?.input("nif") ?? contract.nif}</strong></span>}
-                {contract.ninu && <span>NINU <strong data-contract-field="ninu">{edit?.input("ninu") ?? contract.ninu}</strong></span>}
-              </span>
-            )}
-            {contract.gender && (
-              <span className="contract-gender" data-contract-field="gender">
-                {edit?.input("gender") ?? contract.gender}
-              </span>
-            )}
+      <Block className="contracts-main" onDoubleClick={list?.onDoubleClick}
+        onKeyDown={edit ? event => {
+          if (event.key === "Escape") { event.stopPropagation(); edit.cancel(); }
+        } : undefined}
+      >
+        {list?.selection}
+        <span className="contracts-top">
+          <UserRound size={16} aria-hidden="true" />
+          <span className="contracts-name" data-contract-field="name">
+            {edit?.input("firstName") ?? contract.firstName} {edit?.input("lastName") ?? contract.lastName}
           </span>
-        )}
-      </span>
-      {list ? list.step : (
-        <span className={stepClass}>{step?.searchLabel ?? stepLabel}</span>
-      )}
-
-      <span className="contract-position-line">
-        <span className="contracts-top-meta">
-          <span>
-            <BriefcaseBusiness size={14} aria-hidden="true" />
-            <span data-contract-field="position">{edit?.input("position") ?? (contract.position || "—")}</span>
-          </span>
-          <span>
-            <MapPin size={14} aria-hidden="true" />
-            <span data-contract-field="assignment">{edit?.input("assignment") ?? (contract.assignment || "—")}</span>
-          </span>
-        </span>
-        <span className="contract-terms">
-          <span className="contract-duration">
-            <Clock3 size={15} aria-hidden="true" />
-            <strong data-contract-field="durationMonths">{edit?.input("durationMonths") ?? contract.durationMonths} mois</strong>
-          </span>
-          {(contract.nif || contract.ninu || contract.salaryNumber) ? (
-            <ContractSalary contract={edit?.preview ?? contract} grid={grid} input={edit?.input("salaryNumber")} />
-          ) : null}
-        </span>
-      </span>
-      <span className="contract-labels">
-        {alertCount > 0 && (
-          <span className="contract-alert-count no-print" aria-description={[describeDocumentAlerts(contract.documentAlerts), describeIdentifierAlerts(contract.identifierAlerts)].filter(Boolean).join("\n")}>
-            <TriangleAlert size={14} aria-hidden="true" />
-            {alertCount} alerte{alertCount > 1 ? "s" : ""}
-          </span>
-        )}
-        <span className="contract-tags">
-          {restriction && <span className="badge contract-mandate-badge" role="status">{restriction}</span>}
-          {mandateWarning && <span className="badge contract-mandate-badge" role="status" aria-label={mandateWarning}>Hors mandat</span>}
-          {contractFiscalYear !== list?.currentFiscalYear ? (
-            <span className="contract-list-fiscal-year" aria-label={`Année fiscale ${contractFiscalYear}`}>
-              {contractFiscalYear}
+          {(contract.nif || contract.ninu || contract.gender) && (
+            <span className="contracts-ids">
+              {(contract.nif || contract.ninu) && (
+                <span className="contract-numbers">
+                  {contract.nif && <span>NIF <strong data-contract-field="nif">{edit?.input("nif") ?? contract.nif}</strong></span>}
+                  {contract.ninu && <span>NINU <strong data-contract-field="ninu">{edit?.input("ninu") ?? contract.ninu}</strong></span>}
+                </span>
+              )}
+              {contract.gender && (
+                <span className="contract-gender" data-contract-field="gender">
+                  {edit?.input("gender") ?? contract.gender}
+                </span>
+              )}
             </span>
-          ) : null}
-          {contract.tags?.map(tag => (
-            <TagBadge key={tag.id} tag={tag} className="contract-hashtag" showTooltip={false}
-              onFilter={list?.onFilterTag} disabled={list?.tagsDisabled}
-              onRemove={onRemoveTag ? () => onRemoveTag(tag) : undefined} />
-          ))}
+          )}
         </span>
-      </span>
+        {!stepInFooter && status}
+
+        <span className="contract-position-line">
+          <span className="contracts-top-meta">
+            <span>
+              <BriefcaseBusiness size={14} aria-hidden="true" />
+              <span data-contract-field="position">{edit?.input("position") ?? (contract.position || "—")}</span>
+            </span>
+            <span>
+              <MapPin size={14} aria-hidden="true" />
+              <span data-contract-field="assignment">{edit?.input("assignment") ?? (contract.assignment || "—")}</span>
+            </span>
+          </span>
+          <span className="contract-terms">
+            <span className="contract-duration">
+              <Clock3 size={15} aria-hidden="true" />
+              <strong data-contract-field="durationMonths">{edit?.input("durationMonths") ?? contract.durationMonths} mois</strong>
+            </span>
+            {(contract.nif || contract.ninu || contract.salaryNumber) ? (
+              <ContractSalary contract={edit?.preview ?? contract} grid={grid} input={edit?.input("salaryNumber")} />
+            ) : null}
+          </span>
+        </span>
+        <span className="contract-labels">
+          {alertCount > 0 && (
+            <span className="contract-alert-count no-print" aria-description={[describeDocumentAlerts(contract.documentAlerts), describeIdentifierAlerts(contract.identifierAlerts)].filter(Boolean).join("\n")}>
+              <TriangleAlert size={14} aria-hidden="true" />
+              {alertCount} alerte{alertCount > 1 ? "s" : ""}
+            </span>
+          )}
+          <span className="contract-tags">
+            {restriction && <span className="badge contract-mandate-badge" role="status">{restriction}</span>}
+            {mandateWarning && <span className="badge contract-mandate-badge" role="status" aria-label={mandateWarning}>Hors mandat</span>}
+            {contractFiscalYear !== list?.currentFiscalYear ? (
+              <span className="contract-list-fiscal-year" aria-label={`Année fiscale ${contractFiscalYear}`}>
+                {contractFiscalYear}
+              </span>
+            ) : null}
+            {contract.tags?.map(tag => (
+              <TagBadge key={tag.id} tag={tag} className="contract-hashtag" showTooltip={false}
+                onFilter={list?.onFilterTag} disabled={list?.tagsDisabled}
+                onRemove={onRemoveTag ? () => onRemoveTag(tag) : undefined} />
+            ))}
+          </span>
+        </span>
+        {children}
+        {edit?.actions}
+      </Block>
+      {(list || stepInFooter) && (
+        <Block className="contracts-actions" onClick={list ? event => event.stopPropagation() : undefined}>
+          <Block className="contracts-badges">
+            {list ? list.badges(stepInFooter ? status : null) : status}
+          </Block>
+          {list?.actions}
+        </Block>
+      )}
     </>
   );
 }

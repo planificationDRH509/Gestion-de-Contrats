@@ -802,6 +802,7 @@ function getDb() {
     initializeMinisters(db);
     initializeDrafts(db);
     initializeContractLists(db);
+    db.exec("CREATE TABLE IF NOT EXISTS private_lot_magnets (\n    owner_id TEXT NOT NULL, workspace_id TEXT NOT NULL REFERENCES workspaces(id),\n    fiscal_year TEXT NOT NULL, revision TEXT NOT NULL, document TEXT NOT NULL,\n    PRIMARY KEY (owner_id, workspace_id, fiscal_year)\n  )");
     cachedDb = db;
     return db;
 }
@@ -914,6 +915,41 @@ function operatorFromRequest(req) {
         name: name,
         role: typeof roleHeader === "string" ? roleHeader : null
     };
+}
+function handleLotMagnets(req, res, db, url, method) {
+    return __awaiter(this, void 0, void 0, function () {
+        var owner, workspace, rows, body, year, revision, previous, document, payload, result;
+        return __generator(this, function (_a) {
+            switch (_a.label) {
+                case 0:
+                    owner = operatorFromRequest(req).id;
+                    workspace = url.searchParams.get("workspaceId");
+                    if (!owner || owner !== url.searchParams.get("userId") || !workspace)
+                        throw new HttpError(403, "Compte indisponible.");
+                    if (method === "GET") {
+                        rows = db.prepare("SELECT fiscal_year, revision, document FROM private_lot_magnets\n      WHERE owner_id = ? AND workspace_id = ?").all(owner, workspace);
+                        sendJson(res, 200, rows.map(function (row) { return (__assign(__assign({}, row), { document: JSON.parse(asString(row.document)) })); }));
+                        return [2 /*return*/];
+                    }
+                    return [4 /*yield*/, parseBody(req)];
+                case 1:
+                    body = _a.sent();
+                    year = asString(body.fiscal_year);
+                    revision = asString(body.revision);
+                    previous = asString(body.previous);
+                    document = body.document;
+                    if (!/^\d{4}-\d{4}$/.test(year) || !revision || !Array.isArray(document === null || document === void 0 ? void 0 : document.ids) || !Array.isArray(document === null || document === void 0 ? void 0 : document.magnets))
+                        throw new HttpError(400, "Aimants invalides.");
+                    payload = JSON.stringify(document);
+                    result = previous
+                        ? db.prepare("UPDATE private_lot_magnets SET revision = ?, document = ?\n        WHERE owner_id = ? AND workspace_id = ? AND fiscal_year = ? AND revision = ?")
+                            .run(revision, payload, owner, workspace, year, previous)
+                        : db.prepare("INSERT INTO private_lot_magnets (owner_id, workspace_id, fiscal_year, revision, document)\n        VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING").run(owner, workspace, year, revision, payload);
+                    sendJson(res, 200, Number(result.changes) === 1);
+                    return [2 /*return*/];
+            }
+        });
+    });
 }
 function handleRestrictions(req, res, db, url, method) {
     return __awaiter(this, void 0, void 0, function () {
@@ -1084,6 +1120,9 @@ function handleApiRequest(req, res) {
                             deletedAt: asNullableString(row.deleted_at)
                         }); }));
                         return [2 /*return*/];
+                    }
+                    if (pathname === "".concat(API_PREFIX, "/lot-magnets") && (method === "GET" || method === "POST")) {
+                        return [2 /*return*/, handleLotMagnets(req, res, db, url, method)];
                     }
                     if (pathname === "".concat(API_PREFIX, "/lists") && method === "GET") {
                         sendJson(res, 200, readContractLists(db, (_g = url.searchParams.get("workspaceId")) !== null && _g !== void 0 ? _g : ""));

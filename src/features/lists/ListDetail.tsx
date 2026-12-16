@@ -54,7 +54,6 @@ export function ListDetail({ list, group, onRename, onDeleted, onBack }: {
   const visibleMembers = members.filter(member => normalizeListSearch(`${member.lastName} ${member.firstName} ${member.nif} ${member.position}`).includes(normalizeListSearch(search.trim())));
   const totals = listTotals(list);
   const magnet = group?.magnet;
-  const viewCount = magnet ? new Set(group.lots.flatMap(lot => lot.members.map(member => member.id))).size : members.length;
   const allChecked = visibleMembers.length > 0 && visibleMembers.every(member => selected.includes(member.id));
   const someChecked = visibleMembers.some(member => selected.includes(member.id));
   const selectAllRef = useRef<HTMLInputElement>(null);
@@ -144,16 +143,15 @@ export function ListDetail({ list, group, onRename, onDeleted, onBack }: {
           <input type="search" aria-label="Rechercher dans les contrats du lot" placeholder="Nom, NIF ou titre…" value={search} onChange={event => setSearch(event.target.value)} />
           {search && <button className="lists-icon-button" aria-label="Effacer la recherche de contrats" onClick={() => setSearch("")}><ListIcon name="close" /></button>}
         </div>
-        <button type="button" className={`btn btn-outline lists-view-contracts${magnet ? " is-grouped" : ""}`} disabled={!viewCount}
+        <button type="button" className={`btn btn-outline lists-view-contracts${magnet ? " is-grouped" : ""}`} disabled={!members.length}
           onClick={() => navigate("/app/contrats", {
             state: { lotView: {
-              id: magnet ? "magnet:" + magnet.id : list.id,
-              ids: magnet?.ids,
+              id: list.id,
               fiscalYear: getFiscalYearForDate(new Date(list.createdAt))
             } }
           })}>
           {magnet ? <Magnet size={16} aria-hidden /> : <ListFilter size={17} aria-hidden />}
-          Voir les contrats{magnet && <span>{viewCount}</span>}
+          Voir les contrats{magnet && <span>{members.length}</span>}
         </button>
         {editable && <button className="btn btn-primary" disabled={operation.isPending} onClick={() => setAdding(true)}><ListIcon name="add" />Ajouter des contrats</button>}
       </div>}

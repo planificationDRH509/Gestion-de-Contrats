@@ -1,6 +1,6 @@
 import type { Contract } from "../../data/types";
 import type { ContractList } from "../lists/listModel";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Link, MemoryRouter } from "react-router-dom";
@@ -326,6 +326,40 @@ describe("contract list filters", () => {
     await userEvent.click(screen.getByRole("button", { name: "Réinitialiser" }));
     expect(today).toHaveAttribute("aria-pressed", "false");
   });
+  it("applies a single creation date independently of today and a date range", async () => {
+    setup();
+    const today = filterButton("Aujourd'hui");
+    await userEvent.click(screen.getByRole("button", { name: /Filtres/ }));
+    await openContractFilter("Date");
+    const day = screen.getByLabelText("Date précise");
+    expect(screen.queryByLabelText("Date de fin")).not.toBeInTheDocument();
+    fireEvent.change(day, { target: { value: "" } });
+    expect(filterButton("Appliquer")).toBeDisabled();
+    fireEvent.change(day, { target: { value: "2024-02-29" } });
+    expectParams({ dateFilterMode: undefined });
+    await userEvent.click(filterButton("Appliquer"));
+    expectParams({ dateFilterMode: "day", dateFilterDate: "2024-02-29", dateFilterStart: undefined, dateFilterEnd: undefined, page: 1 });
+    expect(today).toHaveAttribute("aria-pressed", "false");
+    await userEvent.click(filterButton("Contrat"));
+    expect(filterButton("Date")).toHaveAttribute("aria-description", "29/02/2024");
+    await userEvent.click(filterButton("Date"));
+    expect(screen.getByLabelText("Date précise")).toHaveValue("2024-02-29");
+    await userEvent.click(filterButton("Période"));
+    fireEvent.change(screen.getByLabelText("Date de début"), { target: { value: "2024-02-21" } });
+    fireEvent.change(screen.getByLabelText("Date de fin"), { target: { value: "2024-02-25" } });
+    await userEvent.click(filterButton("Appliquer la période"));
+    expectParams({ dateFilterMode: "range", dateFilterDate: undefined, dateFilterStart: "2024-02-21", dateFilterEnd: "2024-02-25" });
+    await openContractFilter("Date");
+    expect(filterButton("Période")).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(filterButton("Jour précis"));
+    fireEvent.change(screen.getByLabelText("Date précise"), { target: { value: "2024-02-24" } });
+    await userEvent.click(filterButton("Appliquer"));
+    expectParams({ dateFilterMode: "day", dateFilterDate: "2024-02-24", dateFilterStart: undefined, dateFilterEnd: undefined });
+    await userEvent.click(today);
+    expectParams({ dateFilterMode: "day", dateFilterDate: getTodayDateInputValue() });
+    expect(today).toHaveAttribute("aria-pressed", "true");
+  });
+
   it("combines durations with other filters and supports removal and reset", async () => {
     setup();
     await userEvent.click(screen.getByRole("button", { name: /Filtres/ }));

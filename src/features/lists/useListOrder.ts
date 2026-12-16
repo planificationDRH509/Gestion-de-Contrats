@@ -7,6 +7,7 @@ const magnetColors = ["#087e73", "#4655be", "#b33f66", "#aa561c", "#7450ac", "#2
 const magnetSchema = z.object({
   id: z.string().min(1), name: z.string(), color: z.enum(magnetColors), ids: z.array(z.string())
 });
+export const layoutSchema = z.object({ ids: z.array(z.string()), magnets: z.array(magnetSchema) });
 type SavedMagnet = z.infer<typeof magnetSchema>;
 export type LotMagnet = SavedMagnet & { label: string };
 export type LotBlock = { key: string; magnet?: LotMagnet; lots: ContractList[] };
@@ -44,11 +45,18 @@ export function useListOrder(lists: ContractList[], workspaceId: string, userId:
   const current = saved.key === key ? saved : read(key);
 
   useEffect(() => {
+    function downloaded(event: Event) {
+      if ((event as CustomEvent).detail === key) setSaved(read(key));
+    }
     function refresh(event: StorageEvent) {
       if (!event.key || event.key === "lot-order:" + key || event.key === "lot-magnets:" + key) setSaved(read(key));
     }
     window.addEventListener("storage", refresh);
-    return () => window.removeEventListener("storage", refresh);
+    window.addEventListener("lot-magnets-downloaded", downloaded);
+    return () => {
+      window.removeEventListener("storage", refresh);
+      window.removeEventListener("lot-magnets-downloaded", downloaded);
+    };
   }, [key]);
 
   const rank = new Map(current.ids.map((id, index) => [id, index]));
@@ -63,6 +71,7 @@ export function useListOrder(lists: ContractList[], workspaceId: string, userId:
     try {
       if (next !== current.magnets) localStorage.setItem("lot-magnets:" + key, JSON.stringify(next));
       if (ids !== current.ids) localStorage.setItem("lot-order:" + key, JSON.stringify(ids));
+      if (next.length || current.magnets.length) window.dispatchEvent(new Event("lot-magnets-edited"));
     } catch { /* Keep personal preferences in memory when browser storage is blocked. */ }
   }
 

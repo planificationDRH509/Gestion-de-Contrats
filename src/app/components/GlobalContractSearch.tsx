@@ -12,7 +12,7 @@ import {
 import { useLocation, useNavigate } from "react-router-dom";
 import type { Contract } from "../../data/types";
 import { useAuth } from "../../features/auth/auth";
-import { ContractCardSummary } from "../../features/contracts/ContractCardSummary";
+import { ContractCardSummary, useContractStepInFooter } from "../../features/contracts/ContractCardSummary";
 import { useContractsList } from "../../features/contracts/contractsApi";
 import { useRestrictions } from "../../features/restrictions/RestrictionRegistry";
 import { useSalaryGrid } from "../../features/salary-grid/salaryGridApi";
@@ -60,6 +60,7 @@ function ContractSearchDialog({ inputRef, onClose }: {
   const { data: grid } = useSalaryGrid();
   const { registry: ministerRegistry } = useMinisters();
   const restrictions = useRestrictions();
+  const stepInFooter = useContractStepInFooter();
   const navigate = useNavigate();
   const dialogRef = useRef<HTMLElement>(null);
   const [query, setQuery] = useSessionState("globalSearch.query", "");
@@ -180,7 +181,7 @@ function ContractSearchDialog({ inputRef, onClose }: {
           </button>
         </div>
 
-        <div id="global-contract-search-results" className="global-contract-search-results" role="listbox" aria-label="Contrats trouvés" aria-busy={waitingForDebounce || isFetching}>
+        <div id="global-contract-search-results" className="global-contract-search-results contracts-list" role="listbox" aria-label="Contrats trouvés" aria-busy={waitingForDebounce || isFetching}>
           {!hasQuery ? (
             <div className="global-contract-search-help">
               <span className="material-symbols-rounded" aria-hidden="true">manage_search</span>
@@ -204,10 +205,8 @@ function ContractSearchDialog({ inputRef, onClose }: {
                 onMouseMove={() => setActiveIndex(index)}
                 onClick={() => openContract(contract)}
               >
-                <span className="contracts-main">
-                  <ContractCardSummary contract={contract} grid={grid}
-                    restrictions={restrictions.byNif} ministerRegistry={ministerRegistry} />
-                </span>
+                <ContractCardSummary contract={contract} grid={grid} stepInFooter={stepInFooter}
+                  restrictions={restrictions.byNif} ministerRegistry={ministerRegistry} />
               </button>
             ))
           )}

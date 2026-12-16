@@ -100,32 +100,13 @@
     min-width: 23px;
   }
   .mobile-contract-search, .mobile-contract-filters { display: contents; }
-  .mobile-contract-field {
+  .mobile-reader .contracts-controls-row .contracts-search-field {
     order: 1;
     flex: 1 0 calc(100% - 96px);
-    min-width: 0;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    height: 44px;
-    padding: 0 10px;
-    border: 1px solid var(--border);
-    border-radius: 11px;
-    background: var(--panel-muted);
-    color: var(--ink-muted);
   }
-  .mobile-contract-field:focus-within { border-color: var(--ink-muted); background: var(--panel); }
-  .mobile-contract-field .icon { font-size: 20px; }
-  .mobile-reader .mobile-contract-field .input {
-    flex: 1;
-    min-width: 0;
-    height: 100%;
-    padding: 0;
+  .mobile-reader .contracts-search-field .input {
+    height: 44px;
     font-size: 16px;
-    box-shadow: none;
-    background: none;
-    border: 0;
-    outline: 0;
   }
   .mobile-reader .contracts-controls-row .contracts-reset-button { width: 44px; height: 44px; }
   .mobile-reader .contracts-controls-row .toolbar-action-button {
@@ -148,10 +129,6 @@
     gap: 5px;
     padding: 6px 10px;
     font-size: 13px;
-  }
-  .mobile-reader .contracts-controls-row [aria-controls="contract-advanced-filters"] .material-symbols-rounded {
-    display: block;
-    font-size: 18px;
   }
   .mobile-reader .contracts-controls-row .contract-filter-count { position: absolute; top: -6px; right: 0; }
   .mobile-reader .contracts-controls-row .contracts-invert-button { flex: 0 0 44px; }

@@ -1116,6 +1116,11 @@ function getDb(): DatabaseSync {
   initializeMinisters(db);
   initializeDrafts(db);
   initializeContractLists(db);
+  db.exec(`CREATE TABLE IF NOT EXISTS private_lot_magnets (
+    owner_id TEXT NOT NULL, workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+    fiscal_year TEXT NOT NULL, revision TEXT NOT NULL, document TEXT NOT NULL,
+    PRIMARY KEY (owner_id, workspace_id, fiscal_year)
+  )`);
   cachedDb = db;
   return db;
 }
@@ -1300,6 +1305,33 @@ function operatorFromRequest(req: IncomingMessage): AuditActor {
   };
 }
 
+async function handleLotMagnets(req: IncomingMessage, res: ServerResponse, db: DatabaseSync, url: URL, method: string) {
+  const owner = operatorFromRequest(req).id;
+  const workspace = url.searchParams.get("workspaceId");
+  if (!owner || owner !== url.searchParams.get("userId") || !workspace) throw new HttpError(403, "Compte indisponible.");
+  if (method === "GET") {
+    const rows = db.prepare(`SELECT fiscal_year, revision, document FROM private_lot_magnets
+      WHERE owner_id = ? AND workspace_id = ?`).all(owner, workspace);
+    sendJson(res, 200, rows.map(row => ({ ...row, document: JSON.parse(asString(row.document)) })));
+    return;
+  }
+  const body = await parseBody(req);
+  const year = asString(body.fiscal_year);
+  const revision = asString(body.revision);
+  const previous = asString(body.previous);
+  const document = body.document as RawRecord;
+  if (!/^\d{4}-\d{4}$/.test(year) || !revision || !Array.isArray(document?.ids) || !Array.isArray(document?.magnets))
+    throw new HttpError(400, "Aimants invalides.");
+  const payload = JSON.stringify(document);
+  const result = previous
+    ? db.prepare(`UPDATE private_lot_magnets SET revision = ?, document = ?
+        WHERE owner_id = ? AND workspace_id = ? AND fiscal_year = ? AND revision = ?`)
+      .run(revision, payload, owner, workspace, year, previous)
+    : db.prepare(`INSERT INTO private_lot_magnets (owner_id, workspace_id, fiscal_year, revision, document)
+        VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`).run(owner, workspace, year, revision, payload);
+  sendJson(res, 200, Number(result.changes) === 1);
+}
+
 async function handleRestrictions(req: IncomingMessage, res: ServerResponse, db: DatabaseSync, url: URL, method: string) {
   const actor = operatorFromRequest(req);
   if (!actor.id || !["admin", "agent", "controller", "reader"].includes(actor.role ?? "")) {
@@ -1449,6 +1481,9 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
     return;
   }
 
+  if (pathname === `${API_PREFIX}/lot-magnets` && (method === "GET" || method === "POST")) {
+    return handleLotMagnets(req, res, db, url, method);
+  }
   if (pathname === `${API_PREFIX}/lists` && method === "GET") {
     sendJson(res, 200, readContractLists(db, url.searchParams.get("workspaceId") ?? ""));
     return;

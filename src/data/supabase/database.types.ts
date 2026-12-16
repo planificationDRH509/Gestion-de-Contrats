@@ -14,6 +14,12 @@ export type Database = {
   }
   public: {
     Tables: {
+      private_lot_magnets: {
+        Row: { owner_id: string; workspace_id: string; fiscal_year: string; revision: string; document: Json }
+        Insert: { owner_id: string; workspace_id: string; fiscal_year: string; revision: string; document: Json }
+        Update: { revision?: string; document?: Json }
+        Relationships: []
+      }
       private_import_reports: {
         Row: { owner_id: string; workspace_id: string; report_id: string; revision: string; document: Json }
         Insert: { owner_id: string; workspace_id: string; report_id: string; revision: string; document: Json }

@@ -3,7 +3,8 @@ import { useContext, useId, useRef } from "react";
 import { NavigationScope, usePageScroll, useClearSessionGroup, useSessionState } from "../../lib/navigationState";
 import { getFiscalYearForDate } from "../../lib/contractDateFilters";
 import { useFiscalYearFilter } from "../../lib/useFiscalYearFilter";
-import { useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { ArrowRight, Files } from "lucide-react";
 import { useAuth } from "../auth/auth";
 import { formatCurrency } from "../../lib/format";
 import { useIsMobileViewport } from "../../lib/useIsMobileViewport";
@@ -24,6 +25,7 @@ export function ListsPage() {
   const isMobile = useIsMobileViewport();
   const canManage = can("contracts.edit") && !isMobile;
   const query = useContractLists();
+  const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const browser = useRef<HTMLDivElement>(null);
   const motion = useMagnetMotion(browser);
@@ -41,6 +43,7 @@ export function ListsPage() {
   const term = normalizeListSearch(search.trim());
   const visible = blocks.map(block => ({
     ...block,
+    contractCount: block.magnet ? new Set(block.lots.flatMap(lot => lot.members.map(member => member.id))).size : 0,
     lots: block.lots.filter(list => (filter === "all" || Boolean(list.sealedAt) === (filter === "sealed"))
       && (!duration || list.durationMonths === Number(duration))
       && (!term || normalizeListSearch(`${block.magnet?.label ?? ""} ${listName(list)} ${list.id} ${list.visaNumber ?? ""} ${list.pendingNifs?.join(" ") ?? ""} ${list.members.map(member => `${member.lastName} ${member.firstName} ${member.nif}`).join(" ")}`).includes(term)))
@@ -106,7 +109,7 @@ export function ListsPage() {
               <ListIcon name="inventory_2" /><h2>{lists.length ? "Aucun résultat" : "Aucun lot"}</h2>
               {lists.length > 0 && <button className="btn btn-outline" onClick={resetFilters}>Réinitialiser les filtres</button>}
             </div>}>
-              {visible.map(({ key, magnet, lots }, index) => {
+              {visible.map(({ key, magnet, lots, contractCount }, index) => {
                 const draggable = !isMobile && visible.length > 1;
                 const shift = (direction: -1 | 1) => {
                   const neighbor = visible[index + direction];
@@ -126,6 +129,14 @@ export function ListsPage() {
                       {magnet.ids.length} lot{magnet.ids.length > 1 ? "s" : ""}
                       <ListIcon name="drag_indicator" />
                     </button>}
+                    <button type="button" className="lot-magnet-contracts" disabled={!contractCount}
+                      aria-label={`Voir tous les contrats de l’aimant ${magnet.label} (${contractCount})`}
+                      onClick={() => navigate("/app/contrats", {
+                        state: { lotView: { id: key, ids: magnet.ids, fiscalYear } }
+                      })}>
+                      <Files size={15} aria-hidden />Tous les contrats
+                      <span>{contractCount}</span><ArrowRight size={15} aria-hidden />
+                    </button>
                   </div>}
                   {lots.map(list => <ListSummary key={list.id} list={list}
                     readOnly={isMobile}

@@ -417,7 +417,30 @@
   color: var(--ink-muted);
   font-size: 11.5px;
 }
-.lot-magnet-heading { justify-content: space-between; margin: -12px 0 4px 4px; }
+.lot-magnet-heading { justify-content: space-between; flex-wrap: wrap; margin: -12px 0 6px 4px; }
+.lot-magnet-heading .lot-magnet-tab { max-width: calc(100% - 76px); }
+.lot-magnet-contracts {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: 1 0 calc(100% - 10px);
+  margin-left: 10px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  font: inherit;
+  font-weight: 600;
+  color: var(--magnet-ink);
+  background: color-mix(in srgb, var(--magnet-color) 10%, var(--panel));
+  cursor: pointer;
+}
+.lot-magnet-contracts::before { content: ""; position: absolute; left: -8px; top: -8px; bottom: 0; width: 2px; background: var(--magnet-line); }
+.lot-magnet-contracts span { padding: 1px 6px; border-radius: 5px; background: var(--panel); }
+.lot-magnet-contracts svg:last-child { margin-left: auto; }
+.lot-magnet-contracts:enabled:hover { color: white; background: var(--magnet-color); }
+.lot-magnet-contracts:enabled:hover span { background: #ffffff32; }
+.lot-magnet-contracts:disabled { opacity: .6; cursor: default; }
 .lot-magnet-membership { margin-top: 12px; flex-wrap: wrap; }
 .lot-magnet-heading .lists-grip {
   display: flex;
@@ -471,7 +494,7 @@
 .lot-magnet-editor input { min-width: 0; width: 100%; color: var(--ink); border: 0; padding: 4px; background: transparent; font: inherit; font-size: 13px; }
 .lot-magnet-editor button { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border: 0; padding: 0; border-radius: 6px; background: transparent; color: var(--ink-muted); cursor: pointer; }
 .lot-magnet-editor button[type="submit"] { color: white; background: var(--magnet-color); }
-.lot-magnet-heading:has(form) .lists-grip { display: none; }
+.lot-magnet-heading:has(form) .lists-grip, .lot-magnet-heading:has(form) .lot-magnet-contracts { display: none; }
 .lot-magnet-heading .lot-magnet-editor { flex: 1; }
 .lot-magnet .lot-entry { margin-left: 14px; }
 .lot-magnet .lot-entry::before, .lot-magnet .lot-entry::after { content: ""; position: absolute; pointer-events: none; }
@@ -532,5 +555,5 @@
   .lot-entry .lists-summary-top { padding-right: 31px; }
   .lot-entry:has(.lot-magnet-choice) .lists-summary-top { padding-right: 61px; }
   .lot-magnet .lot-magnet-controls { top: 7px; }
-  .lot-magnet-heading .lists-grip, .lot-magnet-tab { min-height: 42px; }
+  .lot-magnet-heading .lists-grip, .lot-magnet-tab, .lot-magnet-contracts { min-height: 42px; }
 }

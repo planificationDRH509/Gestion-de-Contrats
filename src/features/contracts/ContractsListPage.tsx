@@ -1,16 +1,17 @@
 import { contractViewKey, type ContractCursor, type ReturnRow } from "./ContractPager";
 import { ContractExtraFilters, allDossiers, extraFilterChips, multiFilter, type DossierFilter } from "./ContractExtraFilters";
+import { ContractDateFields } from "./ContractDateFields";
 import { contractExtraMatcher, emptyExtraFilters, invertContractMatches, salaryBounds, type ExtraFilters } from "./contractFilterCriteria";
 import { useContractSelection } from "./useContractSelection";
 import { useContractCardEdit } from "./ContractCardEdit";
 import { NavigationScope, useSessionState } from "../../lib/navigationState";
 import { AnimatedCount, ResultRows, useSearchSnapshot } from "../../app/ui/resultMotion";
 import {
-  ArrowLeftRight, BriefcaseBusiness, CalendarDays, Check, ChevronDown, Clock3, EllipsisVertical,
+  ArrowDownWideNarrow, ArrowLeftRight, BriefcaseBusiness, CalendarDays, Check, Clock3, EllipsisVertical,
   Eye, Folder, FolderPlus, Hash, Landmark, Layers, ListFilter, ListPlus, Map as MapIcon, MapPin,
-  MessageSquare, Pencil, Pin, Printer
+  MessageSquare, Pencil, Pin, Printer, Search, SlidersHorizontal
 } from "lucide-react";
-import { ContractCardSummary, getContractStatusLabel, statusBadges } from "./ContractCardSummary";
+import { ContractCardSummary, getContractStatusLabel, useContractStepInFooter } from "./ContractCardSummary";
 import { MobileContract } from "./MobileContract";
 import { useRestrictions } from "../restrictions/RestrictionRegistry";
 import { useFiscalYearFilter } from "../../lib/useFiscalYearFilter";
@@ -152,13 +153,7 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
   const { entries: salaryGrid, data: salaryGridData } = useSalaryGrid();
   const navigate = useNavigate();
   const isMobile = useIsMobileViewport();
-  const finePointer = useMemo(() => window.matchMedia?.("(pointer: fine)"), []);
-  const [stepInFooter, setStepInFooter] = useState(finePointer?.matches);
-  useEffect(() => {
-    const update = () => setStepInFooter(finePointer?.matches);
-    finePointer?.addEventListener("change", update);
-    return () => finePointer?.removeEventListener("change", update);
-  }, [finePointer]);
+  const stepInFooter = useContractStepInFooter();
   const listsQuery = useContractLists();
   const listsByContract = useMemo(() => new Map((listsQuery.data ?? []).flatMap(list => list.members.map(member => [member.id, list] as const))), [listsQuery.data]);
   const [listAssignmentMode, setListAssignmentMode] = useState<"assign" | "create">("assign");
@@ -765,10 +760,6 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
     () => new Map(dossiers.map((dossier) => [dossier.id, dossier])),
     [dossiers]
   );
-  const isDateRangeInvalid =
-    Boolean(dateFilterStart) &&
-    Boolean(dateFilterEnd) &&
-    dateFilterStart > dateFilterEnd;
   const advancedFilterCount = extraChips.length + listFilterCount;
   const isTodayFilterActive = dateFilterMode === "day" && dateFilterDate === getTodayDateInputValue();
   const hasActiveFilters = canInvert || fiscalYearFilter !== currentFiscalYear;
@@ -793,12 +784,11 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
     setContextMenu(null);
   }
 
-  function applyDateFilter(mode: ContractDateFilterMode) {
-    if (mode === "day") {
-      const today = getTodayDateInputValue();
-      setDateFilterDate(today);
-      setDateFilterStart(today);
-      setDateFilterEnd(today);
+  function applyDateFilter(mode: ContractDateFilterMode, start = getTodayDateInputValue(), end = start) {
+    if (mode === "day") setDateFilterDate(start);
+    if (mode === "day" || mode === "range") {
+      setDateFilterStart(start);
+      setDateFilterEnd(end);
     }
     setDateFilterMode(mode);
     setPage(1);
@@ -1405,10 +1395,10 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
             {!showingSelection && <>
               <div className={isMobile ? "mobile-contract-search" : "contracts-sort-search"}>
                 {(!isMobile || showAdvancedFilters) && <button type="button" className="toolbar-action-button contracts-sort-button" onClick={(e) => toggleContextMenu(e, "sort-trigger")}>
-                  <span className="material-symbols-rounded" aria-hidden="true">sort</span><span>Trier</span>
+                  <ArrowDownWideNarrow size={16} aria-hidden="true" /><span>Trier</span>
                 </button>}
-                <div className={isMobile ? "mobile-contract-field" : `search-field-unified contracts-compact-search ${query ? "has-query" : ""}`}>
-                  <span className="material-symbols-rounded icon" aria-hidden="true">search</span>
+                <div className="search-field-unified contracts-search-field">
+                  <Search className="icon" size={18} aria-hidden="true" />
                   <input
                     type="search"
                     className="input"
@@ -1438,7 +1428,7 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
                 <button ref={hashtagFilterRef} className={`toolbar-action-button ${tagFilterId ? "active" : ""}`}
                   aria-keyshortcuts="#" aria-haspopup="menu" aria-expanded={contextMenu?.id === "tag-filter-trigger"}
                   onClick={event => toggleContextMenu(event, "tag-filter-trigger")}>
-                  <span className="material-symbols-rounded" aria-hidden="true">tag</span><span>Hashtag</span>
+                  <Hash size={16} aria-hidden="true" /><span>Hashtag</span>
                 </button>
                 </>}
                 <button
@@ -1447,7 +1437,7 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
                   aria-expanded={showAdvancedFilters}
                   aria-controls="contract-advanced-filters"
                 >
-                  <span className="material-symbols-rounded" aria-hidden="true">tune</span><span>Filtres</span>
+                  <SlidersHorizontal size={16} aria-hidden="true" /><span>Filtres</span>
                   {advancedFilterCount > 0 && <span className="contract-filter-count">{advancedFilterCount}</span>}
                 </button>
                 {canInvert && (!isMobile || showAdvancedFilters || inverted) && <button
@@ -1512,9 +1502,13 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
                   {
                     label: "Date", icon: CalendarDays,
                     value: dateFilterMode === "range" ? dateFilterStart + " – " + dateFilterEnd
+                      : dateFilterMode === "day" && !isTodayFilterActive ? dateFilterDate.split("-").reverse().join("/")
                       : dateFilterMode !== "all" ? DATE_FILTER_OPTIONS.find(option => option.id === dateFilterMode)?.label : undefined,
                     clear: () => applyDateFilter("all"),
                     render: close => <>
+                      <ContractDateFields key={dateFilterMode} mode={dateFilterMode} day={dateFilterDate}
+                        start={dateFilterStart} end={dateFilterEnd}
+                        onApply={(mode, start, end) => { applyDateFilter(mode, start, end); close(); }} />
                       {DATE_FILTER_OPTIONS.map(option => {
                         const active = option.id === "day" ? isTodayFilterActive : dateFilterMode === option.id;
                         return <button key={option.id} type="button" className="filter-group-option" aria-pressed={active}
@@ -1522,16 +1516,6 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
                           {option.label}{active && <Check size={16} aria-hidden="true" />}
                         </button>;
                       })}
-                      <div className="contract-filter-field contract-date-fields">
-                        <span>Période précise (du / au)</span>
-                        <input type="date" aria-label="Date de début" value={dateFilterStart} onChange={event => setDateFilterStart(event.target.value)} />
-                        <input type="date" aria-label="Date de fin" value={dateFilterEnd} onChange={event => setDateFilterEnd(event.target.value)} />
-                        {isDateRangeInvalid && <div className="helper-text" style={{ color: "#b91c1c" }}>
-                          La date de début doit être antérieure ou égale à la date de fin.
-                        </div>}
-                        <button type="button" className="btn btn-outline" disabled={!dateFilterStart || !dateFilterEnd || isDateRangeInvalid}
-                          onClick={() => { applyDateFilter("range"); close(); }}>Appliquer la période</button>
-                      </div>
                     </>
                   },
                   multiFilter(Layers, {
@@ -1798,17 +1782,6 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
                     const linkedTasks = contractNif
                       ? privateTasksByNif.get(normalizeContractNif(contractNif)) ?? []
                       : [];
-                    const stepButton = (
-                      <button
-                        type="button"
-                        className={`badge contract-step ${statusBadges[contract.status]?.className ?? ""}`}
-                        disabled={contract.status === "liste" || !can("contracts.change_status")}
-                        onClick={event => toggleContextMenu(event, contract.id, "status")}
-                      >
-                        {getContractStatusLabel(contract.status)}
-                        <ChevronDown size={13} aria-hidden="true" />
-                      </button>
-                    );
                     return (
                       <div
                         ref={contract.id === returnRow?.id ? rowRef : undefined}
@@ -1816,40 +1789,173 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
                         key={contract.id}
                         onContextMenu={(event) => handleContextMenu(event, contract.id)}
                       >
-                        <div className="contracts-main"
-                          onDoubleClick={event => cardEdit.start(event, contract)}
-                          onKeyDown={edit ? event => {
-                            if (event.key === "Escape") { event.stopPropagation(); edit.cancel(); }
-                          } : undefined}
+                        <ContractCardSummary
+                          contract={contract}
+                          grid={salaryGridData}
+                          restrictions={restrictions.byNif}
+                          ministerRegistry={ministerRegistry}
+                          stepInFooter={stepInFooter}
+                          list={{
+                            currentFiscalYear,
+                            edit,
+                            onDoubleClick: event => cardEdit.start(event, contract),
+                            statusDisabled: contract.status === "liste" || !can("contracts.change_status"),
+                            onStatusClick: event => toggleContextMenu(event, contract.id, "status"),
+                            tagsDisabled: changeTag.isPending || createTag.isPending,
+                            onFilterTag: applyHashtagFilter,
+                            onRemoveTag: can("contracts.edit")
+                              ? tag => void changeTagsOnContracts(tag, "remove", [contract.id])
+                              : undefined,
+                            selection: (
+                              <div className="contracts-cell" onClick={(e) => e.stopPropagation()}>
+                                <label className="check-hit">
+                                  <input
+                                    type="checkbox"
+                                    className="checkbox"
+                                    checked={selectedIds.has(contract.id)}
+                                    disabled={pending || verifyingSelection}
+                                    onChange={() => toggleSelection(contract.id)}
+                                    aria-label={`Sélectionner ${contract.firstName} ${contract.lastName}`}
+                                  />
+                                </label>
+                              </div>
+                            ),
+                            badges: step => <>
+                              <button
+                                type="button"
+                                className={`contract-pin-button ${pinnedContracts.ids.includes(contract.id) ? "is-pinned" : ""}`}
+                                aria-label={`${pinnedContracts.ids.includes(contract.id) ? "Désépingler" : "Épingler"} le contrat de ${contract.firstName} ${contract.lastName}`}
+                                aria-pressed={pinnedContracts.ids.includes(contract.id)}
+                                disabled={pinnedContracts.isPending}
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  void pinnedContracts.toggle(contract.id).catch(error => {
+                                    setActionError(error instanceof Error ? error.message : "Épinglage impossible.");
+                                  });
+                                }}
+                              >
+                                <Pin size={16} aria-hidden="true" />
+                              </button>
+                              <ContractSyncIndicator contract={contract} pending={pendingSync} online={syncOnline}
+                                cloudEnabled={(import.meta.env.VITE_DATA_PROVIDER ?? "local") === "supabase"}
+                                showTooltip={false} onRetry={retryContractSync} />
+                              {step}
+                              {contract.dossierId ? (
+                                <button
+                                  type="button"
+                                  className={`badge dossier-badge assigned ${folder.ids.includes(contract.dossierId) ? "active" : ""}`}
+                                  aria-label="Filtrer par dossier"
+                                  {...badgeActions(() => {
+                                    setSelectionView(null);
+                                    if (!contract.dossierId) return;
+                                    changeDossierFilter(folder.ids.length === 1 && folder.ids[0] === contract.dossierId
+                                      ? allDossiers : { mode: "with", ids: [contract.dossierId] });
+                                  }, can("dossiers.manage") ? () => openDossierPicker([contract.id]) : undefined)}
+                                >
+                                  <Folder size={15} aria-hidden="true"
+                                    color={dossiersById.has(contract.dossierId) ? getDossierColor(dossiersById.get(contract.dossierId)!) : undefined} />
+                                  {getDossierLabel(contract.dossierId)}
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className="badge dossier-badge"
+                                  aria-label={can("dossiers.manage") ? "Ajouter au dossier" : "Sans dossier"}
+                                  aria-haspopup="dialog"
+                                  onClick={event => { event.stopPropagation(); openDossierPicker([contract.id]); }}
+                                  disabled={!can("dossiers.manage")}
+                                >
+                                  <FolderPlus size={15} aria-hidden="true" />
+                                  Dossier
+                                </button>
+                              )}
+
+                              {lot ? (
+                                <span className={`badge list-contract-badge contract-lot ${lot.sealedAt ? "list-sealed" : ""}`}>
+                                  <button type="button" aria-label={`Ouvrir le lot ${lotName}${lot.sealedAt ? " (scellé)" : ""}`}
+                                    onClick={() => navigate(`/app/listes?liste=${lot.id}`)}>
+                                    <span className="material-symbols-rounded" aria-hidden="true">{lot.sealedAt ? "lock" : "inventory_2"}</span>
+                                  </button>
+                                  <button type="button" className="lot-filter" aria-label={`Filtrer par lot ${lotName}`}
+                                    {...badgeActions(() => applyLotFilter([lot.id]), canChangeLot ? () => assignLot(contract.id) : undefined)}>
+                                    {lotName}
+                                  </button>
+                                </span>
+                              ) : can("contracts.edit") && (
+                                <button type="button" className="badge list-contract-badge" aria-haspopup="dialog"
+                                  disabled={lotUnavailable} onClick={() => assignLot(contract.id)}>
+                                  <ListPlus size={16} aria-hidden="true" />Lot
+                                </button>
+                              )}
+                            </>,
+                            actions: (
+                              <div className="icon-actions">
+                                <PersonAttachmentsButton person={contract} showTooltip={false} onClick={() => setAttachmentContract(contract)} />
+                                {can("contracts.edit") && (
+                                  <button
+                                    type="button"
+                                    className="icon-btn contract-tag-add"
+                                    onClick={event => toggleContextMenu(event, contract.id, "tags")}
+                                    aria-label={`Ajouter un hashtag au contrat de ${contract.firstName} ${contract.lastName}`}
+                                    aria-haspopup="menu"
+                                    aria-expanded={contextMenu?.id === contract.id && menuView === "tags" && !isBulkTagContext}
+                                  >
+                                    <Hash size={17} aria-hidden="true" />
+                                  </button>
+                                )}
+                                {can("contracts.edit") ? (
+                                  <button
+                                    className={`icon-btn comment-trigger ${hasComment ? "has-comment" : ""}`}
+                                    onClick={() => setCommentOpen(contract.id)}
+                                    aria-label={hasComment ? "Voir ou modifier le commentaire" : "Ajouter un commentaire"}
+                                  >
+                                    <MessageSquare size={16} aria-hidden="true" />
+                                  </button>
+                                ) : null}
+                                <ContractTaskIndicator
+                                  tasks={linkedTasks}
+                                  onOpenTasks={() => navigate("/app/taches")}
+                                />
+                                {!isMobile ? (
+                                  <button
+                                    className="icon-btn contract-view"
+                                    onClick={() => openResult(contract.id)}
+                                    aria-label="Voir le contrat"
+                                  >
+                                    <Eye size={16} aria-hidden="true" />
+                                  </button>
+                                ) : null}
+                                {can("contracts.edit") ? (
+                                  <button
+                                    className="icon-btn"
+                                    onClick={() => openResult(contract.id, true)}
+                                    aria-label="Modifier le contrat"
+                                  >
+                                    <Pencil size={16} aria-hidden="true" />
+                                  </button>
+                                ) : null}
+                                {!isMobile && can("contracts.print") ? (
+                                  <button
+                                    className="icon-btn primary"
+                                    onClick={() => handlePrint([contract.id])}
+                                    aria-label="Imprimer le contrat"
+                                  >
+                                    <Printer size={16} aria-hidden="true" />
+                                  </button>
+                                ) : null}
+                                {can("contracts.edit") || contractAlertCount(contract) > 0 || can("contracts.change_status") || can("dossiers.manage") || can("contracts.delete") ? (
+                                  <button
+                                    className="icon-btn"
+                                    onClick={(event) => toggleContextMenu(event, contract.id)}
+                                    aria-label="Actions autorisées"
+                                  >
+                                    <EllipsisVertical size={16} aria-hidden="true" />
+                                  </button>
+                                ) : null}
+                              </div>
+                            )
+                          }}
                         >
-                          <div className="contracts-cell" onClick={(e) => e.stopPropagation()}>
-                            <label className="check-hit">
-                              <input
-                                type="checkbox"
-                                className="checkbox"
-                                checked={selectedIds.has(contract.id)}
-                                disabled={pending || verifyingSelection}
-                                onChange={() => toggleSelection(contract.id)}
-                                aria-label={`Sélectionner ${contract.firstName} ${contract.lastName}`}
-                              />
-                            </label>
-                          </div>
-                          <ContractCardSummary
-                            contract={contract}
-                            grid={salaryGridData}
-                            restrictions={restrictions.byNif}
-                            ministerRegistry={ministerRegistry}
-                            list={{
-                              currentFiscalYear,
-                              edit,
-                              step: stepInFooter ? null : stepButton,
-                              tagsDisabled: changeTag.isPending || createTag.isPending,
-                              onFilterTag: applyHashtagFilter,
-                              onRemoveTag: can("contracts.edit")
-                                ? tag => void changeTagsOnContracts(tag, "remove", [contract.id])
-                                : undefined
-                            }}
-                          />
                           <div className="contracts-meta">
                             <div>
                               <span className="meta-label">Poste</span>
@@ -1882,143 +1988,7 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
                               </div>
                             )}
                           </div>
-                          {edit?.actions}
-                        </div>
-
-                        <div className="contracts-actions" onClick={(e) => e.stopPropagation()}>
-                          <div className="contracts-badges">
-                            <button
-                              type="button"
-                              className={`contract-pin-button ${pinnedContracts.ids.includes(contract.id) ? "is-pinned" : ""}`}
-                              aria-label={`${pinnedContracts.ids.includes(contract.id) ? "Désépingler" : "Épingler"} le contrat de ${contract.firstName} ${contract.lastName}`}
-                              aria-pressed={pinnedContracts.ids.includes(contract.id)}
-                              disabled={pinnedContracts.isPending}
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                void pinnedContracts.toggle(contract.id).catch(error => {
-                                  setActionError(error instanceof Error ? error.message : "Épinglage impossible.");
-                                });
-                              }}
-                            >
-                              <Pin size={16} aria-hidden="true" />
-                            </button>
-                            <ContractSyncIndicator contract={contract} pending={pendingSync} online={syncOnline}
-                              cloudEnabled={(import.meta.env.VITE_DATA_PROVIDER ?? "local") === "supabase"}
-                              showTooltip={false} onRetry={retryContractSync} />
-                            {stepInFooter && stepButton}
-                            {contract.dossierId ? (
-                              <button
-                                type="button"
-                                className={`badge dossier-badge assigned ${folder.ids.includes(contract.dossierId) ? "active" : ""}`}
-                                aria-label="Filtrer par dossier"
-                                {...badgeActions(() => {
-                                  setSelectionView(null);
-                                  if (!contract.dossierId) return;
-                                  changeDossierFilter(folder.ids.length === 1 && folder.ids[0] === contract.dossierId
-                                    ? allDossiers : { mode: "with", ids: [contract.dossierId] });
-                                }, can("dossiers.manage") ? () => openDossierPicker([contract.id]) : undefined)}
-                              >
-                                <Folder size={15} aria-hidden="true"
-                                  color={dossiersById.has(contract.dossierId) ? getDossierColor(dossiersById.get(contract.dossierId)!) : undefined} />
-                                {getDossierLabel(contract.dossierId)}
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                className="badge dossier-badge"
-                                aria-label={can("dossiers.manage") ? "Ajouter au dossier" : "Sans dossier"}
-                                aria-haspopup="dialog"
-                                onClick={event => { event.stopPropagation(); openDossierPicker([contract.id]); }}
-                                disabled={!can("dossiers.manage")}
-                              >
-                                <FolderPlus size={15} aria-hidden="true" />
-                                Dossier
-                              </button>
-                            )}
-
-                            {lot ? (
-                              <span className={`badge list-contract-badge contract-lot ${lot.sealedAt ? "list-sealed" : ""}`}>
-                                <button type="button" aria-label={`Ouvrir le lot ${lotName}${lot.sealedAt ? " (scellé)" : ""}`}
-                                  onClick={() => navigate(`/app/listes?liste=${lot.id}`)}>
-                                  <span className="material-symbols-rounded" aria-hidden="true">{lot.sealedAt ? "lock" : "inventory_2"}</span>
-                                </button>
-                                <button type="button" className="lot-filter" aria-label={`Filtrer par lot ${lotName}`}
-                                  {...badgeActions(() => applyLotFilter([lot.id]), canChangeLot ? () => assignLot(contract.id) : undefined)}>
-                                  {lotName}
-                                </button>
-                              </span>
-                            ) : can("contracts.edit") && (
-                              <button type="button" className="badge list-contract-badge" aria-haspopup="dialog"
-                                disabled={lotUnavailable} onClick={() => assignLot(contract.id)}>
-                                <ListPlus size={16} aria-hidden="true" />Lot
-                              </button>
-                            )}
-                          </div>
-                          <div className="icon-actions">
-                            <PersonAttachmentsButton person={contract} showTooltip={false} onClick={() => setAttachmentContract(contract)} />
-                            {can("contracts.edit") && (
-                              <button
-                                type="button"
-                                className="icon-btn contract-tag-add"
-                                onClick={event => toggleContextMenu(event, contract.id, "tags")}
-                                aria-label={`Ajouter un hashtag au contrat de ${contract.firstName} ${contract.lastName}`}
-                                aria-haspopup="menu"
-                                aria-expanded={contextMenu?.id === contract.id && menuView === "tags" && !isBulkTagContext}
-                              >
-                                <Hash size={17} aria-hidden="true" />
-                              </button>
-                            )}
-                            {can("contracts.edit") ? (
-                              <button
-                                className={`icon-btn comment-trigger ${hasComment ? "has-comment" : ""}`}
-                                onClick={() => setCommentOpen(contract.id)}
-                                aria-label={hasComment ? "Voir ou modifier le commentaire" : "Ajouter un commentaire"}
-                              >
-                                <MessageSquare size={16} aria-hidden="true" />
-                              </button>
-                            ) : null}
-                            <ContractTaskIndicator
-                              tasks={linkedTasks}
-                              onOpenTasks={() => navigate("/app/taches")}
-                            />
-                            {!isMobile ? (
-                              <button
-                                className="icon-btn contract-view"
-                                onClick={() => openResult(contract.id)}
-                                aria-label="Voir le contrat"
-                              >
-                                <Eye size={16} aria-hidden="true" />
-                              </button>
-                            ) : null}
-                            {can("contracts.edit") ? (
-                              <button
-                                className="icon-btn"
-                                onClick={() => openResult(contract.id, true)}
-                                aria-label="Modifier le contrat"
-                              >
-                                <Pencil size={16} aria-hidden="true" />
-                              </button>
-                            ) : null}
-                            {!isMobile && can("contracts.print") ? (
-                              <button
-                                className="icon-btn primary"
-                                onClick={() => handlePrint([contract.id])}
-                                aria-label="Imprimer le contrat"
-                              >
-                                <Printer size={16} aria-hidden="true" />
-                              </button>
-                            ) : null}
-                            {can("contracts.edit") || contractAlertCount(contract) > 0 || can("contracts.change_status") || can("dossiers.manage") || can("contracts.delete") ? (
-                              <button
-                                className="icon-btn"
-                                onClick={(event) => toggleContextMenu(event, contract.id)}
-                                aria-label="Actions autorisées"
-                              >
-                                <EllipsisVertical size={16} aria-hidden="true" />
-                              </button>
-                            ) : null}
-                          </div>
-                        </div>
+                        </ContractCardSummary>
                       </div>
                     );
                   })}

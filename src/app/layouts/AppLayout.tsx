@@ -15,6 +15,7 @@ import {
 } from "../../data/supabase/supabaseProvider";
 import { useAuth } from "../../features/auth/auth";
 import { PendingNifNotifications } from "../../features/lists/PendingListNifs";
+import { useLotMagnetSync } from "../../features/lists/lotMagnetSync";
 import { PrintStatusProvider } from "../../features/contracts/PrintStatusProvider";
 import { GlobalContractSearch } from "../components/GlobalContractSearch";
 import { SessionLockScreen } from "../../features/auth/SessionLockScreen";
@@ -36,6 +37,8 @@ export function AppLayout() {
   const shellRef = useRef<HTMLDivElement>(null);
   const workspaceId = user?.workspaceId ?? "";
   const isSupabase = (import.meta.env.VITE_DATA_PROVIDER ?? "local") === "supabase";
+  const syncMagnets = useLotMagnetSync(workspaceId,
+    isLocked || (isSupabase && !user?.taskSessionToken) ? "" : user?.id ?? "", location.pathname === "/app/listes");
   const [collapsed, setCollapsed] = useState(() => {
     try {
       return localStorage.getItem(SIDEBAR_KEY) === "true";
@@ -274,7 +277,7 @@ export function AppLayout() {
         isResizing={isResizing}
         isOnline={isOnline}
         syncState={overview.state}
-        onSync={async () => { await Promise.all([synchronize(true), overview.refresh()]); }}
+        onSync={async () => { await Promise.all([synchronize(true), syncMagnets(), overview.refresh()]); }}
       />
       <NavigationScope.Provider key={scope} value={scope}>
         <div className="main" ref={mainRef}>

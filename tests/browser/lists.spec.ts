@@ -251,7 +251,7 @@ async function dragByTouch(page: Page, handle: Locator, destination: Locator) {
   await touch.detach();
 }
 
-test('names, moves and detaches magnetic groups without merging the individual lots', async ({page}) => {
+test('syncs magnets between devices and keeps the group and individual contract views separate', async ({page, browser}) => {
   await signInManager(page);
   const now = new Date().toISOString();
   const lists = ['A', 'B', 'C', 'D'].map((id, index) => {
@@ -264,8 +264,20 @@ test('names, moves and detaches magnetic groups without merging the individual l
     };
   });
   const mutations: string[] = [];
-  await page.route('**/*.supabase.co/**', route => {
+  let stored: { revision: string; fiscal_year: string; document: { magnets: { ids: string[]; name: string }[] } } | undefined;
+  const connect = (device: Page) => device.route('**/*.supabase.co/**', route => {
     const { pathname, searchParams } = new URL(route.request().url());
+    if (pathname.endsWith('/private_lot_magnets')) {
+      const request = route.request();
+      if (request.method() === 'POST') {
+        if (stored) return route.fulfill({status:409, json:{code:'23505'}});
+        stored = request.postDataJSON();
+      } else if (request.method() === 'PATCH') {
+        if (!stored || searchParams.get('revision') !== 'eq.' + stored.revision) return route.fulfill({json:[]});
+        stored = {...stored, ...request.postDataJSON()};
+      }
+      return route.fulfill({json:stored ? [stored] : []});
+    }
     if (/mutate_contract_list|save_contract_list/.test(pathname)) mutations.push(pathname);
     if (pathname.endsWith('/contrat')) {
       const ids = searchParams.get('id_contrat')?.slice(4, -1).split(',');
@@ -280,6 +292,7 @@ test('names, moves and detaches magnetic groups without merging the individual l
     const json = pathname.endsWith('/read_contract_lists') ? lists : pathname.endsWith('/app_users') ? {role:'admin'} : [];
     return route.fulfill({json});
   });
+  await connect(page);
   await page.setViewportSize({width: 1440, height: 950});
   await page.goto('http://127.0.0.1:5179/app/listes');
   const controls = (id: string) => page.locator(`[data-lot-id="${id}"] + .lot-magnet-controls`);
@@ -293,15 +306,31 @@ test('names, moves and detaches magnetic groups without merging the individual l
   await controls('B').getByRole('button').click();
   await expect(order).toHaveText(['Visa A', 'Visa C', 'Visa B', 'Visa D']);
   await expect(page.locator('.lists-summary.is-selected')).toContainText('Visa A');
+  await expect.poll(() => stored?.document.magnets[0].ids).toEqual(['A', 'C', 'B']);
+  const phone = await browser.newPage({viewport:{width:390,height:844}, hasTouch:true});
+  try {
+    await signInManager(phone);
+    await connect(phone);
+    await phone.goto('http://127.0.0.1:5179/app/listes');
+    const all = phone.getByRole('button', {name: /Voir tous les contrats de l’aimant Renouvellements Ouest/});
+    await expect(all).toContainText('3');
+    await phone.getByRole('searchbox', {name:'Rechercher un lot'}).fill('Visa B');
+    await expect(phone.locator('.lists-summary-reference')).toHaveText(['Visa B']);
+    await all.tap();
+    await expect(phone.getByTitle('Retirer le filtre par lot')).toContainText('3 lots');
+    await expect(phone.locator('.contracts-row')).toHaveCount(3);
+    await expect(phone.locator('.contracts-row').filter({hasText:/Joseph/i})).toHaveCount(0);
+  } finally { await phone.close(); }
   await page.reload();
   await expect(tabs).toHaveText('Renouvellements Ouest');
   await page.getByRole('button', {name: /Visa B/}).click();
   await expect(page.getByRole('button', {name:'Rouvrir le lot'})).toBeVisible();
   await expect(page.locator('.lists-detail tbody tr')).toHaveCount(1);
-  await expect(page.locator('.lists-view-contracts span')).toHaveText('3');
+  await expect(page.locator('.lists-view-contracts span')).toHaveText('1');
   await page.locator('.lists-view-contracts').click();
-  await expect(page.locator('.contracts-row')).toHaveCount(3);
-  await expect(page.locator('.contracts-row').filter({hasText: /Joseph/i})).toHaveCount(0);
+  await expect(page.getByTitle('Retirer le filtre par lot')).toContainText('Visa B');
+  await expect(page.locator('.contracts-row')).toHaveCount(1);
+  await expect(page.locator('.contracts-row')).toContainText(/Pierre/i);
   await page.goBack();
   await page.locator('.lot-magnet-heading .lists-grip').dragTo(page.locator('[data-lot-id="D"]'));
   await expect(order).toHaveText(['Visa D', 'Visa A', 'Visa C', 'Visa B']);
@@ -315,9 +344,21 @@ test('names, moves and detaches magnetic groups without merging the individual l
   await expect(page.locator('.lot-single .lists-summary-reference')).toHaveText('Visa C');
   await controls('C').getByRole('combobox').selectOption({label: 'Aimant 2'});
   await expect(page.locator('.lot-magnet').first().locator('.lists-summary-reference')).toHaveText(['Visa D', 'Visa C']);
+  await page.getByRole('button', {name: /Voir tous les contrats de l’aimant Renouvellements Ouest/}).click();
+  await expect(page.locator('.contracts-row')).toHaveCount(2);
+  await expect(page.locator('.contracts-row').filter({hasText:/Joseph|Jean/i})).toHaveCount(0);
+  await page.goBack();
   await page.setViewportSize({width: 390, height: 900});
   await page.getByRole('button', {name:'Tous les lots', exact:true}).click();
   await expect(page.locator('.lists-grip,.lot-magnet-controls')).toHaveCount(0);
+  await page.getByRole('button', {name: /Visa A/}).click();
+  await expect(page.locator('.lists-view-contracts span')).toHaveText('1');
+  await page.locator('.lists-view-contracts').click();
+  await expect(page.getByTitle('Retirer le filtre par lot')).toContainText('Visa A');
+  await expect(page.locator('.contracts-row')).toHaveCount(1);
+  await expect(page.locator('.contracts-row')).toContainText(/Charles/i);
+  await page.goBack();
+  await page.getByRole('button', {name:'Tous les lots', exact:true}).click();
   await page.setViewportSize({width:1200,height:900});
   await controls('A').getByRole('button').click();
   await controls('B').getByRole('button').click();
@@ -330,6 +371,15 @@ test('names, moves and detaches magnetic groups without merging the individual l
   await expect(order).toHaveText(['Visa B', 'Visa D', 'Visa C', 'Visa A']);
   await handle.press('Alt+ArrowUp');
   await expect(order).toHaveText(['Visa D', 'Visa C', 'Visa B', 'Visa A']);
+  await expect.poll(() => stored?.document.magnets.map(magnet => magnet.ids)).toEqual([['D','C']]);
+  await page.context().setOffline(true);
+  await tabs.click();
+  await page.getByLabel('Nom de l’aimant').fill('Nord');
+  await page.getByLabel('Nom de l’aimant').press('Enter');
+  await expect(tabs).toHaveText('Nord');
+  expect(stored?.document.magnets[0].name).not.toBe('Nord');
+  await page.context().setOffline(false);
+  await expect.poll(() => stored?.document.magnets[0].name).toBe('Nord');
   expect(mutations).toEqual([]);
 });
 
