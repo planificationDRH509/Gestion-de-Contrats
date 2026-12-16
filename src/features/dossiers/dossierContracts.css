@@ -5,7 +5,7 @@
   color: var(--ink);
 }
 .dc-panel { margin-top: 16px; }
-.dc-header, .dc-filters, .dc-search, .dc-pages, .dc-notice, .dc-rows li,
+.dc-header, .dc-contract-actions, .dc-filters, .dc-search, .dc-pages, .dc-notice, .dc-rows li,
 .dc-info, .dc-select, .dc-candidate, .dc-copy small, .dc-new {
   display: flex;
   align-items: center;
@@ -13,6 +13,7 @@
   min-width: 0;
 }
 .dc-header { margin-bottom: 11px; flex-wrap: wrap; }
+.dc-create { text-decoration: none; }
 .dc-header h3 { font-size: 14px; font-weight: 650; margin: 0; }
 .dc-header strong { font-size: 12px; overflow-wrap: anywhere; }
 .dc-header :is(h3, strong) { flex-grow: 1; }
@@ -123,6 +124,10 @@ a.dc-info:hover strong { text-decoration: underline; text-underline-offset: 3px;
 .dc-new:hover { text-decoration: underline; }
 .dc-add-actions { flex-wrap: wrap; }
 .dc-add-actions .dossiers-error { width: 100%; }
+@container dossier-contracts (max-width: 575px) {
+  .dc-header:has(.dc-create) .dc-contract-actions { order: 1; width: 100%; }
+  .dc-header:has(.dc-create) .dc-contract-actions .btn { flex: 1 1 auto; }
+}
 @container dossier-contracts (max-width: 420px) {
   .dc-avatar, .dc-full { display: none; }
   .dc-copy strong { font-size: 12.5px; }

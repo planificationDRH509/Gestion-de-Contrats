@@ -54,6 +54,7 @@ function setup() {
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
     <MemoryRouter>
       <Link to="/app/contrats" state={{ dossierView: "dossier-test" }}>Ouvrir les contrats de Campagne</Link>
+      <Link to="/app/contrats" state={{ lotView: { id: "lot-a", fiscalYear: "2024-2025" } }}>Voir les contrats du lot</Link>
       <ContractsListPage />
     </MemoryRouter>
   </QueryClientProvider>);
@@ -155,6 +156,19 @@ describe("contract list filters", () => {
     expectParams({ status: "liste" });
     await userEvent.click(screen.getByRole("button", { name: "Réinitialiser" }));
     expectParams({ status: undefined });
+  });
+
+  it("opens the selected lot for its own fiscal year without replacing the home filters", async () => {
+    mocks.lists = [{ id: "lot-a", workspaceId: "w", durationMonths: 6, version: 1, sealedAt: "2025-03-10",
+      createdAt: "2025-01-15", visaNumber: "V-01", history: [],
+      members: [{ id: "c1", firstName: "Ana", lastName: "Jean", nif: "0123", position: "Agent", salaryNumber: 100, durationMonths: 6 }] }];
+    sessionStorage.setItem("contracts_fiscal_year_filter:w:u", "2025-2026");
+    setup();
+    await userEvent.click(filterButton("Aujourd'hui"));
+    await userEvent.click(screen.getByRole("link", { name: "Voir les contrats du lot" }));
+    expectParams({ includeIds: ["c1"], fiscalYear: "2024-2025", onlyMine: false, dateFilterMode: undefined, page: 1 });
+    expect(sessionStorage.getItem("contracts_fiscal_year_filter:w:u")).toBe("2025-2026");
+    expect(localStorage.getItem("contracts_view_all")).toBeNull();
   });
 
   it("combines lot membership with other filters and handles empty lots and reset", async () => {

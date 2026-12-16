@@ -8,8 +8,8 @@ vi.mock("../auth/auth", () => ({ useAuth: () => ({ user: { id: "u", workspaceId:
 vi.mock("../../lib/useIsMobileViewport", () => ({ useIsMobileViewport: () => false }));
 vi.mock("./ListDetail", () => ({ ListDetail: ({ list }: { list: { id: string } }) => <div>Detail {list.id}</div> }));
 vi.mock("./listsApi", () => ({ useContractLists: () => ({ data: [
-  { id: "current", createdAt: "2026-10-01T12:00:00Z", visaNumber: "CURRENT", durationMonths: 12, members: [], history: [] },
-  { id: "past", createdAt: "2026-09-30T12:00:00Z", visaNumber: "PAST", durationMonths: 6, members: [], history: [], sealedAt: "2026-09-30" }
+  { id: "current", createdAt: "2026-10-01T12:00:00Z", visaNumber: "Visa CURRENT", durationMonths: 12, members: [], history: [] },
+  { id: "past", createdAt: "2026-09-30T12:00:00Z", visaNumber: "Visa PAST", durationMonths: 6, members: [], history: [], sealedAt: "2026-09-30" }
 ] }) }));
 
 afterEach(() => { cleanup(); sessionStorage.clear(); vi.useRealTimers(); });

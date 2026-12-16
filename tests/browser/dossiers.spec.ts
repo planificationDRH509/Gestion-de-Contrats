@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { getFiscalYearForDate } from "../../src/lib/contractDateFilters";
+import { LEGACY_MINISTER } from "../../src/lib/ministers";
+import { LEGACY_DRAFT } from "../../src/lib/drafts";
 
 const url = "http://127.0.0.1:5179/app/dossiers";
 const workspaceId = "workspace_default";
@@ -126,6 +128,11 @@ test("opens the full Contracts list filtered to the current folder on every visi
   for (const width of [1440, 1024, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 940 });
     await expect(view).toBeVisible();
+    if (width <= 760) {
+      await expect(add).toHaveCount(0);
+      await fits(page);
+      continue;
+    }
     await expect(add).toBeVisible();
     const viewBox = (await view.boundingBox())!;
     const addBox = (await add.boundingBox())!;
@@ -216,20 +223,111 @@ test("filters favorites, details and counts by creator offline and remembers the
   await fits(page);
   await open(page,"Direction du Nord");
   await expect(page.locator(".dx-summary h2")).toHaveText("Direction du Nord");
-  await expect(filter.getByRole("button")).toHaveCount(3);
+  await expect(filter.getByRole("button")).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("by-user-mobile.png"), animations: "disabled" });
+  await page.getByRole("button", { name: "Dossiers", exact: true }).click();
   await expect(mine).toBeVisible();
   await expect(byUser).toBeVisible();
   await expect(all).toBeVisible();
   await fits(page);
   await all.click();
-  await expect(page.locator(".dx-summary h2")).toHaveText("Direction du Nord");
-  await page.getByRole("button", { name: "Dossiers", exact: true }).click();
   await page.reload();
   await expect(all).toHaveAttribute("aria-pressed", "true");
   await counts(6, 1);
   await expect(book.locator(".dx-case")).toHaveCount(2);
   await fits(page);
+});
+
+test("creates contracts in the new folder from the form and spreadsheet without reusing other drafts", async ({ page }, info) => {
+  await page.setViewportSize({ width: 1440, height: 920 });
+  await page.addInitScript(({ minister, draft }) => {
+    localStorage.setItem("contribution_ministers_v1:supabase", JSON.stringify({ ministers: [minister], currentMinisterId: minister.id }));
+    localStorage.setItem("contribution_drafts_v1:supabase", JSON.stringify({ drafts: [draft], currentDraftId: draft.id }));
+  }, { minister: LEGACY_MINISTER, draft: LEGACY_DRAFT });
+  await setup(page);
+  const formKey = "contract_unsaved_draft:form:workspace_default:dossier-ui-test:new:default";
+  const sheetKey = "contract_unsaved_draft:spreadsheet:workspace_default:dossier-ui-test";
+  await page.evaluate(({ formKey, sheetKey }) => {
+    localStorage.setItem(formKey, JSON.stringify({ value: { firstName: "Autre saisie", dossierId: "west" } }));
+    localStorage.setItem(sheetKey + ":preferences", JSON.stringify({ value: {
+      useDefaultDossier: true, defaultDossierId: "west", useDefaultDuration: true, defaultDuration: 11
+    } }));
+  }, { formKey, sheetKey });
+  await page.getByRole("button", { name: "Nouveau dossier" }).click();
+  const dialog = page.getByRole("dialog");
+  const name = "Direction départementale de la santé du Sud";
+  await dialog.getByLabel("Nom du dossier").fill(name);
+  await dialog.getByLabel("Émeraude").check();
+  await dialog.getByText("Options avancées").click();
+  await dialog.getByLabel("Durée par défaut (mois)").fill("7");
+  await dialog.getByRole("button", { name: "Créer le dossier" }).click();
+  await expect(page.locator(".dx-summary h2")).toHaveText(name);
+  const folderUrl = page.url();
+  const id = new URL(folderUrl).searchParams.get("dossier")!;
+  expect(id).toBeTruthy();
+  await page.getByRole("region", { name: "Contrats du dossier" }).getByRole("link", { name: "Nouveau contrat" }).click();
+  const banner = page.getByRole("status", { name: "Dossier de création" });
+  await expect(banner).toHaveText(name);
+  await expect(page.getByLabel("Dossier facultatif")).toHaveValue(id);
+  const form = page.locator(".contract-quick-form");
+  await expect(form.locator('[name="firstName"]')).toHaveValue("");
+  await expect(form.locator('[name="durationMonths"]')).toHaveValue("7");
+  await page.screenshot({ path: info.outputPath("form.png"), animations: "disabled" });
+  await page.setViewportSize({ width: 768, height: 844 });
+  await expect(banner).toBeInViewport();
+  await page.screenshot({ path: info.outputPath("form-tablet.png"), animations: "disabled" });
+  await page.setViewportSize({ width: 1440, height: 920 });
+  await form.locator('[name="nif"]').fill("2223334445");
+  await form.locator('[name="firstName"]').fill("Anne");
+  await form.locator('[name="lastName"]').fill("Paul");
+  await form.getByRole("radio", { name: /Femme/ }).click();
+  await form.locator('[name="address"]').fill("Delmas");
+  await form.locator('[name="position"]').fill("Analyste");
+  await form.locator('[name="assignment"]').fill("Direction");
+  await form.locator('[name="salaryNumber"]').fill("35000");
+  await form.locator('[name="durationMonths"]').fill("9");
+  await form.getByRole("button", { name: /Aperçu/ }).click();
+  await page.getByRole("button", { name: /Modifier/ }).click();
+  await expect(banner).toHaveText(name);
+  await expect(form.locator('[name="durationMonths"]')).toHaveValue("9");
+  await form.locator('[type="submit"]').click();
+  await expect(form.locator('[name="firstName"]')).toHaveValue("");
+  await expect(form.locator('[name="durationMonths"]')).toHaveValue("7");
+  await expect(page.getByLabel("Dossier facultatif")).toHaveValue(id);
+  await page.getByRole("button", { name: /Tableur/ }).click();
+  await expect(banner).toHaveText(name);
+  const recent = page.locator("#sheet-recent-contracts .contracts-sheet-row-shell");
+  await expect(recent).toHaveCount(1);
+  const duration = page.locator('.contracts-sheet-row-new [data-sheet-col="9"]').first();
+  await expect(duration).toHaveValue("7");
+  await page.screenshot({ path: info.outputPath("sheet.png"), animations: "disabled" });
+  await page.getByRole("button", { name: "Agrandir le tableur" }).click();
+  await expect(banner).toBeInViewport();
+  await page.screenshot({ path: info.outputPath("sheet-fullscreen.png"), animations: "disabled" });
+  await page.locator('.contracts-sheet-row-new [data-sheet-col="0"]').first().evaluate(el => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/plain", [
+      ["1234567890", "Lise", "Charles", "F", "", "Delmas", "Comptable", "Direction", "35000"],
+      ["9876543210", "Marc", "Jean", "M", "", "Delmas", "Analyste", "Direction", "35000", "5"]
+    ].map(row => row.join("\t")).join("\n"));
+    el.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData }));
+  });
+  await page.getByRole("button", { name: /Enregistrer les lignes collées/ }).click();
+  await expect(recent).toHaveCount(3);
+  expect(await recent.evaluateAll(rows => Object.fromEntries(rows.map(row => [
+    row.querySelector<HTMLTextAreaElement>('[data-sheet-col="1"]')!.value,
+    row.querySelector<HTMLInputElement>('[data-sheet-col="9"]')!.value
+  ])))).toEqual({ Anne: "9", Lise: "7", Marc: "5" });
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: /Formulaire/ }).click();
+  await expect(page.getByLabel("Dossier facultatif")).toHaveValue(id);
+  expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key)!).value.firstName, formKey)).toBe("Autre saisie");
+  expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key)!).value.defaultDossierId, sheetKey + ":preferences")).toBe("west");
+  await page.goto(folderUrl);
+  await expect(page.locator(".dc-rows li")).toHaveCount(3);
+  for (const firstName of ["Anne", "Lise", "Marc"]) await expect(page.locator(".dc-rows")).toContainText(firstName);
+  await open(page, "Renouvellement Ouest");
+  await expect(page.locator(".dc-rows li")).toHaveCount(5);
 });
 
 test("manually closing and reopening a dossier preserves its contracts", async ({page}) => {
@@ -303,7 +401,7 @@ test("reader can navigate without editing, even on a phone", async ({page}) => {
   await open(page,"Direction du Nord");
   await expect(page.locator(".dc-rows li")).toHaveCount(6);
   await expect(page.locator(".dc-rows input,.dx-actions [aria-label='Nouveau sous-dossier']")).toHaveCount(0);
-  await page.getByLabel("Actions du dossier").click();
+  await page.getByLabel("Détails du dossier").click();
   await expect(page.getByRole("button",{name:"Modifier",exact:true})).toHaveCount(0);
   await fits(page);
   await page.keyboard.press("Escape");
@@ -313,7 +411,7 @@ test("reader can navigate without editing, even on a phone", async ({page}) => {
 });
 
 test.describe("touch", () => {
-  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 1024, height: 844 } });
   test("opens a favorite, creates a child and navigates back to the parent", async ({ page }, info) => {
     await setup(page);
     const book = page.locator(".dx-book");
@@ -326,9 +424,11 @@ test.describe("touch", () => {
     await page.getByRole("button", { name: "Nouveau sous-dossier" }).tap();
     const dialog = page.getByRole("dialog");
     await dialog.getByLabel("Nom du dossier").fill("Équipe 1");
-    await page.setViewportSize({ width: 320, height: 640 });
-    await fits(page);
     await dialog.getByRole("button", { name: "Créer le sous-dossier" }).tap();
+    await expect(dialog).toBeHidden();
+    await page.setViewportSize({ width: 320, height: 640 });
+    await expect(page.locator(".dx-star,.dc-create")).toHaveCount(0);
+    await fits(page);
     await expect(page.locator(".dx-summary h2")).toHaveText("Équipe 1");
     await page.getByRole("navigation", { name: "Dossiers parents" }).getByRole("button").tap();
     await expect(page.locator(".dx-children")).toContainText("Équipe 1");

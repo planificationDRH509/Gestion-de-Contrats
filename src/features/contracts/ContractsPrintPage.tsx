@@ -1,36 +1,28 @@
 import { useSessionState } from "../../lib/navigationState";
-import { useDrafts } from "../settings/draftsApi";
-import { useSalaryGrid } from "../salary-grid/salaryGridApi";
-import { resolveContractDraft, salaryGridForDocuments, usesSalaryGridDraft } from "./contractDraftSelection";
+import { usesSalaryGridDraft } from "./contractDraftSelection";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useMinisters } from "../settings/ministersApi";
-import { findContractMinister } from "../../lib/ministers";
 import { PanelLeftClose, PanelLeftOpen, Plus } from "lucide-react";
 import { printContractList } from "./printContractList";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth/auth";
 import { useContractsByIds } from "./contractsApi";
-import { useSchedulePrintStatus, type PrintOptions } from "./PrintStatusProvider";
+import { useContractPrint } from "./useContractPrint";
+import type { PrintOptions } from "./PrintStatusProvider";
 import {
   ContractDocuments,
   CONTRACT_PAGES,
   type ContractPageSelection
 } from "./ContractDocument";
-import { appendPrintHistory } from "../../lib/printHistory";
 import { sortContracts } from "../../lib/contractSorting";
 import { PrintAddContractsDialog } from "./PrintAddContractsDialog";
 import { PrintContractIndexItem } from "./PrintContractIndexItem";
 
 export function ContractsPrintPage() {
-  const { registry: drafts } = useDrafts();
-  const { registry: ministers } = useMinisters();
-  const { data: grid, error: salaryError, fetchStatus } = useSalaryGrid();
   const [searchParams, setSearchParams] = useSearchParams();
   const resumePrint: PrintOptions | undefined = useLocation().state?.resumePrint;
   const navigate = useNavigate();
-  const { user, can } = useAuth();
+  const { user } = useAuth();
   const workspaceId = user?.workspaceId ?? "";
-  const schedulePrintStatus = useSchedulePrintStatus();
   const lastAfterPrintAtRef = useRef<number | null>(null);
   const listPrintInProgressRef = useRef(false);
   const listPrintCleanupRef = useRef<(() => void) | null>(null);
@@ -61,9 +53,7 @@ export function ContractsPrintPage() {
   const orderedContracts = useMemo(() => sortContracts(data ?? [], "name_asc"), [data]);
 
   const printableContracts = useMemo(() => orderedContracts.filter(contract => !excludedIds.has(contract.id)), [orderedContracts, excludedIds]);
-  const salaryGrid = salaryGridForDocuments(printableContracts, grid, Boolean(salaryError) || fetchStatus === "paused", forceLegacyDraft);
-  const documentsReady = Boolean(salaryGrid) && printableContracts.every(contract => findContractMinister(contract, ministers) &&
-    resolveContractDraft(contract, drafts, salaryGrid, forceLegacyDraft));
+  const { documentsReady, recordPrint } = useContractPrint(printableContracts, pageSelection, forceLegacyDraft);
 
   useEffect(() => {
     if (addedBatchRef.current !== `${workspaceId}:${idsParam}`) setExcludedIds(new Set());
@@ -185,23 +175,11 @@ export function ContractsPrintPage() {
         return;
       }
       lastAfterPrintAtRef.current = now;
-      const isPartialPrint = pageSelection.length !== CONTRACT_PAGES.length;
-      if (can("contracts.change_status")) {
-        schedulePrintStatus({
-          workspaceId,
-          contractIds: printableContracts.map(contract => contract.id),
-          status: isPartialPrint ? "impression_partiel" : "imprime"
-        }, { pageSelection, forceLegacyDraft });
-      }
-      if (user) {
-        appendPrintHistory(user.id, workspaceId, printableContracts, {
-          partial: isPartialPrint
-        });
-      }
+      recordPrint();
     };
     window.addEventListener("afterprint", handleAfterPrint);
     return () => window.removeEventListener("afterprint", handleAfterPrint);
-  }, [printableContracts, workspaceId, schedulePrintStatus, user, can, pageSelection, forceLegacyDraft, documentsReady]);
+  }, [printableContracts, workspaceId, pageSelection, documentsReady, recordPrint]);
 
   if (isLoading) {
     return <div className="card print-stack no-print">Chargement des contrats…</div>;

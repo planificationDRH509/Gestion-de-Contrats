@@ -1,0 +1,22 @@
+.contract-dossier-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--folder-color) 25%, var(--panel));
+  border-inline-start: 4px solid var(--folder-color);
+  background: color-mix(in srgb, var(--folder-color) 9%, var(--panel));
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.contract-dossier-banner svg {
+  flex: none;
+  color: var(--folder-color);
+  fill: color-mix(in srgb, currentColor 18%, transparent);
+}
+.contract-dossier-banner span { color: var(--ink-muted); font-size: 13px; }
+.contract-quick-form > .contract-dossier-banner { margin-bottom: 14px; }

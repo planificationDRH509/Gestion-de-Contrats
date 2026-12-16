@@ -220,15 +220,16 @@ describe('ListsPage', () => {
     expect(row).toHaveTextContent('Contrat disponible, ajout à confirmer');
     expect(within(row).getByRole('button', { name: 'Ajouter au lot' })).toBeEnabled();
   });
-  it('lets mobile users only browse and export, including when they are administrators', async () => {
+  it('keeps lots read-only on mobile, including for administrators', async () => {
     mocks.mobile=true; mount('/app/listes');
+    expect(document.querySelector('.lot-magnet-controls, .lists-grip')).toBeNull();
     expect(screen.queryByRole('heading',{name:'LOT-2-ÉTIENNE-Ana'})).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button',{name:/LOT-2-ÉTIENNE-Ana/}));
     expect(screen.getByRole('heading',{name:'LOT-2-ÉTIENNE-Ana'})).toBeInTheDocument();
     expect(screen.queryByRole('button',{name:/Nouveau lot|Ajouter des contrats|Modifier le visa|Sceller le lot|Retirer|Changer de lot/})).not.toBeInTheDocument();
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument(); expect(screen.queryByRole('link')).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button',{name:'Exporter en Excel'}));
-    expect(mocks.exportExcel).toHaveBeenCalledWith(expect.any(Function), []);
+    expect(screen.queryByRole('button',{name:'Exporter en Excel'})).not.toBeInTheDocument();
+    expect(mocks.exportExcel).not.toHaveBeenCalled();
     expect(mocks.mutate).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole('button',{name:'Tous les lots'}));
     expect(screen.queryByRole('heading',{name:'LOT-2-ÉTIENNE-Ana'})).not.toBeInTheDocument();

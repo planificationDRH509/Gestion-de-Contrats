@@ -3,9 +3,11 @@ import { useSyncOverview } from "../../features/sync/useSyncOverview";
 import { useDrafts } from "../../features/settings/draftsApi";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useMinisters } from "../../features/settings/ministersApi";
-import { Outlet, useLocation } from "react-router-dom";
+import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { Sidebar } from "./Sidebar";
+import { isMobileSection } from "./MobileNavigation";
+import { useIsMobileViewport } from "../../lib/useIsMobileViewport";
 import {
   getSupabaseSyncState,
   syncSupabaseOutbox,
@@ -28,6 +30,7 @@ export function AppLayout() {
   useDrafts();
   const { user, isLocked } = useAuth();
   const location = useLocation();
+  const mobile = useIsMobileViewport();
   const queryClient = useQueryClient();
   const mainRef = useRef<HTMLDivElement>(null);
   const shellRef = useRef<HTMLDivElement>(null);
@@ -40,6 +43,12 @@ export function AppLayout() {
       return false;
     }
   });
+
+  const [inContractSheet, setInContractSheet] = useState(false);
+  const setContractSheetMode = useCallback((active: boolean) => {
+    setInContractSheet(active);
+    setCollapsed(active);
+  }, []);
 
   const [sidebarWidth, setSidebarWidth] = useState(() => {
     try {
@@ -183,10 +192,11 @@ export function AppLayout() {
   }, [isSupabase, queryClient, refreshSyncState, synchronize, workspaceId]);
 
   useEffect(() => {
+    if (inContractSheet) return;
     try {
       localStorage.setItem(SIDEBAR_KEY, String(collapsed));
     } catch {}
-  }, [collapsed]);
+  }, [collapsed, inContractSheet]);
 
   useEffect(() => {
     try {
@@ -196,6 +206,7 @@ export function AppLayout() {
 
   const scope = navigationScope(workspaceId, user?.id ?? "");
   const route = location.pathname + (location.state?.dossierView ?? "") +
+    (location.state?.lotView ? ":lot:" + location.state.lotView.id : "") +
     (location.pathname.endsWith("/contrats/print") || location.pathname.endsWith("/dossiers") ? location.search : "");
   usePageScroll(mainRef, scope, route);
 
@@ -251,11 +262,12 @@ export function AppLayout() {
   return (
     <div
       ref={shellRef}
-      className={`app-shell${isResizing ? " is-resizing" : ""}${collapsed ? " sidebar-collapsed" : ""}${isLocked ? " session-locked" : ""}`}
+      className={`app-shell${mobile ? " mobile-reader" : ""}${isResizing ? " is-resizing" : ""}${collapsed ? " sidebar-collapsed" : ""}${isLocked ? " session-locked" : ""}`}
       style={style}
     >
       <a className="skip-to-content" href="#main-content">Aller au contenu</a>
       <Sidebar 
+        mobile={mobile}
         collapsed={collapsed} 
         onToggle={toggle} 
         onResizeStart={startResizing}
@@ -268,12 +280,14 @@ export function AppLayout() {
         <div className="main" ref={mainRef}>
           <main className="app-content" id="main-content" tabIndex={-1}>
             <PrintStatusProvider>
-              <Outlet />
+              {mobile && !isMobileSection(location.pathname)
+                ? <Navigate to="/app/contrats" replace />
+                : <Outlet context={setContractSheetMode} />}
             </PrintStatusProvider>
           </main>
         </div>
-        {!isLocked && !location.pathname.endsWith("/contrats/print") && <PendingNifNotifications />}
-        {!isLocked ? <GlobalContractSearch /> : null}
+        {!mobile && !isLocked && !location.pathname.endsWith("/contrats/print") && <PendingNifNotifications />}
+        {!mobile && !isLocked ? <GlobalContractSearch /> : null}
       </NavigationScope.Provider>
       {isLocked ? <SessionLockScreen /> : null}
     </div>

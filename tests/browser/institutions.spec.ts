@@ -65,10 +65,10 @@ test('institutions share the contract references and support filters, editing an
   await dialog.getByRole('button',{name:'Enregistrer',exact:true}).click();
   await expect(dialog).toHaveCount(0);
   await expect(page.locator('tbody tr')).toHaveCount(5);
-  await page.setViewportSize({width:390,height:844});
+  await page.setViewportSize({width:768,height:844});
   await expect(page.getByRole('button',{name:'Ajouter une institution',exact:true})).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await page.screenshot({path:'/tmp/contribution-institutions-mobile.png',fullPage:true});
+  await page.screenshot({path:'/tmp/contribution-institutions-tablet.png',fullPage:true});
   await page.setViewportSize({width:1440,height:1000});
   await page.screenshot({path:'/tmp/contribution-institutions-page.png',fullPage:true});
 });
@@ -134,7 +134,7 @@ test('Bureau Central saves and filters institutions without a department or comm
   await expect(dialog.getByLabel('Commune')).toBeDisabled();
   await dialog.getByRole('button', {name:'Annuler'}).click();
 
-  await page.setViewportSize({width:390,height:844});
+  await page.setViewportSize({width:768,height:844});
   await page.getByRole('button', {name:'Ajouter une institution'}).click();
   await dialog.getByLabel('Nom').fill('Unité juridique');
   await type.selectOption('Bureau Central');
@@ -211,10 +211,10 @@ test('prepositions are edited once per family and persist without changing insti
   await dialog.getByRole('button',{name:'Annuler',exact:true}).click();
   await expect(page.locator('tbody tr')).toHaveCount(4);
   expect(institutionWrites).toBe(0);
-  await page.setViewportSize({width:390,height:844});
+  await page.setViewportSize({width:768,height:844});
   await page.getByRole('button',{name:'Prépositions',exact:true}).click();
   expect(await page.evaluate(() => document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
-  await page.screenshot({path:'/tmp/contribution-institution-prepositions-mobile.png',fullPage:true});
+  await page.screenshot({path:'/tmp/contribution-institution-prepositions-tablet.png',fullPage:true});
 });
 
 for (const offline of [false, true]) {

@@ -1,5 +1,5 @@
 import { AnimatedCount, ResultRows } from "../../app/ui/resultMotion";
-import { useContext, useRef } from "react";
+import { useContext, useId, useRef } from "react";
 import { NavigationScope, usePageScroll, useClearSessionGroup, useSessionState } from "../../lib/navigationState";
 import { getFiscalYearForDate } from "../../lib/contractDateFilters";
 import { useFiscalYearFilter } from "../../lib/useFiscalYearFilter";
@@ -9,10 +9,12 @@ import { formatCurrency } from "../../lib/format";
 import { useIsMobileViewport } from "../../lib/useIsMobileViewport";
 import { useContractLists, useListOperation } from "./listsApi";
 import { listError, listName, listTotals, normalizeListSearch, type ContractList } from "./listModel";
+import { LotCover, lotStyle } from "./LotCover";
 import { ListDialog, ListIcon } from "./ListDialog";
 import { ListDetail } from "./ListDetail";
 import { ListNifColumn, useListContractSelection } from "./ListNifColumn";
-import { useListOrder } from "./useListOrder";
+import { useListOrder, type LotMagnet } from "./useListOrder";
+import { LotMagnetControl, MagnetName, magnetStyle, useMagnetMotion } from "./LotMagnets";
 import { useListDrag } from "./useListDrag";
 import "./lists.css";
 
@@ -24,6 +26,7 @@ export function ListsPage() {
   const query = useContractLists();
   const [params, setParams] = useSearchParams();
   const browser = useRef<HTMLDivElement>(null);
+  const motion = useMagnetMotion(browser);
   usePageScroll(browser, useContext(NavigationScope), "lists.browser");
   const [search, setSearch] = useSessionState("ListsPage.search", "");
   const [filter, setFilter] = useSessionState<"all" | "open" | "sealed">("ListsPage.filter", "all");
@@ -34,12 +37,17 @@ export function ListsPage() {
   const closeCreation = () => { clearLot(); setCreating(false); };
   const lists = (query.data ?? []).filter(list => getFiscalYearForDate(new Date(list.createdAt)) === fiscalYear);
   const selectedId = params.get("liste");
-  const { ordered, move } = useListOrder(lists, user?.workspaceId ?? "", user?.id ?? "", fiscalYear);
-  const filtered = ordered.filter(list => (filter === "all" || Boolean(list.sealedAt) === (filter === "sealed"))
-    && (!duration || list.durationMonths === Number(duration))
-    && normalizeListSearch(`${listName(list)} ${list.id} ${list.visaNumber ?? ""} ${list.pendingNifs?.join(" ") ?? ""} ${list.members.map(member => `${member.lastName} ${member.firstName} ${member.nif}`).join(" ")}`)
-      .includes(normalizeListSearch(search.trim())));
+  const { blocks, magnets, move, attach, detach, rename } = useListOrder(lists, user?.workspaceId ?? "", user?.id ?? "", fiscalYear);
+  const term = normalizeListSearch(search.trim());
+  const visible = blocks.map(block => ({
+    ...block,
+    lots: block.lots.filter(list => (filter === "all" || Boolean(list.sealedAt) === (filter === "sealed"))
+      && (!duration || list.durationMonths === Number(duration))
+      && (!term || normalizeListSearch(`${block.magnet?.label ?? ""} ${listName(list)} ${list.id} ${list.visaNumber ?? ""} ${list.pendingNifs?.join(" ") ?? ""} ${list.members.map(member => `${member.lastName} ${member.firstName} ${member.nif}`).join(" ")}`).includes(term)))
+  })).filter(block => block.lots.length);
+  const filtered = visible.flatMap(block => block.lots);
   const selected = selectedId ? lists.find(list => list.id === selectedId) : !isMobile ? filtered[0] : undefined;
+  const selectedBlock = selected && blocks.find(block => block.lots.includes(selected));
   function selectList(id?: string, replace = false) {
     setParams(previous => {
       const next = new URLSearchParams(previous);
@@ -49,11 +57,12 @@ export function ListsPage() {
     }, { replace });
   }
 
+  function keepOpen() {
+    if (!selectedId && selected) selectList(selected.id, true);
+  }
   function reorder(source: string, target: string) {
-    if (!selectedId && selected && (selected.id === source || selected.id === target)) {
-      selectList(selected.id, true);
-    }
-    move(filtered, source, target);
+    keepOpen();
+    move(visible, source, target);
   }
   const drag = useListDrag(reorder);
 
@@ -93,27 +102,50 @@ export function ListsPage() {
           </div>
           {errorNotice}
           {query.isPending ? <p className="lists-empty" role="status">Chargement des lots…</p> :
-            <ResultRows empty={<div className="lists-empty">
+            <ResultRows key={motion.revision} empty={<div className="lists-empty">
               <ListIcon name="inventory_2" /><h2>{lists.length ? "Aucun résultat" : "Aucun lot"}</h2>
               {lists.length > 0 && <button className="btn btn-outline" onClick={resetFilters}>Réinitialiser les filtres</button>}
             </div>}>
-              {filtered.map((list, index) => <ListSummary
-                key={list.id}
-                list={list}
-                active={selected?.id === list.id}
-                onClick={() => selectList(list.id)}
-                drag={filtered.length > 1 ? drag : undefined}
-                onShift={direction => {
-                  const neighbor = filtered[index + direction];
-                  if (neighbor) reorder(list.id, neighbor.id);
-                }}
-              />)}
+              {visible.map(({ key, magnet, lots }, index) => {
+                const draggable = !isMobile && visible.length > 1;
+                const shift = (direction: -1 | 1) => {
+                  const neighbor = visible[index + direction];
+                  if (neighbor) reorder(key, neighbor.key);
+                };
+                return <div key={key} data-lot-block={key} className={magnet ? "lot-magnet" : "lot-single"}
+                  style={magnet && magnetStyle(magnet)}>
+                  {magnet && <div className="lot-magnet-heading">
+                    <MagnetName magnet={magnet} onRename={isMobile ? undefined : rename} />
+                    {!isMobile && <button type="button" className="lists-grip" disabled={!draggable} aria-label="Déplacer le groupe"
+                      aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown" title="Déplacer le groupe"
+                      onKeyDown={event => {
+                        if (!event.altKey || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
+                        event.preventDefault();
+                        shift(event.key === "ArrowUp" ? -1 : 1);
+                      }} {...drag}>
+                      {magnet.ids.length} lot{magnet.ids.length > 1 ? "s" : ""}
+                      <ListIcon name="drag_indicator" />
+                    </button>}
+                  </div>}
+                  {lots.map(list => <ListSummary key={list.id} list={list}
+                    readOnly={isMobile}
+                    active={selected?.id === list.id}
+                    onClick={() => selectList(list.id)}
+                    drag={draggable ? drag : undefined}
+                    onShift={shift}
+                    magnet={magnet} magnets={magnets}
+                    onAttach={id => { keepOpen(); motion.prepare(list.id); attach(list.id, id); }}
+                    onDetach={() => { keepOpen(); motion.prepare(list.id); detach(list.id); }}
+                  />)}
+                </div>;
+              })}
             </ResultRows>}
         </div>
       </aside>
       {(!isMobile || selectedId) && <div className="lists-workspace" key={selected?.id}>
         {isMobile && errorNotice}
-        {selected ? <ListDetail list={selected} onBack={() => selectList()} onDeleted={() => selectList()} />
+        {selected ? <ListDetail list={selected} group={selectedBlock} onRename={rename}
+          onBack={() => selectList()} onDeleted={() => selectList()} />
           : <section className="lists-detail-empty">
             <ListIcon name="format_list_bulleted" />
             <h2>{query.isPending ? "Chargement…" : selectedId ? "Lot introuvable" : "Aucun lot sélectionné"}</h2>
@@ -148,7 +180,12 @@ export function ListsPage() {
   </div>;
 }
 
-function ListSummary({ list, active, onClick, drag, onShift }: {
+function ListSummary({ list, active, onClick, drag, onShift, magnet, magnets, onAttach, onDetach, readOnly }: {
+  readOnly: boolean;
+  magnet?: LotMagnet;
+  magnets: LotMagnet[];
+  onAttach: (id?: string) => void;
+  onDetach: () => void;
   list: ContractList;
   active: boolean;
   onClick: () => void;
@@ -156,34 +193,37 @@ function ListSummary({ list, active, onClick, drag, onShift }: {
   onShift: (direction: -1 | 1) => void;
 }) {
   const waiting = list.pendingNifs?.length ?? 0;
-  const status = list.sealedAt ? "Scellé" : "En préparation";
-  return <button
-    className={`lists-summary${active ? " is-selected" : ""}`}
-    data-lot-id={list.id}
-    aria-current={active ? "true" : undefined}
-    aria-keyshortcuts={drag && "Alt+ArrowUp Alt+ArrowDown"}
-    onClick={onClick}
-    onKeyDown={event => {
-      if (!drag || !event.altKey || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
-      event.preventDefault();
-      onShift(event.key === "ArrowUp" ? -1 : 1);
-    }}
-    {...drag}
-  >
-    <span className="lists-summary-top">
-      {drag && <span className="lists-grip" title="Déplacer le lot" aria-hidden="true"><ListIcon name="drag_indicator" /></span>}
-      <strong>{listName(list)}</strong>
-      <span className={list.sealedAt ? "lists-state is-sealed" : "lists-state"} role="img" aria-label={status} title={status}>
-        <ListIcon name={list.sealedAt ? "lock" : "edit_note"} />
+  const summaryId = useId();
+  const name = listName(list);
+  return <div className="lot-entry">
+    <button type="button"
+      className={`lists-summary${active ? " is-selected" : ""}`}
+      style={lotStyle(list.id)}
+      data-lot-id={list.id}
+      aria-current={active ? "true" : undefined}
+      aria-keyshortcuts={drag && "Alt+ArrowUp Alt+ArrowDown"}
+      onClick={onClick}
+      onKeyDown={event => {
+        if (!drag || !event.altKey || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
+        event.preventDefault();
+        onShift(event.key === "ArrowUp" ? -1 : 1);
+      }}
+      {...drag}
+    >
+      <LotCover sealed={Boolean(list.sealedAt)} />
+      <span className="lists-summary-top" id={summaryId}>
+        <strong>{name}</strong>
+        <span className="lists-summary-reference">{list.visaNumber || `Réf. ${list.id.slice(0, 8)}`}</span>
       </span>
-    </span>
-    <span className="lists-summary-reference">{list.visaNumber || `Réf. ${list.id.slice(0, 8)}`}</span>
-    <span className="lists-summary-meta">
-      <span>{list.members.length} contrat{list.members.length > 1 ? "s" : ""} · {list.durationMonths} mois</span>
-      <strong>{formatCurrency(listTotals(list).total)} HTG</strong>
-    </span>
-    {waiting > 0 && <span className="lists-pending-count">{waiting} NIF en attente</span>}
-  </button>;
+      {drag && !magnet && <span className="lists-grip" title="Déplacer le lot" aria-hidden="true"><ListIcon name="drag_indicator" /></span>}
+      <span className="lists-summary-meta">
+        <span>{list.members.length} contrat{list.members.length > 1 ? "s" : ""} · {list.durationMonths} mois</span>
+        <strong>{formatCurrency(listTotals(list).total)} HTG</strong>
+      </span>
+      {waiting > 0 && <span className="lists-pending-count">{waiting} NIF en attente</span>}
+    </button>
+    {!readOnly && <LotMagnetControl magnet={magnet} magnets={magnets} summaryId={summaryId} onAttach={onAttach} onDetach={onDetach} />}
+  </div>;
 }
 
 function CreateListDialog({ onClose, onCreated }: { onClose: () => void; onCreated: (id: string, fiscalYear: string) => void }) {

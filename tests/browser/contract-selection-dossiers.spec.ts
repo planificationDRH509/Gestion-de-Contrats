@@ -52,7 +52,7 @@ test('removes a dossier only from its selected contracts across pages', async ({
   await expect(checkbox(25)).toBeChecked();
   await expect(card(25)).not.toContainText('Campagne');
 
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 1024, height: 844 });
   await changeDossier.click();
   await expect(menu.getByRole('button', { name: 'Retirer du dossier Campagne' })).toHaveCount(0);
   await expect(menu.getByRole('button', { name: 'Retirer du dossier Archives' })).toBeEnabled();
@@ -101,5 +101,25 @@ test('opens the requested dossier for a new contract and keeps the usual entry m
   await dialog.getByRole('combobox', { name: /Dossier parent/ }).selectOption('campagne');
   await dialog.getByRole('button', { name: 'Créer le sous-dossier' }).click();
   await expect(dossier.locator('option:checked')).toHaveText('Campagne / Service');
+  const banner = page.getByRole('status', { name: 'Dossier de création' });
+  await expect(banner).toHaveText('Campagne / Service');
+  await page.getByRole('button', { name: /Tableur/ }).click();
+  await expect(banner).toHaveText('Campagne / Service');
+  await page.getByRole('button', { name: 'Valeurs par défaut' }).click();
+  await expect(page.getByRole('switch', { name: 'Activer dossier par défaut' })).toBeChecked();
+  await page.getByLabel('Dossier par défaut', { exact: true }).selectOption('archives');
+  await expect(banner).toHaveText('Archives');
+  await page.getByRole('button', { name: /Formulaire/ }).click();
+  await expect(dossier).toHaveValue('archives');
+  await expect(banner).toHaveText('Archives');
+  await dossier.selectOption('');
+  await page.getByRole('button', { name: /Tableur/ }).click();
+  await expect(banner).toHaveCount(0);
+  await expect(page.getByRole('switch', { name: 'Activer dossier par défaut' })).not.toBeChecked();
+  await page.getByRole('switch', { name: 'Activer dossier par défaut' }).check();
+  await expect(banner).toHaveText('Archives');
+  await page.goto('http://127.0.0.1:5179/app/contrats/nouveau?dossierId=campagne');
+  await expect(dossier).toHaveValue('campagne');
+  await expect(banner).toHaveText('Campagne');
   expect(await page.evaluate(() => localStorage.getItem('new_contract_entry_mode'))).toBe('sheet');
 });

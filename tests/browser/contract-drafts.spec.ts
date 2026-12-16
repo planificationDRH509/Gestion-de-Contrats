@@ -59,7 +59,7 @@ test('shows the applied draft beside the salary in contract cards', async ({ pag
 
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.locator('.contract-draft-badge:visible')).toHaveCount(0);
-  await expect(page.locator('.contract-card-pay strong:visible')).toHaveText(cases.map(() => '35,000.00'));
+  await expect(page.locator('.mobile-contract [data-contract-field=salaryNumber]')).toHaveText(cases.map(() => '35,000.00'));
 
   await page.setViewportSize({ width: 1280, height: 850 });
   await expect(cabinet).toBeVisible();
@@ -203,10 +203,10 @@ test.describe('DRAFTS on phones', () => {
       await page.setViewportSize(viewport);
       for (const path of ['drafts', 'drafts?contrat=' + LEGACY_DRAFT.id, 'draft-html']) {
         await page.goto('http://127.0.0.1:5179/app/parametres/' + path);
-        await expect(page).toHaveURL(/\/app\/parametres$/);
-        await expect(page.getByRole('heading', { name: 'Paramètres', exact: true })).toBeVisible();
+        await expect(page).toHaveURL(/\/app\/contrats$/);
+        await expect(page.locator('.mobile-navigation')).toBeVisible();
         await expect(page.getByRole('link', { name: /DRAFTS/ })).toHaveCount(0);
-        await expect(page.getByRole('link', { name: /Général/ })).toBeVisible();
+        await expect(page.getByRole('link', { name: /Général/ })).toHaveCount(0);
       }
     }
   });

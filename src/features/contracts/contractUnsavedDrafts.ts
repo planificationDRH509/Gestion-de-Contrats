@@ -15,8 +15,9 @@ export function contractFormDraftKey(kind: "new" | "edit", workspaceId: string, 
   return `${PREFIX}:form:${workspaceId}:${userId}:${kind}:${contractId || "default"}`;
 }
 
-export function spreadsheetDraftKey(workspaceId: string, userId: string) {
-  return `${PREFIX}:spreadsheet:${workspaceId}:${userId}`;
+export function spreadsheetDraftKey(workspaceId: string, userId: string, dossierId = "") {
+  const key = `${PREFIX}:spreadsheet:${workspaceId}:${userId}`;
+  return dossierId ? `${key}:dossier:${dossierId}` : key;
 }
 
 export function loadUnsavedDraft<T>(key: string): T | null {

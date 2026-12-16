@@ -11,7 +11,12 @@ export type ContractCursor = {
   total: number;
   expanded: boolean;
   dossier?: string;
+  lotId?: string;
 };
+
+export function contractViewKey(dossier?: string, lotId?: string) {
+  return dossier ? "folder:" + dossier + ":" : lotId ? "lot:" + lotId + ":" : "";
+}
 
 export type ReturnRow = { id: string; page: number; moved: boolean };
 
@@ -20,7 +25,7 @@ export function ContractPager({ id }: { id: string }) {
   const cursor: ContractCursor | undefined = location.state?.cursor;
   const scope = useContext(NavigationScope);
   if (!cursor || !scope || location.state.owner !== scope || !cursor.ids.includes(id)) return null;
-  const prefix = cursor.dossier ? scope + "folder:" + cursor.dossier + ":" : scope;
+  const prefix = scope + contractViewKey(cursor.dossier, cursor.lotId);
   return <NavigationScope.Provider value={prefix}>
     <Pager key={id} id={id} cursor={cursor} />
   </NavigationScope.Provider>;

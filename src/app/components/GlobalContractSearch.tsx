@@ -10,29 +10,16 @@ import {
   type RefObject
 } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import type { Contract, ContractStatus } from "../../data/types";
+import type { Contract } from "../../data/types";
 import { useAuth } from "../../features/auth/auth";
+import { ContractCardSummary } from "../../features/contracts/ContractCardSummary";
 import { useContractsList } from "../../features/contracts/contractsApi";
+import { useRestrictions } from "../../features/restrictions/RestrictionRegistry";
+import { useSalaryGrid } from "../../features/salary-grid/salaryGridApi";
+import { useMinisters } from "../../features/settings/ministersApi";
 
 const RESULT_LIMIT = 12;
 const SEARCH_DELAY_MS = 180;
-
-const STATUS_LABELS: Record<ContractStatus, string> = {
-  draft: "Brouillon",
-  final: "Final",
-  saisie: "Saisie",
-  liste: "En lot",
-  correction: "Correction",
-  impression_partiel: "Impression partielle",
-  imprime: "Imprimé",
-  signe: "Signé",
-  transfere: "Transféré",
-  classe: "Classé"
-};
-
-function contractIdentity(contract: Contract) {
-  return contract.nif || contract.ninu || "Sans identifiant";
-}
 
 export function GlobalContractSearch() {
   const location = useLocation();
@@ -70,6 +57,9 @@ function ContractSearchDialog({ inputRef, onClose }: {
   onClose: () => void;
 }) {
   const { user } = useAuth();
+  const { data: grid } = useSalaryGrid();
+  const { registry: ministerRegistry } = useMinisters();
+  const restrictions = useRestrictions();
   const navigate = useNavigate();
   const dialogRef = useRef<HTMLElement>(null);
   const [query, setQuery] = useSessionState("globalSearch.query", "");
@@ -206,7 +196,7 @@ function ContractSearchDialog({ inputRef, onClose }: {
                 key={contract.id}
                 id={`global-contract-result-${contract.id}`}
                 type="button"
-                className={`global-contract-search-result search-options-enter${index === activeIndex ? " is-active" : ""}`}
+                className={`contracts-row global-contract-search-result search-options-enter${index === activeIndex ? " is-active" : ""}`}
                 role="option"
                 tabIndex={-1}
                 disabled={pending || isFetching}
@@ -214,15 +204,9 @@ function ContractSearchDialog({ inputRef, onClose }: {
                 onMouseMove={() => setActiveIndex(index)}
                 onClick={() => openContract(contract)}
               >
-                <span className="global-contract-search-result-icon material-symbols-rounded" aria-hidden="true">description</span>
-                <span className="global-contract-search-result-content">
-                  <strong>{contract.firstName} {contract.lastName}</strong>
-                  <span>{contractIdentity(contract)} · {contract.position || "Fonction non renseignée"}</span>
-                  <span>{contract.assignment || "Affectation non renseignée"}{contract.annee_fiscale ? ` · ${contract.annee_fiscale}` : ""}</span>
-                </span>
-                <span className="global-contract-search-result-side">
-                  <span className="global-contract-search-status">{STATUS_LABELS[contract.status]}</span>
-                  <span className="material-symbols-rounded" aria-hidden="true">arrow_forward</span>
+                <span className="contracts-main">
+                  <ContractCardSummary contract={contract} grid={grid}
+                    restrictions={restrictions.byNif} ministerRegistry={ministerRegistry} />
                 </span>
               </button>
             ))

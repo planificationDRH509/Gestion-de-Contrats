@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { devices, expect, test, type Locator, type Page } from '@playwright/test';
 import { getFiscalYearForDate } from '../../src/lib/contractDateFilters';
 
 async function openCard(page: Page, role = 'admin', lot?: 'open' | 'sealed', position = 'Secrétaire') {
@@ -326,6 +326,36 @@ test('les noms composés et les montants formatés conservent la position cliqu�
   await expect(card.locator('.contracts-top-meta [data-contract-field="position"]')).toHaveText('Secrétaire');
 });
 
+test('le double-clic après le nom permet d’annuler ou de valider le sexe', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('contribution_salary_grid_v1:remote', JSON.stringify([{
+      id: 'soins', feminine: 'Infirmière', masculine: 'Infirmier', active: true,
+      category: 'Soins', jobType: 'Technique', aliases: [], salaries: [35000]
+    }]));
+  });
+  const card = await openCard(page, 'admin', undefined, 'Infirmière');
+  const gender = card.locator('.contract-gender');
+  const select = card.getByRole('combobox', { name: 'Sexe' });
+  const position = card.locator('.contracts-top-meta [data-contract-field="position"]');
+  const before = await card.boundingBox();
+  await gender.dblclick();
+  await expect(select).toBeFocused();
+  await expect(select).toHaveValue('Femme');
+  expect(await card.boundingBox()).toEqual(before);
+  await select.selectOption('Homme');
+  await card.getByRole('button', { name: 'Annuler' }).click();
+  await expect(gender).toHaveText('Femme');
+  await expect(position).toHaveText('Infirmière');
+
+  await gender.dblclick();
+  await select.selectOption('Homme');
+  await card.getByRole('button', { name: 'Valider' }).click();
+  await expect(gender).toHaveText('Homme');
+  await expect(position).toHaveText('Infirmier');
+  await expect(card.locator('.contract-card-pay strong')).toHaveText('35,000.00');
+  await expect(card.locator('.contracts-name')).toHaveText('Marie Anne JEAN LOUIS');
+});
+
 test('le double-clic cible un chiffre sans effacer les autres identifiants', async ({ page }) => {
   const card = await openCard(page);
   const identifiers = card.locator('.contracts-ids strong');
@@ -463,31 +493,34 @@ test('un lecteur ne peut pas ouvrir la saisie', async ({ page }) => {
   const card = await openCard(page, 'reader');
   await card.locator('.contracts-name').dblclick();
   await expect(card.getByRole('textbox')).toHaveCount(0);
+  await card.locator('.contract-gender').dblclick();
+  await expect(card.getByRole('combobox', { name: 'Sexe' })).toHaveCount(0);
   await expect(card.getByRole('button', { name: 'Valider' })).toHaveCount(0);
 });
 
 test.describe('téléphone', () => {
-  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
-  test('le menu de la carte permet de changer de lot au toucher', async ({ page }) => {
+  test.use({ userAgent: devices['Pixel 7'].userAgent, hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+  test('le toucher filtre sur le lot sans commande de réaffectation', async ({ page }) => {
     const card = await openCard(page, 'admin', 'open');
+    await card.locator('.mobile-contract-toggle').tap();
     await card.getByRole('button', { name: /Filtrer par lot/ }).tap();
     await expect(page.locator('.contracts-row')).toHaveCount(1);
-    await expect(card.locator('.list-contract-badge button')).toHaveCount(2);
-    await card.getByRole('button', { name: 'Actions autorisées' }).tap();
-    await page.getByRole('menuitem', { name: 'Changer de lot' }).tap();
-    await expect(page.getByRole('dialog', { name: 'Attribuer la sélection à un lot' })).toBeVisible();
+    await expect(page.getByTitle('Retirer le filtre par lot')).toBeVisible();
+    await expect(card.getByRole('button', { name: 'Actions autorisées' })).toHaveCount(0);
   });
 
   test('aucune saisie directe en portrait ni en paysage', async ({ page }) => {
     const card = await openCard(page);
     for (const viewport of [{ width: 390, height: 844 }, { width: 844, height: 390 }]) {
       await page.setViewportSize(viewport);
-      const position = card.locator('.contracts-top-meta [data-contract-field="position"]');
+      const position = card.locator('.mobile-contract-post');
       await position.tap();
       await position.tap();
       await position.dblclick();
       await expect(card.getByRole('textbox')).toHaveCount(0);
-      await expect(card.getByRole('button', { name: 'Modifier le contrat', exact: true })).toBeVisible();
+      await expect(card.getByRole('checkbox')).toHaveCount(0);
+      await expect(card.getByRole('combobox', { name: 'Sexe' })).toHaveCount(0);
+      await expect(card.getByRole('button', { name: 'Modifier le contrat', exact: true })).toHaveCount(0);
     }
   });
 });

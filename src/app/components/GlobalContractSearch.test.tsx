@@ -15,6 +15,9 @@ vi.mock("../../features/contracts/contractsApi", () => ({
   useContractsList: (...args: unknown[]) => useContractsListMock(...args)
 }));
 
+vi.mock("../../features/salary-grid/salaryGridApi", () => ({ useSalaryGrid: () => ({ data: [] }) }));
+vi.mock("../../features/settings/ministersApi", () => ({ useMinisters: () => ({ registry: undefined }) }));
+
 const contract = {
   id: "contract-1",
   workspaceId: "workspace-1",
@@ -92,7 +95,39 @@ describe("GlobalContractSearch", () => {
       { enabled: true }
     );
 
-    fireEvent.click(screen.getByRole("option", { name: /Élodie Pierre/i }));
+    const card = screen.getByRole("option", { name: /Élodie Pierre/i });
+    expect(card).toHaveClass("contracts-row");
+    expect(card.querySelector(".contracts-ids")).toHaveTextContent(/NIF 123-456-789-0.*NINU 987654.*Femme/);
+    expect(card.querySelector(".contract-step")).toHaveClass("badge-saisie");
+    expect(card.querySelector(".contracts-top-meta")).toHaveTextContent(/Infirmière.*Hôpital général/);
+    expect(card.querySelector(".contract-duration")).toHaveTextContent("12 mois");
+    expect(card.querySelector(".contract-card-pay")).toHaveTextContent("1,000.00");
+    expect(card.querySelector(".contract-list-fiscal-year")).toHaveTextContent("2025-2026");
+    expect(card.querySelector("button, input, a")).toBeNull();
+    fireEvent.click(card);
+    expect(screen.getByText("Détail du contrat")).toBeInTheDocument();
+  });
+
+  it("parcourt les cartes au clavier et ouvre le contrat actif", () => {
+    const second = { ...contract, id: "contract-2", firstName: "Anne", status: "signe",
+      documentAlerts: [{ document: "CIN", status: "missing" }],
+      tags: [{ id: "tag-1", name: "Urgent", color: "#cc3355" }] };
+    useContractsListMock.mockReturnValue({
+      data: { items: [contract, second], total: 2 }, isFetching: false, isError: false
+    });
+    renderSearch();
+    fireEvent.keyDown(window, { key: "f", metaKey: true });
+    const input = screen.getByRole("combobox");
+    fireEvent.change(input, { target: { value: "pierre" } });
+    act(() => vi.advanceTimersByTime(180));
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    const card = screen.getByRole("option", { name: /Anne Pierre/, selected: true });
+    expect(input).toHaveAttribute("aria-activedescendant", card.id);
+    expect(card.querySelector(".contract-step")).toHaveTextContent("Signé");
+    expect(card.querySelector(".contract-alert-count")).toHaveTextContent("1 alerte");
+    expect(card.querySelector(".contract-hashtag")).toHaveTextContent("Urgent");
+    expect(card.querySelector("button, input, a")).toBeNull();
+    fireEvent.keyDown(input, { key: "Enter" });
     expect(screen.getByText("Détail du contrat")).toBeInTheDocument();
   });
   it("opens from navigation, contains keyboard focus and restores it on close", () => {

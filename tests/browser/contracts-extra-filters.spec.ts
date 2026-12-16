@@ -400,7 +400,7 @@ test("filters alerts, restrictions and salary with a responsive panel", async ({
       [...node.querySelectorAll("button")].every(button => button.scrollWidth <= button.clientWidth + 1)
     ), { message: "Largeur des raccourcis à " + width + " px" }).toBe(true);
     const toolbar = page.locator(".contracts-controls-row");
-    await expect(toolbar.locator(".contracts-new-label")).toBeVisible();
+    await expect(toolbar.locator(".contracts-new-label")).toHaveCount(width <= 760 ? 0 : 1);
     await expect.poll(() => toolbar.evaluate(row => row.scrollWidth - row.clientWidth),
       { message: "Débordement de la barre à " + width + " px" }).toBeLessThanOrEqual(1);
     await expect(invert).toBeVisible();

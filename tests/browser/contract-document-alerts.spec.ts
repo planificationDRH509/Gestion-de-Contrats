@@ -65,6 +65,10 @@ test("conserve les alertes du tableur, puis permet de les lever depuis la carte"
   const card = page.locator(".contracts-row").filter({ hasText: "Marie" });
   await expect(card.getByText("11 alertes")).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
+  await card.locator(".mobile-contract-toggle").click();
+  await expect(card).toContainText("NIF invalide");
+  await expect(card.getByRole("button", { name: "Actions autorisées" })).toHaveCount(0);
+  await page.setViewportSize({ width: 1024, height: 844 });
   await card.getByRole("button", { name: "Actions autorisées" }).click();
   await page.getByRole("menuitem", { name: "Alertes (11)" }).click();
   expect(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);

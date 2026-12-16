@@ -1,0 +1,165 @@
+import { memo } from "react";
+import { BriefcaseBusiness, CircleDollarSign, Clock3, MapPin, TriangleAlert, UserRound } from "lucide-react";
+import type { Contract, ContractStatus, Tag } from "../../data/types";
+import { getContractFiscalYear } from "../../lib/contractDateFilters";
+import { contractAlertCount, describeDocumentAlerts, describeIdentifierAlerts } from "../../lib/contractDocumentAlerts";
+import { CONTRACT_DRAFT_IDS_2026 } from "../../lib/contractDrafts2026";
+import { LEGACY_DRAFT } from "../../lib/drafts";
+import { formatCurrency } from "../../lib/format";
+import { findContractMinister, type MinisterRegistry } from "../../lib/ministers";
+import { salaryOutsideGrid, type SalaryGridEntry } from "../salary-grid/salaryGrid";
+import type { useContractCardEdit } from "./ContractCardEdit";
+import { resolveContractDraft } from "./contractDraftSelection";
+import { normalizeNif } from "./contractImport";
+import { contractMandateWarning } from "./ContractMandateAlert";
+import { TagBadge } from "./TagBadge";
+
+export const statusBadges: Record<ContractStatus, { label: string; className: string; searchLabel?: string }> = {
+  draft: { label: "Brouillon", className: "badge-saisie" },
+  final: { label: "Final", className: "badge-final" },
+  saisie: { label: "Saisie", className: "badge-saisie" },
+  liste: { label: "En lot", className: "badge-final" },
+  correction: { label: "Correction", className: "badge-correction" },
+  impression_partiel: { label: "Impression partiel", searchLabel: "Impression partielle", className: "badge-imprime" },
+  imprime: { label: "Imprimé", className: "badge-imprime" },
+  signe: { label: "Signé", className: "badge-signe" },
+  transfere: { label: "Transféré", className: "badge-transfere" },
+  classe: { label: "Classé", className: "badge-classe" }
+};
+
+export function getContractStatusLabel(status: ContractStatus) {
+  return statusBadges[status]?.label ?? status;
+}
+
+const contractDraftBadges: Record<string, { label: string; tone: string }> = {
+  [CONTRACT_DRAFT_IDS_2026.support]: { label: "PS", tone: "support" },
+  [CONTRACT_DRAFT_IDS_2026.other]: { label: "AC", tone: "other" },
+  [CONTRACT_DRAFT_IDS_2026.cabinet]: { label: "MC", tone: "cabinet" },
+  [LEGACY_DRAFT.id]: { label: "Ancien", tone: "legacy" }
+};
+
+const ContractSalary = memo(function ContractSalary({ contract, grid, input }: {
+  contract: Contract;
+  grid?: SalaryGridEntry[];
+  input?: React.ReactNode;
+}) {
+  const { position, salaryNumber } = contract;
+  const outsideGrid = grid !== undefined && salaryOutsideGrid(grid, position, salaryNumber);
+  const draft = resolveContractDraft(contract, undefined, grid);
+  const badge = draft && contractDraftBadges[draft.id];
+  return (
+    <span className="contract-card-pay">
+      <CircleDollarSign size={16} role="img" aria-label="Salaire" />
+      <span className="contract-pay-label">Salaire</span>
+      <span className="contract-card-pay-amount">
+        <strong data-contract-field="salaryNumber" style={outsideGrid ? { color: "#dc2626" } : undefined}>{input ?? formatCurrency(salaryNumber)}</strong>
+        {draft && badge && (
+          <span className={`contract-draft-badge is-${badge.tone}`} aria-label={draft.name}>
+            {badge.label}
+          </span>
+        )}
+      </span>
+    </span>
+  );
+});
+
+type ContractCardSummaryProps = {
+  contract: Contract;
+  grid?: SalaryGridEntry[];
+  ministerRegistry?: MinisterRegistry;
+  restrictions: ReadonlyMap<string, string[]>;
+  list?: {
+    currentFiscalYear: string;
+    step: React.ReactNode;
+    edit: Pick<ReturnType<typeof useContractCardEdit>, "input" | "preview"> | null;
+    tagsDisabled: boolean;
+    onFilterTag: (id: string) => void;
+    onRemoveTag?: (tag: Tag) => void;
+  };
+};
+
+export function ContractCardSummary({ contract, grid, ministerRegistry, restrictions, list }: ContractCardSummaryProps) {
+  const edit = list?.edit;
+  const onRemoveTag = list?.onRemoveTag;
+  const step = statusBadges[contract.status];
+  const stepClass = `badge contract-step ${step?.className ?? ""}`;
+  const stepLabel = getContractStatusLabel(contract.status);
+  const alertCount = contractAlertCount(contract);
+  const contractFiscalYear = getContractFiscalYear(contract);
+  const mandateWarning = contractMandateWarning(contract, findContractMinister(contract, ministerRegistry));
+  const nif = contract.nif?.trim() || contract.applicantId?.trim() || "";
+  const restriction = restrictions.get(normalizeNif(nif) ?? "")?.join(" · ");
+
+  return (
+    <>
+      <span className="contracts-top">
+        <UserRound size={16} aria-hidden="true" />
+        <span className="contracts-name" data-contract-field="name">
+          {edit?.input("firstName") ?? contract.firstName} {edit?.input("lastName") ?? contract.lastName}
+        </span>
+        {(contract.nif || contract.ninu || contract.gender) && (
+          <span className="contracts-ids">
+            {(contract.nif || contract.ninu) && (
+              <span className="contract-numbers">
+                {contract.nif && <span>NIF <strong data-contract-field="nif">{edit?.input("nif") ?? contract.nif}</strong></span>}
+                {contract.ninu && <span>NINU <strong data-contract-field="ninu">{edit?.input("ninu") ?? contract.ninu}</strong></span>}
+              </span>
+            )}
+            {contract.gender && (
+              <span className="contract-gender" data-contract-field="gender">
+                {edit?.input("gender") ?? contract.gender}
+              </span>
+            )}
+          </span>
+        )}
+      </span>
+      {list ? list.step : (
+        <span className={stepClass}>{step?.searchLabel ?? stepLabel}</span>
+      )}
+
+      <span className="contract-position-line">
+        <span className="contracts-top-meta">
+          <span>
+            <BriefcaseBusiness size={14} aria-hidden="true" />
+            <span data-contract-field="position">{edit?.input("position") ?? (contract.position || "—")}</span>
+          </span>
+          <span>
+            <MapPin size={14} aria-hidden="true" />
+            <span data-contract-field="assignment">{edit?.input("assignment") ?? (contract.assignment || "—")}</span>
+          </span>
+        </span>
+        <span className="contract-terms">
+          <span className="contract-duration">
+            <Clock3 size={15} aria-hidden="true" />
+            <strong data-contract-field="durationMonths">{edit?.input("durationMonths") ?? contract.durationMonths} mois</strong>
+          </span>
+          {(contract.nif || contract.ninu || contract.salaryNumber) ? (
+            <ContractSalary contract={edit?.preview ?? contract} grid={grid} input={edit?.input("salaryNumber")} />
+          ) : null}
+        </span>
+      </span>
+      <span className="contract-labels">
+        {alertCount > 0 && (
+          <span className="contract-alert-count no-print" aria-description={[describeDocumentAlerts(contract.documentAlerts), describeIdentifierAlerts(contract.identifierAlerts)].filter(Boolean).join("\n")}>
+            <TriangleAlert size={14} aria-hidden="true" />
+            {alertCount} alerte{alertCount > 1 ? "s" : ""}
+          </span>
+        )}
+        <span className="contract-tags">
+          {restriction && <span className="badge contract-mandate-badge" role="status">{restriction}</span>}
+          {mandateWarning && <span className="badge contract-mandate-badge" role="status" aria-label={mandateWarning}>Hors mandat</span>}
+          {contractFiscalYear !== list?.currentFiscalYear ? (
+            <span className="contract-list-fiscal-year" aria-label={`Année fiscale ${contractFiscalYear}`}>
+              {contractFiscalYear}
+            </span>
+          ) : null}
+          {contract.tags?.map(tag => (
+            <TagBadge key={tag.id} tag={tag} className="contract-hashtag" showTooltip={false}
+              onFilter={list?.onFilterTag} disabled={list?.tagsDisabled}
+              onRemove={onRemoveTag ? () => onRemoveTag(tag) : undefined} />
+          ))}
+        </span>
+      </span>
+    </>
+  );
+}

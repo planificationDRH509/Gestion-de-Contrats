@@ -359,6 +359,10 @@ function sortContracts(contracts, sort) {
     switch (sort) {
         case "createdAt_asc":
             return sorted.sort(function (a, b) { return a.createdAt.localeCompare(b.createdAt); });
+        case "modifiedAt_desc":
+            return sorted.sort(function (a, b) {
+                return Date.parse(b.updatedAt || b.createdAt) - Date.parse(a.updatedAt || a.createdAt) || a.id.localeCompare(b.id);
+            });
         case "name_asc":
             return sorted.sort(function (a, b) { return "".concat(a.lastName, " ").concat(a.firstName).localeCompare("".concat(b.lastName, " ").concat(b.firstName)); });
         case "name_desc":

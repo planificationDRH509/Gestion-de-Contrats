@@ -1,10 +1,40 @@
+.contracts-data-sheet {
+  --sheet-focus: light-dark(#2465cf, #8ab8ff);
+  --sheet-muted: light-dark(#626975, #b1bac8);
+  --sheet-soft: light-dark(#f7f8fa, #22262d);
+  --sheet-line: light-dark(#e3e6eb, #373b43);
+  --sheet-column-tint: light-dark(#eaf2ff, #22334b);
+}
+
 .contracts-data-sheet .contracts-sheet-header-shell,
 .contracts-data-sheet .contracts-sheet-row-shell {
   grid-template-columns: var(--sheet-state-width) var(--sheet-actions-width) minmax(0, 1fr);
 }
 
+.contracts-data-sheet .contracts-sheet-header-shell {
+  background: var(--sheet-soft);
+  box-shadow: none;
+}
+
 .contracts-data-sheet .contracts-sheet-head-cell {
   padding-inline: 10px;
+  color: var(--sheet-muted);
+  font-size: 13px;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+.contracts-data-sheet .contracts-sheet-resizer:hover {
+  background: var(--sheet-column-tint);
+}
+
+.contracts-data-sheet .contracts-sheet-head-cell:is([data-field="gender"], [data-field="durationMonths"]) {
+  justify-content: center;
+}
+
+.contracts-data-sheet .contracts-sheet-head-cell[data-field="salaryNumber"] {
+  justify-content: flex-end;
 }
 
 .contracts-data-sheet .contracts-sheet-head-cell:last-child .contracts-sheet-resizer {
@@ -13,6 +43,7 @@
 
 .contracts-data-sheet .contracts-sheet-cell {
   min-width: 0;
+  position: relative;
   border-right: 1px solid var(--border);
 }
 
@@ -32,7 +63,29 @@
   padding-inline-end: var(--sheet-input-trailing-space, 10px) !important;
   font-size: 13px;
   line-height: 20px;
+  font-variant-numeric: tabular-nums;
   transition: background-color 0.16s ease, color 0.16s ease;
+}
+
+.contracts-data-sheet [data-field="salaryNumber"] .contracts-sheet-input {
+  text-align: right;
+}
+
+.contracts-data-sheet :is([data-field="gender"], [data-field="durationMonths"]) .contracts-sheet-input {
+  text-align: center;
+}
+
+.contracts-data-sheet :is([data-field="firstName"], [data-field="lastName"], [data-field="salaryNumber"]) .contracts-sheet-input {
+  font-weight: 600;
+}
+
+.contracts-data-sheet :is([data-field="nif"], [data-field="ninu"]) .contracts-sheet-input:not(:focus) {
+  color: var(--sheet-muted);
+}
+
+.contracts-data-sheet .contracts-sheet-input::placeholder {
+  color: light-dark(#919aa8, #949dab);
+  font-weight: 400;
 }
 
 .contracts-data-sheet .contracts-sheet-input-multiline {
@@ -76,6 +129,21 @@
   margin-top: 0;
 }
 
+.contracts-data-sheet .contracts-sheet-state-cell.unsaved {
+  color: var(--sheet-focus);
+}
+
+.contracts-data-sheet .contracts-sheet-state-cell .sheet-alert-mark {
+  position: absolute;
+  pointer-events: none;
+  top: 29px;
+  right: 1px;
+  font-size: 14px;
+  color: light-dark(#ad6106, #ffc36a);
+  background: inherit;
+  border-radius: 50%;
+}
+
 .contracts-data-sheet .contracts-sheet-menu-cell,
 .contracts-data-sheet .contracts-sheet-menu-head {
   min-width: 0;
@@ -85,7 +153,7 @@
 }
 
 .contracts-data-sheet .contracts-sheet-menu-head {
-  background: var(--panel-muted);
+  background: var(--sheet-soft);
   border-bottom: 0;
 }
 
@@ -123,10 +191,6 @@
   height: 4px;
   border-radius: 50%;
   background: var(--accent);
-}
-
-.contracts-data-sheet .contracts-sheet-row-shell:hover .contracts-sheet-menu-cell {
-  background: var(--panel-muted);
 }
 
 .contracts-sheet-row-menu {
@@ -225,15 +289,67 @@
   flex-wrap: wrap;
 }
 
+.contracts-data-sheet .sheet-edit-history {
+  display: flex;
+  align-items: center;
+  order: 1;
+}
+
+.contracts-data-sheet .sheet-edit-history::before {
+  content: "";
+  margin: 0 5px;
+  height: 19px;
+  border-left: 1px solid var(--border-strong);
+}
+
+.contracts-data-sheet .sheet-edit-toolbar .icon-btn:not(.primary) {
+  color: var(--sheet-muted);
+  background: transparent;
+  border-color: transparent;
+}
+
+.contracts-data-sheet .sheet-edit-toolbar .icon-btn:not(.primary, :disabled):hover {
+  background: var(--sheet-soft);
+  color: var(--ink);
+}
+
+.contracts-data-sheet .sheet-top-controls {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.contracts-data-sheet .sheet-control-select {
+  height: 34px;
+  border-color: var(--sheet-line);
+  border-radius: 8px;
+}
+
+.contracts-data-sheet .sheet-control-select select {
+  min-width: 0;
+  font-weight: 600;
+}
+
 @media (max-width: 360px) {
+  .contracts-data-sheet .sheet-edit-actions { gap: 3px; }
+  .contracts-data-sheet .sheet-edit-history::before { display: none; }
+  .contracts-data-sheet .sheet-edit-toolbar .sheet-edit-actions .btn { padding-inline: 5px; gap: 3px; }
   .contracts-data-sheet .sheet-control-select .material-symbols-rounded { display: none; }
-  .contracts-data-sheet .sheet-control-select select { min-width: 64px; }
+}
+
+@media (max-width: 650px) {
+  .contracts-data-sheet .sheet-edit-controls { width: 100%; justify-content: space-between; }
+  .contracts-data-sheet .sheet-edit-history { margin-left: auto; }
+  .contracts-data-sheet .sheet-edit-actions { width: 100%; }
 }
 
 .contracts-data-sheet .sheet-edit-toolbar .btn {
   min-height: 34px;
   padding: 6px 10px;
   font-size: 12px;
+  font-weight: 600;
+  border-radius: 8px;
+  box-shadow: none;
   gap: 5px;
 }
 
@@ -241,7 +357,7 @@
   font-size: 17px;
 }
 
-.contracts-data-sheet .sheet-edit-toolbar .icon-btn:disabled {
+.contracts-data-sheet .sheet-edit-history .icon-btn:disabled {
   opacity: 0.3;
   cursor: default;
 }
@@ -264,13 +380,27 @@
   line-height: 1.35;
 }
 
-.contracts-data-sheet .sheet-recent-toggle {
+.contracts-data-sheet .contracts-sheet-divider {
   width: 100%;
+  height: 40px;
   border: 0;
-  border-block: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
   border-radius: 0;
+  color: var(--ink);
+  background: var(--sheet-soft);
+  font-size: 13px;
+  text-transform: none;
+  letter-spacing: normal;
   text-align: left;
-  cursor: pointer;
+}
+
+.contracts-data-sheet .sheet-recent-toggle { cursor: pointer; }
+.contracts-data-sheet .contracts-sheet-divider strong { font-weight: 600; }
+.contracts-data-sheet .contracts-sheet-divider .material-symbols-rounded { font-size: 17px; }
+.contracts-data-sheet .contracts-sheet-divider > span:last-child {
+  color: var(--sheet-muted);
+  border-radius: 7px;
+  font-size: 12px;
 }
 
 .contracts-data-sheet .sheet-recent-toggle:hover,
@@ -378,14 +508,132 @@
   /* Keep the fit scale independent of vertical overflow. */
   scrollbar-gutter: stable;
   max-height: max(280px, calc(100dvh - 240px));
+  --border: var(--sheet-line);
+  border-radius: 12px;
+  box-shadow: 0 2px 4px color-mix(in srgb, var(--ink) 4%, transparent);
 }
 
 .contracts-sheet-fullscreen-body .contracts-data-sheet .contracts-sheet-scroll {
   max-height: none;
 }
 
-.contracts-data-sheet .contracts-sheet-row-shell .contracts-sheet-row:focus-within {
-  background: color-mix(in srgb, var(--accent) 7%, var(--panel));
+.contracts-data-sheet .contracts-sheet-row-shell {
+  --sheet-row-bg: var(--panel);
+}
+
+.contracts-data-sheet :nth-child(even of .contracts-sheet-row-wrap) .contracts-sheet-row-shell {
+  --sheet-row-bg: var(--sheet-soft);
+}
+
+.contracts-data-sheet .contracts-sheet-row-wrap .contracts-sheet-row-shell:hover {
+  --sheet-row-bg: color-mix(in srgb, var(--sheet-muted) 9%, var(--panel));
+}
+
+.contracts-data-sheet .contracts-sheet-row-wrap .contracts-sheet-row-shell:focus-within {
+  --sheet-row-bg: color-mix(in srgb, var(--sheet-focus) 6%, var(--panel));
+}
+
+/* Keep the sticky cells opaque, and leave duplicate, saving and error states intact. */
+.contracts-data-sheet .contracts-sheet-row-wrap:not(.is-existing-entry) .contracts-sheet-row-shell:not(.is-saving)
+  :is(.contracts-sheet-row, .contracts-sheet-state-cell, .contracts-sheet-menu-cell) {
+  background: var(--sheet-row-bg);
+}
+
+.contracts-data-sheet .contracts-sheet-row-wrap:not(.is-existing-entry) .contracts-sheet-row:not(.is-saving)
+  .contracts-sheet-cell:not(.has-error) {
+  background-color: var(--sheet-cell-bg);
+}
+
+/* The separator belongs below the whole contract, including its messages. */
+.contracts-data-sheet .sheet-row-messages:empty { display: none; }
+
+.contracts-data-sheet .contracts-sheet-row-shell:has(> .sheet-row-messages:not(:empty)) {
+  --message-accent: var(--entry-accent, var(--warning));
+  background: var(--entry-surface, var(--sheet-row-bg));
+  border-bottom: 1px solid var(--border);
+}
+
+.contracts-data-sheet .contracts-sheet-row-shell:has(> .sheet-row-messages:not(:empty))
+  > :is(.contracts-sheet-row, .contracts-sheet-state-cell, .contracts-sheet-menu-cell) {
+  border-bottom: 0;
+}
+
+.contracts-data-sheet .contracts-sheet-row-shell:has(> .sheet-row-messages > .contracts-sheet-inline-error) {
+  --message-accent: var(--danger);
+}
+
+.contracts-data-sheet .contracts-sheet-row-shell:has(> .sheet-row-messages > .sheet-renewal:only-child) {
+  --message-accent: var(--sheet-focus);
+}
+
+.contracts-data-sheet .contracts-sheet-row-shell:has(> .sheet-row-messages:not(:empty)) > .contracts-sheet-state-cell,
+.contracts-data-sheet .sheet-row-messages {
+  box-shadow: inset 3px 0 var(--message-accent);
+}
+
+.contracts-data-sheet .sheet-row-messages {
+  grid-column: 1 / -1;
+  position: sticky;
+  left: 0;
+  width: min(100%, var(--entry-width));
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  padding: 2px 10px 8px calc(var(--sheet-nif-left) + 8px);
+}
+
+.contracts-data-sheet .sheet-row-messages > div {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 5px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  padding: 3px 7px;
+  margin: 0;
+  border: 0;
+  border-radius: 6px;
+  font: 500 12px/16px var(--font-body);
+  color: light-dark(#8c5009, #ffd080);
+  background: color-mix(in srgb, var(--warning) 12%, var(--panel));
+}
+
+.contracts-data-sheet .sheet-row-messages .material-symbols-rounded {
+  flex: none;
+  font-size: 15px;
+  line-height: 16px;
+}
+
+.contracts-data-sheet .sheet-row-messages .contracts-sheet-inline-error {
+  color: light-dark(#ad2424, #ffaaaa);
+  background: color-mix(in srgb, var(--danger) 12%, var(--panel));
+}
+
+.contracts-data-sheet .sheet-row-messages .sheet-renewal {
+  color: var(--sheet-focus);
+  background: var(--sheet-column-tint);
+}
+
+.contracts-data-sheet .is-existing-entry .existing-entry-actions {
+  border-bottom: 0;
+  box-shadow: inset 3px 0 var(--entry-accent);
+}
+
+.contracts-data-sheet .contracts-sheet-cell:has(.contracts-sheet-input:focus)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 2px var(--sheet-focus);
+  background: linear-gradient(var(--sheet-focus) 0 0) right bottom / 6px 6px no-repeat;
+}
+
+.contracts-data-sheet .contracts-sheet-input:focus {
+  box-shadow: inset 0 -2px var(--sheet-focus);
+}
+
+.contracts-data-sheet .contracts-sheet-cell:has([aria-invalid="true"]:focus)::after {
+  --sheet-focus: var(--danger);
 }
 
 .contracts-data-sheet .contracts-sheet-cell:has(button:focus-visible) {
@@ -394,9 +642,16 @@
 }
 
 .contracts-data-sheet .contracts-sheet-head-cell.is-active-column {
-  background: color-mix(in srgb, var(--accent) 14%, var(--panel));
-  color: var(--accent);
-  box-shadow: inset 0 -2px var(--accent);
+  background: color-mix(in srgb, var(--sheet-focus) 14%, var(--panel));
+  color: var(--sheet-focus);
+  box-shadow: inset 0 -2px var(--sheet-focus);
+}
+
+@media (forced-colors: active) {
+  .contracts-data-sheet .contracts-sheet-head-cell.is-active-column {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
 }
 
 /* The identity columns share offsets with their headers at every zoom. */
@@ -409,12 +664,12 @@
 .contracts-data-sheet[data-freeze-identity="true"] :is(.contracts-sheet-cell, .contracts-sheet-head-cell):nth-child(2) { left: var(--sheet-first-name-left); }
 .contracts-data-sheet[data-freeze-identity="true"] :is(.contracts-sheet-cell, .contracts-sheet-head-cell):nth-child(3) { left: var(--sheet-last-name-left); }
 
-.contracts-data-sheet .contracts-sheet-cell:nth-child(-n + 3) {
+.contracts-data-sheet .contracts-sheet-cell:nth-child(-n + 3):not(.has-error) {
   background-color: inherit;
 }
 
 .contracts-data-sheet .contracts-sheet-head-cell:nth-child(-n + 3):not(.is-active-column) {
-  background-color: var(--panel-muted);
+  background-color: var(--sheet-soft);
 }
 
 .contracts-data-sheet :is(.contracts-sheet-state-cell, .contracts-sheet-state-head, .contracts-sheet-menu-cell, .contracts-sheet-menu-head) {

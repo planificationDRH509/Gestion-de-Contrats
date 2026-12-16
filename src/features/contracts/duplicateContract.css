@@ -1,0 +1,61 @@
+@media screen {
+  .existing-contract-print {
+    position: fixed;
+    left: -10000px;
+    top: 0;
+    width: 8.5in;
+    visibility: hidden;
+    pointer-events: none;
+  }
+}
+.is-existing-entry {
+  --entry-accent: #be7418;
+  --entry-surface: color-mix(in srgb, var(--entry-accent) 8%, var(--panel));
+}
+.is-existing-entry.is-entry-editing { --entry-accent: #178467; }
+.contract-quick-form.is-existing-entry {
+  border-color: color-mix(in srgb, var(--entry-accent) 54%, var(--border));
+  background: var(--entry-surface);
+}
+.existing-entry-actions, .existing-entry-meta, .existing-entry-actions .btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.existing-entry-actions, .existing-entry-meta {
+  min-width: 0;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+.existing-entry-actions {
+  padding: 10px 12px;
+  color: var(--ink);
+  font-size: 13px;
+}
+.existing-entry-meta { margin-right: auto; }
+.existing-entry-meta strong { color: color-mix(in srgb, var(--entry-accent) 65%, var(--ink)); }
+.existing-entry-actions .btn { min-height: 34px; padding: 6px 12px; font-size: 13px; justify-content: center; }
+.contract-quick-form .existing-entry-actions { padding: 0 0 12px; }
+.contract-quick-form.is-existing-entry :disabled { opacity: 1; color: var(--ink); -webkit-text-fill-color: currentColor; }
+.contract-quick-form.is-existing-entry .existing-entry-actions button:disabled { opacity: .6; }
+.contracts-data-sheet .is-existing-entry :is(.contracts-sheet-row, .contracts-sheet-cell, .contracts-sheet-state-cell, .contracts-sheet-menu-cell) {
+  background: var(--entry-surface);
+}
+.contracts-data-sheet .is-existing-entry .contracts-sheet-input:disabled {
+  opacity: 1;
+  color: var(--ink);
+  -webkit-text-fill-color: currentColor;
+}
+.contracts-data-sheet .is-existing-entry .contracts-sheet-state-cell { box-shadow: inset 3px 0 var(--entry-accent); }
+.contracts-data-sheet .existing-entry-actions {
+  position: sticky;
+  left: 0;
+  width: min(100%, var(--entry-width));
+  background: var(--entry-surface);
+  border-bottom: 1px solid var(--border);
+  padding: 5px 10px;
+}
+@media (max-width: 760px) {
+  .existing-entry-actions .btn { flex: 1 1 auto; min-height: 40px; }
+  .existing-entry-meta { width: 100%; }
+}

@@ -3,7 +3,7 @@ import { AnimatedCount, ResultRows } from "../../app/ui/resultMotion";
 import { PersonAttachmentsDialog } from '../attachments/PersonAttachmentsDialog';
 import { PersonAttachmentsButton } from '../attachments/PersonAttachmentsButton';
 import { usePendingSync } from "../../lib/usePendingSync";
-import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Children, memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AutocompleteField, type AutocompleteItem } from "../../app/ui/AutocompleteField";
 import { Gender } from "../../data/types";
 import { formatFirstName, formatLastName } from "../../lib/format";
@@ -24,6 +24,8 @@ import {
   useDeleteIdentification,
   IdentificationRow
 } from "./identificationApi";
+import "../contracts/contractsSpreadsheet.css";
+import "./identificationSpreadsheet.css";
 
 type SpreadsheetFieldKey = "nif" | "firstName" | "lastName" | "gender" | "ninu" | "phone" | "address";
 
@@ -136,6 +138,34 @@ function validateDraft(draft: SpreadsheetDraft): string | null {
 type SyncState = "saved" | "saving" | "unsaved" | "error" | "empty" | "queued" | "local";
 export type IdentificationSpreadsheetZoomMode = "fit" | "custom";
 
+function IdentityCells({ children, gridTemplateColumns }: { children: ReactNode; gridTemplateColumns: string }) {
+  return (
+    <div className="contracts-sheet-row" style={{ gridTemplateColumns }}>
+      {Children.map(children, (child, index) => (
+        <div
+          className="contracts-sheet-cell"
+          data-field={COLUMNS[index].key}
+          style={{ "--sheet-cell-bg": `var(--sheet-column-${index}, var(--sheet-row-bg))` } as React.CSSProperties}
+        >
+          {child}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function IdentityRowError({ error }: { error?: string }) {
+  if (!error) return null;
+  return (
+    <div className="sheet-row-messages">
+      <div className="contracts-sheet-inline-error">
+        <span className="material-symbols-rounded" aria-hidden="true">error</span>
+        {error}
+      </div>
+    </div>
+  );
+}
+
 const ExistingIdentityRow = memo(function ExistingIdentityRow({
   identity, workspaceId, saving, syncState, label, error, gridTemplateColumns,
   onEdit, onAttachments, onDelete, onSave, onCancel, children
@@ -193,21 +223,19 @@ const ExistingIdentityRow = memo(function ExistingIdentityRow({
           ) : null}
         </div>
 
-        <div className="contracts-sheet-row" style={{ gridTemplateColumns }}>
-          {children || (
-            <>
-              <div className="contracts-sheet-cell-text">{identity.nif}</div>
-              <div className="contracts-sheet-cell-text">{identity.prenom}</div>
-              <div className="contracts-sheet-cell-text">{identity.nom}</div>
-              <div className="contracts-sheet-cell-text">{identity.sexe}</div>
-              <div className="contracts-sheet-cell-text">{identity.ninu || "-"}</div>
-              <div className="contracts-sheet-cell-text">{identity.telephone || "-"}</div>
-              <div className="contracts-sheet-cell-text is-secondary">{identity.adresse}</div>
-            </>
-          )}
-        </div>
+        {children || (
+          <IdentityCells gridTemplateColumns={gridTemplateColumns}>
+            <div className="contracts-sheet-cell-text">{identity.nif}</div>
+            <div className="contracts-sheet-cell-text">{identity.prenom}</div>
+            <div className="contracts-sheet-cell-text">{identity.nom}</div>
+            <div className="contracts-sheet-cell-text">{identity.sexe}</div>
+            <div className="contracts-sheet-cell-text">{identity.ninu || "-"}</div>
+            <div className="contracts-sheet-cell-text">{identity.telephone || "-"}</div>
+            <div className="contracts-sheet-cell-text is-secondary">{identity.adresse}</div>
+          </IdentityCells>
+        )}
+        <IdentityRowError error={error} />
       </div>
-      {error && <div className="contracts-sheet-inline-error">{error}</div>}
     </div>
   );
 });
@@ -219,13 +247,15 @@ export function IdentificationSpreadsheetView({
   userId, 
   searchQuery = "",
   zoomMode = "custom",
-  zoomPercent = 100
+  zoomPercent = 100,
+  controls
 }: { 
   workspaceId: string, 
   userId: string, 
   searchQuery?: string,
   zoomMode?: IdentificationSpreadsheetZoomMode,
-  zoomPercent?: number
+  zoomPercent?: number;
+  controls?: ReactNode;
 }) {
   const pendingSync = usePendingSync();
   const cloudEnabled = (import.meta.env.VITE_DATA_PROVIDER ?? "local") === "supabase";
@@ -244,6 +274,7 @@ export function IdentificationSpreadsheetView({
   const [currentPage, setCurrentPage] = useSessionState("IdentificationSpreadsheetView.currentPage", 1);
   const [attachmentIdentity, setAttachmentIdentity] = useState<IdentificationRow | null>(null);
   const [editingRowId, setEditingRowId] = useState<string | null>(null);
+  const [activeColumn, setActiveColumn] = useState<number | null>(null);
   const pageSize = 50;
 
   const filteredIdentities = useMemo(() => {
@@ -327,7 +358,7 @@ export function IdentificationSpreadsheetView({
 
     window.addEventListener("resize", updateWidth);
     return () => window.removeEventListener("resize", updateWidth);
-  }, []);
+  }, [isLoading]);
 
   useEffect(() => {
     if (!resizing) return;
@@ -627,6 +658,7 @@ export function IdentificationSpreadsheetView({
   }
 
   function cancelEditing(nif: string) {
+    setActiveColumn(null);
     setEditingRowId(null);
     setDraftById(prev => {
       const next = { ...prev };
@@ -653,15 +685,16 @@ export function IdentificationSpreadsheetView({
       : Math.max(0.5, Math.min(2, zoomPercent / 100));
 
   return (
-    <div className="contracts-sheet-wrapper identification-sheet-wrapper" ref={sheetRootRef}>
-      <div className="contracts-sheet-overview">
-        <div className="contracts-sheet-overview-main">
-          <span className="material-symbols-rounded contracts-sheet-overview-icon">table_view</span>
-          <div>
-            <strong>Tableur d’identification</strong>
-            <span>Ajoutez ou mettez à jour plusieurs personnes rapidement</span>
-          </div>
-        </div>
+    <div
+      className="contracts-sheet-wrapper contracts-data-sheet identification-sheet-wrapper"
+      ref={sheetRootRef}
+      style={{
+        "--sheet-nif-left": `${STATUS_COLUMN_WIDTH}px`,
+        "--entry-width": `${sheetViewportWidth / effectiveZoom}px`,
+        "--sheet-zoom": effectiveZoom
+      } as React.CSSProperties}
+    >
+      <div className="sheet-edit-toolbar">
         <div className="contracts-sheet-overview-stats">
           {searchQuery.trim() ? (
             <span className="contracts-sheet-stat is-accent">
@@ -674,14 +707,23 @@ export function IdentificationSpreadsheetView({
             {identities.length} fiche{identities.length > 1 ? "s" : ""}
           </span>
         </div>
+        <div className="sheet-edit-controls">{controls}</div>
       </div>
 
       <div className="contracts-sheet-scroll" ref={sheetScrollRef}>
         <div
           className="contracts-sheet-grid"
+          onFocusCapture={event => {
+            const column = (event.target as HTMLElement).dataset.sheetCol;
+            setActiveColumn(column === undefined ? null : Number(column));
+          }}
+          onBlurCapture={event => {
+            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setActiveColumn(null);
+          }}
           style={{
             minWidth: `${sheetGridWidth}px`,
-            zoom: effectiveZoom
+            zoom: effectiveZoom,
+            ...(activeColumn === null ? {} : { [`--sheet-column-${activeColumn}`]: "var(--sheet-column-tint)" })
           } as React.CSSProperties}
         >
           <div className="contracts-sheet-header-shell">
@@ -689,8 +731,8 @@ export function IdentificationSpreadsheetView({
               <span className="material-symbols-rounded">sync</span>
             </div>
             <div className="contracts-sheet-header" style={{ gridTemplateColumns }}>
-              {COLUMNS.map(c => (
-                <div key={c.key} className="contracts-sheet-head-cell">
+              {COLUMNS.map((c, index) => (
+                <div key={c.key} data-field={c.key} className={`contracts-sheet-head-cell${activeColumn === index ? " is-active-column" : ""}`}>
                   <span>{c.label}</span>
                   <button
                     type="button"
@@ -737,7 +779,7 @@ export function IdentificationSpreadsheetView({
                   onDeleteClick: hasValues && !savingRows[row.id] ? () => clearNewRow(row.id) : undefined,
                   deleteLabel: "Effacer cette ligne"
                 })}
-                <div className="contracts-sheet-row" style={{ gridTemplateColumns }}>
+                <IdentityCells gridTemplateColumns={gridTemplateColumns}>
                   <input
                     data-sheet-row={row.id}
                     data-sheet-col={0}
@@ -839,11 +881,11 @@ export function IdentificationSpreadsheetView({
                     items={addressItems}
                     pinCategory="address"
                   />
-                </div>
+                </IdentityCells>
+                <IdentityRowError error={rowErrors[row.id]} />
               </div>
                 );
               })()}
-              {rowErrors[row.id] && <div className="contracts-sheet-inline-error">{rowErrors[row.id]}</div>}
             </div>
           ))}
 
@@ -884,7 +926,7 @@ export function IdentificationSpreadsheetView({
                 onCancel={isEditing ? () => cancelEditing(identity.nif) : undefined}
               >
                 {isEditing && (
-                  <>
+                  <IdentityCells gridTemplateColumns={gridTemplateColumns}>
                     <input
                       data-sheet-row={identity.nif}
                       data-sheet-col={0}
@@ -971,7 +1013,7 @@ export function IdentificationSpreadsheetView({
                       items={addressItems}
                       pinCategory="address"
                     />
-                  </>
+                  </IdentityCells>
                 )}
               </ExistingIdentityRow>
             );

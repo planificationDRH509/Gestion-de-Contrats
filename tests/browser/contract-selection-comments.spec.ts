@@ -49,7 +49,7 @@ test('appends a comment to each checked contract across pages and preserves earl
   await field.press('Enter');
   await expect(page.getByText('Commentaire ajouté à 3 contrats.')).toBeVisible();
   await expect(field).toHaveValue('');
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 1024, height: 844 });
   await field.fill('Second passage');
   await apply.click();
   await expect(field).toHaveValue('');
@@ -99,7 +99,7 @@ test('appends a comment to each checked contract across pages and preserves earl
   await expect(comments).not.toContainText('Autre personne');
   await expect(comments).not.toContainText('Commentaire automatique');
   await expect(comments).not.toContainText('authorId');
-  for (const width of [320, 390, 1280]) {
+  for (const width of [768, 1024, 1280]) {
     await page.setViewportSize({ width, height: 844 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await expect(comments.getByText('Passage corrigé')).toBeVisible();

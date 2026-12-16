@@ -1,4 +1,5 @@
 import type { Contract, ContractSort } from "../data/types";
+import { editTime, latestEditAt } from "../data/latestEdit";
 
 const frenchCollator = new Intl.Collator("fr", {
   sensitivity: "base",
@@ -21,6 +22,8 @@ export function compareContracts(left: Contract, right: Contract, sort: Contract
   switch (sort) {
     case "createdAt_asc":
       return compareWithIdTieBreak(left, right, left.createdAt.localeCompare(right.createdAt));
+    case "modifiedAt_desc":
+      return compareWithIdTieBreak(left, right, editTime(latestEditAt(right)) - editTime(latestEditAt(left)));
     case "name_asc":
       return compareWithIdTieBreak(
         left,

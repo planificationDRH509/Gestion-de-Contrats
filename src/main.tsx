@@ -13,6 +13,7 @@ import "@fontsource/space-grotesk/500.css";
 import "@fontsource/space-grotesk/600.css";
 import "material-symbols/rounded.css";
 import "./styles/global.css";
+import "./styles/mobileReader.css";
 import "./styles/print.css";
 import { initializeLocalDb } from "./data/local/localDb";
 

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { getFiscalYearForDate } from '../../src/lib/contractDateFilters';
 
 async function signInManager(page: Page) {
@@ -23,7 +23,7 @@ function zipText(buffer: Buffer, path: string) {
   throw new Error(`Missing ${path}`);
 }
 
-test('desktop list workspace and mobile consultation export the correct department and formation', async ({ page }) => {
+test('mobile lot consultation and desktop export with department and formation', async ({ page }) => {
   page.setDefaultTimeout(10000);
   const now = new Date().toISOString();
   const people = [
@@ -183,6 +183,8 @@ test('desktop list workspace and mobile consultation export the correct departme
   await expect(page.locator('.lists-detail a')).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({path:'/tmp/contribution-listes-detail-mobile.png',fullPage:true});
+  await expect(page.getByRole('button',{name:'Exporter en Excel'})).toHaveCount(0);
+  await page.setViewportSize({width:1280,height:900});
   const downloadEvent = page.waitForEvent('download');
   await page.getByRole('button',{name:'Exporter en Excel'}).click();
   const download = await downloadEvent;
@@ -196,6 +198,7 @@ test('desktop list workspace and mobile consultation export the correct departme
   expect(value('H13')).toContain('Nord'); expect(value('I13')).toContain('Technique');
   expect(value('H14')).toContain('<t xml:space="preserve"></t>'); expect(value('I14')).toContain('<t xml:space="preserve"></t>');
   expect(mutations).toBe(0);
+  await page.setViewportSize({width:390,height:844});
   await page.getByRole('button',{name:'Tous les lots',exact:true}).click();
   await expect(page.getByRole('button',{name:/LOT-3-ÉTIENNE-Ana/})).toBeVisible();
   const lastLot = page.locator('.lists-summary').last();
@@ -221,7 +224,113 @@ test('desktop list workspace and mobile consultation export the correct departme
     await page.getByTitle('Retirer le filtre par lot').click();
     await expect(rows).toHaveCount(4);
     await filters.click();
+
+    await page.goto('http://127.0.0.1:5179/app/listes?liste=list-main');
+    const viewContracts = page.getByRole('button', { name: 'Voir les contrats', exact: true });
+    await expect(viewContracts).toBeInViewport({ ratio: 1 });
+    await viewContracts.click();
+    await expect(page.getByTitle('Retirer le filtre par lot')).toContainText('VISA-2026-042');
+    await expect(rows).toHaveCount(3);
+    await expect(rows.filter({ hasText: 'Pierre' })).toHaveCount(0);
+    await page.goBack();
+    await expect(page.getByRole('heading', { name: 'LOT-3-ÉTIENNE-Ana' })).toBeVisible();
   }
+});
+
+async function dragByTouch(page: Page, handle: Locator, destination: Locator) {
+  await expect(handle).toHaveCSS('touch-action', 'none');
+  await page.evaluate(() => document.fonts.ready);
+  await handle.scrollIntoViewIfNeeded();
+  const touch = await page.context().newCDPSession(page);
+  const source = (await handle.boundingBox())!;
+  const target = (await destination.boundingBox())!;
+  const x = source.x + source.width / 2;
+  await touch.send('Input.dispatchTouchEvent', {type:'touchStart', touchPoints:[{x, y:source.y + 10}]});
+  await touch.send('Input.dispatchTouchEvent', {type:'touchMove', touchPoints:[{x, y:target.y + 30}]});
+  await touch.send('Input.dispatchTouchEvent', {type:'touchEnd', touchPoints:[]});
+  await touch.detach();
+}
+
+test('names, moves and detaches magnetic groups without merging the individual lots', async ({page}) => {
+  await signInManager(page);
+  const now = new Date().toISOString();
+  const lists = ['A', 'B', 'C', 'D'].map((id, index) => {
+    const durationMonths = index + 6;
+    return {
+      id, workspaceId: 'workspace_default', durationMonths, visaNumber: 'Visa ' + id,
+      sealedAt: id === 'B' ? now : null, version: 1, createdAt: now, history: [],
+      members: [{id: 'contract-' + id, firstName: 'Anne', lastName: ['Charles', 'Pierre', 'Jean', 'Joseph'][index],
+        nif: String(100000000 + index), position: 'Technicienne', salaryNumber: 35000, durationMonths}]
+    };
+  });
+  const mutations: string[] = [];
+  await page.route('**/*.supabase.co/**', route => {
+    const { pathname, searchParams } = new URL(route.request().url());
+    if (/mutate_contract_list|save_contract_list/.test(pathname)) mutations.push(pathname);
+    if (pathname.endsWith('/contrat')) {
+      const ids = searchParams.get('id_contrat')?.slice(4, -1).split(',');
+      const json = lists.flatMap(list => list.members).filter(m => !ids || ids.includes(m.id)).map(m => ({
+        id_contrat: m.id, workspace_id: 'workspace_default', nif: m.nif, status: 'final',
+        duree_contrat: m.durationMonths, annee_fiscale: getFiscalYearForDate(new Date(now)),
+        titre: m.position, salaire_en_chiffre: m.salaryNumber, created_at: now, updated_at: now, contract_tags: [],
+        identification: { nif: m.nif, prenom: m.firstName, nom: m.lastName, sexe: 'Femme' }
+      }));
+      return route.fulfill({json, headers: {'content-range': `0-${json.length - 1}/${json.length}`}});
+    }
+    const json = pathname.endsWith('/read_contract_lists') ? lists : pathname.endsWith('/app_users') ? {role:'admin'} : [];
+    return route.fulfill({json});
+  });
+  await page.setViewportSize({width: 1440, height: 950});
+  await page.goto('http://127.0.0.1:5179/app/listes');
+  const controls = (id: string) => page.locator(`[data-lot-id="${id}"] + .lot-magnet-controls`);
+  const order = page.locator('.lists-summary-reference');
+  const tabs = page.locator('.lot-magnet-tab');
+  await controls('A').getByRole('button').click();
+  await tabs.click();
+  await page.getByLabel('Nom de l’aimant').fill('Renouvellements Ouest');
+  await page.getByLabel('Nom de l’aimant').press('Enter');
+  await controls('C').getByRole('button').click();
+  await controls('B').getByRole('button').click();
+  await expect(order).toHaveText(['Visa A', 'Visa C', 'Visa B', 'Visa D']);
+  await expect(page.locator('.lists-summary.is-selected')).toContainText('Visa A');
+  await page.reload();
+  await expect(tabs).toHaveText('Renouvellements Ouest');
+  await page.getByRole('button', {name: /Visa B/}).click();
+  await expect(page.getByRole('button', {name:'Rouvrir le lot'})).toBeVisible();
+  await expect(page.locator('.lists-detail tbody tr')).toHaveCount(1);
+  await expect(page.locator('.lists-view-contracts span')).toHaveText('3');
+  await page.locator('.lists-view-contracts').click();
+  await expect(page.locator('.contracts-row')).toHaveCount(3);
+  await expect(page.locator('.contracts-row').filter({hasText: /Joseph/i})).toHaveCount(0);
+  await page.goBack();
+  await page.locator('.lot-magnet-heading .lists-grip').dragTo(page.locator('[data-lot-id="D"]'));
+  await expect(order).toHaveText(['Visa D', 'Visa A', 'Visa C', 'Visa B']);
+  await expect(page.locator('.lists-summary.is-selected')).toContainText('Visa B');
+  await page.getByRole('searchbox', {name:'Rechercher un lot'}).fill('ouest');
+  await expect(order).toHaveText(['Visa A', 'Visa C', 'Visa B']);
+  await page.getByRole('button', {name:'Effacer la recherche'}).click();
+  await controls('D').getByRole('combobox').selectOption('new');
+  await expect(tabs).toHaveCount(2);
+  await controls('C').getByRole('button').click();
+  await expect(page.locator('.lot-single .lists-summary-reference')).toHaveText('Visa C');
+  await controls('C').getByRole('combobox').selectOption({label: 'Aimant 2'});
+  await expect(page.locator('.lot-magnet').first().locator('.lists-summary-reference')).toHaveText(['Visa D', 'Visa C']);
+  await page.setViewportSize({width: 390, height: 900});
+  await page.getByRole('button', {name:'Tous les lots', exact:true}).click();
+  await expect(page.locator('.lists-grip,.lot-magnet-controls')).toHaveCount(0);
+  await page.setViewportSize({width:1200,height:900});
+  await controls('A').getByRole('button').click();
+  await controls('B').getByRole('button').click();
+  await expect(tabs).toHaveCount(1);
+  await page.reload();
+  await expect(page.locator('.lot-magnet .lists-summary-reference')).toHaveText(['Visa D', 'Visa C']);
+  await expect(page.locator('.lot-single .lists-summary-reference')).toHaveText(['Visa B', 'Visa A']);
+  const handle = page.locator('.lot-magnet-heading .lists-grip');
+  await dragByTouch(page, handle, page.locator('[data-lot-id="B"]'));
+  await expect(order).toHaveText(['Visa B', 'Visa D', 'Visa C', 'Visa A']);
+  await handle.press('Alt+ArrowUp');
+  await expect(order).toHaveText(['Visa D', 'Visa C', 'Visa B', 'Visa A']);
+  expect(mutations).toEqual([]);
 });
 
 test('reorders lots while keeping the open lot and the filtered-out positions', async ({page}) => {
@@ -260,15 +369,10 @@ test('reorders lots while keeping the open lot and the filtered-out positions', 
   await expect(order).toHaveText(['Visa D', 'Visa A', 'Visa B', 'Visa C']);
   await page.setViewportSize({width:390, height:844});
   await page.getByRole('button', {name:'Tous les lots', exact:true}).click();
+  await expect(page.locator('.lists-grip,.lot-magnet-controls')).toHaveCount(0);
+  await page.setViewportSize({width:1200,height:900});
   const handle = rows.first().locator('.lists-grip');
-  await expect(handle).toHaveCSS('touch-action', 'none');
-  const touch = await page.context().newCDPSession(page);
-  const source = (await handle.boundingBox())!;
-  const target = (await rows.nth(2).boundingBox())!;
-  const x = source.x + source.width / 2;
-  await touch.send('Input.dispatchTouchEvent', {type:'touchStart', touchPoints:[{x, y:source.y + 10}]});
-  await touch.send('Input.dispatchTouchEvent', {type:'touchMove', touchPoints:[{x, y:target.y + 30}]});
-  await touch.send('Input.dispatchTouchEvent', {type:'touchEnd', touchPoints:[]});
+  await dragByTouch(page, handle, rows.nth(2));
   await expect(order).toHaveText(['Visa A', 'Visa B', 'Visa D', 'Visa C']);
   await expect(rows.first()).toBeVisible();
   await page.setViewportSize({width: 1200, height: 360});

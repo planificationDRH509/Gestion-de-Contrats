@@ -22,5 +22,6 @@ export function useIsMobileViewport() {
     return () => mediaQuery.removeEventListener("change", handleChange);
   }, []);
 
-  return isMobile;
+  // A phone can exceed the layout breakpoint when rotated.
+  return isMobile || (typeof navigator !== "undefined" && /iPhone|iPod|Android.*Mobile|Windows Phone/i.test(navigator.userAgent));
 }

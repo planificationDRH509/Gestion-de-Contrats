@@ -48,8 +48,12 @@ export const dossierColors = [
 // Give legacy records a stable appearance without writing a default to storage.
 export function getDossierColor(dossier: Dossier): string {
   if (dossier.color && /^#[a-f0-9]{6}$/i.test(dossier.color)) return dossier.color;
+  return paletteColorForId(dossier.id);
+}
+
+export function paletteColorForId(id: string): string {
   let hash = 0;
-  for (const c of dossier.id) hash = (31 * hash + c.charCodeAt(0)) >>> 0;
+  for (const c of id) hash = (31 * hash + c.charCodeAt(0)) >>> 0;
   return dossierColors[hash % dossierColors.length][0];
 }
 

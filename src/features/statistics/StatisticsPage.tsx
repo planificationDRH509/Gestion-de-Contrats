@@ -1,4 +1,5 @@
 import { useSessionState } from "../../lib/navigationState";
+import { useIsMobileViewport } from "../../lib/useIsMobileViewport";
 import { AnimatedCount, useReducedMotion } from "../../app/ui/resultMotion";
 import { useEffect, useMemo, useState } from "react";
 import { getWorkspaceSyncMetadata } from "../../data/local/offlineStore";
@@ -32,6 +33,9 @@ import {
 } from "../contracts/institutionLocationFilters";
 import "./statistics.css";
 
+const periods: Record<FilterType, string> = {
+  all: "Tous", today: "Aujourd'hui", week: "Semaine", month: "Mois", quarter: "Trimestre", custom: "Personnalisé"
+};
 const COLORS = ['#6366f1', '#ec4899', '#f59e0b', '#10b981', '#3b82f6', '#8b5cf6', '#14b8a6', '#f43f5e'];
 const HTG_FORMATTER = new Intl.NumberFormat("fr-FR", {
   minimumFractionDigits: 0,
@@ -142,6 +146,7 @@ function FinancialMetricCard({
 }
 
 export function StatisticsPage() {
+  const mobile = useIsMobileViewport();
   const reducedMotion = useReducedMotion();
   const chartMotion = { isAnimationActive: !reducedMotion, animationBegin: 0, animationDuration: 250, animationEasing: "ease-out" as const };
   const { user } = useAuth();
@@ -715,7 +720,7 @@ export function StatisticsPage() {
       }}>
         <div className="statistics-header-top" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%', flexWrap: 'wrap', gap: '24px' }}>
           <div>
-            <span className="page-eyebrow">Vue d'ensemble</span>
+            {!mobile && <span className="page-eyebrow">Vue d'ensemble</span>}
             <h1 className="section-title">Statistiques</h1>
           </div>
 
@@ -724,6 +729,7 @@ export function StatisticsPage() {
             <div className="fiscal-year-control" style={{ display: 'flex', alignItems: 'center', gap: '8px', background: 'var(--surface-sunken)', padding: '6px 14px', borderRadius: '16px', border: '1px solid var(--border)' }}>
               <span className="material-symbols-rounded" style={{ color: 'var(--accent)', fontSize: '20px' }}>calendar_month</span>
               <select 
+                aria-label="Exercice fiscal"
                 value={fiscalYear} 
                 onChange={e => setFiscalYear(e.target.value)}
                 style={{ 
@@ -738,31 +744,32 @@ export function StatisticsPage() {
                 }}
               >
                 {fiscalYears.map(year => (
-                  <option key={year} value={year}>Exercice {year}</option>
+                  <option key={year} value={year}>{!mobile && "Exercice "}{year}</option>
                 ))}
               </select>
             </div>
 
             {/* Time Filter Bar */}
-            <div className="filter-pills-container">
-              {(['all', 'today', 'week', 'month', 'quarter', 'custom'] as FilterType[]).map((f) => (
+            {mobile ? <select className="mobile-period" aria-label="Période" value={filterType}
+              onChange={event => setFilterType(event.target.value as FilterType)}>
+              {Object.entries(periods).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select> : <div className="filter-pills-container">
+              {(Object.keys(periods) as FilterType[]).map((f) => (
                 <button
                   key={f}
                   onClick={() => setFilterType(f)}
                   className={`filter-pill ${filterType === f ? 'active' : ''}`}
                 >
-                  {f === 'all' ? 'Tous' : 
-                   f === 'today' ? "Aujourd'hui" : 
-                   f === 'week' ? 'Semaine' : 
-                   f === 'month' ? 'Mois' : 
-                   f === 'quarter' ? 'Trimestre' : 'Personnalisé'}
+                  {periods[f]}
                 </button>
               ))}
-            </div>
+            </div>}
 
             {/* Advanced Filters Button */}
             <button
               className="statistics-advanced-toggle"
+              aria-expanded={showAdvancedFilters}
+              aria-label={mobile ? "Filtres" : undefined}
               onClick={() => setShowAdvancedFilters(!showAdvancedFilters)}
               style={{
                 display: 'flex',
@@ -781,7 +788,7 @@ export function StatisticsPage() {
               }}
             >
               <span className="material-symbols-rounded" style={{ fontSize: '18px' }}>tune</span>
-              Filtres Avancés
+              {!mobile && "Filtres Avancés"}
               {isAdvancedFilterActive && (
                 <span style={{ 
                   display: 'inline-flex',

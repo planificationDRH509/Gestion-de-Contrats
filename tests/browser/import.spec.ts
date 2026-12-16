@@ -77,18 +77,18 @@ test('fullscreen import pins context and displays differences beside the table',
   await page.screenshot({ path: '/tmp/contribution-import-fullscreen.png' });
   await panel.getByRole('button', { name: /Reprendre l’ancienne valeur : Adresse/ }).click();
   await expect(dialog.getByLabel('Adresse (optionnelle), ligne 2', { exact: true })).toHaveValue('Delmas');
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 768, height: 844 });
   await expect(panel).toBeVisible();
-  const mobilePanel = await panel.boundingBox();
-  expect(mobilePanel!.x).toBeGreaterThanOrEqual(0);
-  expect(mobilePanel!.x + mobilePanel!.width).toBeLessThanOrEqual(390);
+  const tabletPanel = await panel.boundingBox();
+  expect(tabletPanel!.x).toBeGreaterThanOrEqual(0);
+  expect(tabletPanel!.x + tabletPanel!.width).toBeLessThanOrEqual(768);
   await expect(dialog.getByRole('button', { name: /^Importer \d/ })).toBeVisible();
-  await page.screenshot({ path: '/tmp/contribution-import-mobile.png' });
+  await page.screenshot({ path: '/tmp/contribution-import-tablet.png' });
   await panel.getByRole('button', { name: 'Fermer les différences' }).click();
   await expect(panel).toHaveCount(0);
 });
 
-test('duplicate choices remain visible and selected on desktop and mobile', async ({ page }) => {
+test('duplicate choices remain visible and selected on desktop and tablet', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('contribution_auth', JSON.stringify({ id: 'import-ui-test', username: 'admin', name: 'Test', workspaceId: 'workspace_default', role: 'admin', taskSessionToken: 'fixture-only' }));
     localStorage.setItem('contribution_last_activity', String(Date.now()));
@@ -115,10 +115,10 @@ test('duplicate choices remain visible and selected on desktop and mobile', asyn
   await dialog.getByRole('button', { name: 'Remplacer par le nouveau' }).click();
   await expect(keep).toHaveAttribute('aria-pressed', 'false');
   await page.screenshot({ path: '/tmp/contribution-import-duplicate-desktop.png' });
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 768, height: 844 });
   await expect(keep).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Remplacer par le nouveau' })).toBeVisible();
-  await page.screenshot({ path: '/tmp/contribution-import-duplicate-mobile.png' });
+  await page.screenshot({ path: '/tmp/contribution-import-duplicate-tablet.png' });
 });
 
 async function mockImportData(page: Page) {
@@ -179,9 +179,9 @@ test('imports valid rows, resumes the remainder and cancels the saved batch', as
   await expect(dialog.getByText('0 importée(s)', { exact: true })).toBeVisible();
   await expect(dialog.getByLabel('NIF, ligne 2', { exact: true })).toBeEnabled();
   await expect(dialog.getByRole('button', { name: 'Annuler le lot', exact: true })).toHaveCount(0);
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 768, height: 844 });
   await expect(dialog.getByRole('button', { name: 'Importer 1 contrat(s)' })).toBeVisible();
-  await page.screenshot({ path: '/tmp/contribution-import-partial-mobile.png' });
+  await page.screenshot({ path: '/tmp/contribution-import-partial-tablet.png' });
 });
 
 test('saves import errors, corrects them from Reports and preserves a subsequent import', async ({ page }) => {
@@ -209,7 +209,7 @@ test('saves import errors, corrects them from Reports and preserves a subsequent
   await page.getByRole('link', { name: /Mes tâches/ }).click();
   await page.getByRole('link', { name: 'Rapports' }).click();
   await page.reload();
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 768, height: 844 });
   const section = page.getByRole('region', { name: 'Rapports' });
   await section.getByText('1 ligne en erreur').click();
   await expect(section.getByText('Ligne 3 · Anne Pierre')).toBeVisible();

@@ -37,8 +37,9 @@ for (const touch of [false, true]) {
         await expect(panel).toBeHidden();
       }
       const button = (name: string | RegExp) => page.getByRole('button', { name, exact: true });
-      const toolbar = page.getByRole('group', { name: 'Filtres et tri' });
-      const sort = toolbar.getByRole('button', { name: /Trier/ });
+      const toolbar = page.getByRole('group', { name: 'Filtres', exact: true });
+      const sort = button('Trier');
+      if (touch) await activate(toolbar.getByRole('button', { name: /Filtres/ }));
       await checkToggle(sort);
       await checkToggle(toolbar.getByRole('button', { name: 'Hashtag' }));
       await activate(sort);
@@ -57,7 +58,7 @@ for (const touch of [false, true]) {
       await checkToggle(page.getByRole('button', { name: 'Sélectionner des personnes' }), page.getByRole('dialog', { name: 'Utilisateurs' }));
       await activate(button('Mes contrats'));
       const filters = toolbar.getByRole('button', { name: /Filtres/ });
-      await activate(filters);
+      if (!touch) await activate(filters);
       const shortcuts = page.locator('#contract-advanced-filters');
       const shortcut = (name: string) => shortcuts.getByRole('button', { name, exact: true });
       const panel = page.locator('.contract-filter-popover');
@@ -118,10 +119,17 @@ for (const touch of [false, true]) {
       await activate(filters);
 
       const card = page.locator('.contracts-row').filter({ hasText: 'Marie' });
+      if (touch) {
+        await checkToggle(card.locator('.mobile-contract-toggle'), card.locator('.mobile-contract-detail'));
+        await expect(card.getByRole('checkbox')).toHaveCount(0);
+        await page.setViewportSize({ width: 1120, height: 1000 });
+      }
       const dossier = card.getByRole('button', { name: 'Ajouter au dossier' });
       const tags = card.getByRole('button', { name: 'Ajouter un hashtag au contrat de Marie Jean' });
       await expect(dossier).toHaveText('Dossier');
-      await expect(card.locator('.contracts-main').getByRole('button', { name: 'Saisie' })).toBeVisible();
+      const stepArea = touch ? '.contracts-main' : '.contracts-actions';
+      await expect(card.locator(stepArea).getByRole('button', { name: 'Saisie' })).toBeVisible();
+      if (!touch) await expect(card.locator('.contracts-badges .contract-step + .dossier-badge')).toBeVisible();
       await expect(card.locator('.contracts-actions').getByRole('button', { name: 'Ajouter au dossier' })).toBeVisible();
       const picker = page.getByRole('dialog', { name: 'Déplacer 1 contrat' });
       await activate(dossier);
@@ -151,30 +159,69 @@ for (const touch of [false, true]) {
       }
       await expect(picker.getByRole('button', { name: 'Retirer du dossier Campagne' })).toBeEnabled();
       await activate(picker.getByRole('button', { name: 'Fermer', exact: true }));
-      await expect(assignedCard.locator('.contracts-main').getByRole('button', { name: 'Saisie' })).toBeVisible();
+      await expect(assignedCard.locator(stepArea).getByRole('button', { name: 'Saisie' })).toBeVisible();
+      if (!touch) await expect(assignedCard.locator('.contracts-badges .contract-step + .dossier-badge')).toBeVisible();
+      if (!touch) {
+        await expect(assignedCard.locator('.contract-pay-label')).toBeHidden();
+        await expect(assignedCard.getByRole('img', { name: 'Salaire' })).toBeVisible();
+      }
       await expect(assignedCard.locator('.contracts-actions').getByRole('button', { name: 'Filtrer par dossier' })).toBeVisible();
       await expect(assignedCard.getByText('1 alerte', { exact: true })).toBeVisible();
       await expect(assignedCard.getByText('9876543210', { exact: true })).toBeVisible();
+      for (const field of ['nif', 'ninu']) {
+        const number = assignedCard.locator(`.contract-numbers [data-contract-field="${field}"]`);
+        await expect(number).toHaveCSS('font-weight', touch ? '500' : '700');
+      }
       await expect(assignedCard.locator('.contract-pin-button + .contract-sync-indicator')).toHaveCount(1);
       await expect(assignedCard.locator('[title], [data-tooltip]')).toHaveCount(0);
       const layout = (row: Locator) => row.evaluate(element => {
-        const name = element.querySelector('.contracts-name')!.getBoundingClientRect();
-        const job = element.querySelector('.contracts-top-meta')!.getBoundingClientRect();
-        const terms = element.querySelector('.contract-terms')!.getBoundingClientRect();
+        const rect = (selector: string) => {
+          const part = element.querySelector(selector);
+          if (!part) throw new Error(selector + " absent à " + innerWidth + " px");
+          return part.getBoundingClientRect();
+        };
+        const name = rect('.contracts-name');
+        const gender = rect('.contract-gender');
         const [nif, ninu] = Array.from(element.querySelectorAll('.contracts-ids strong'), number => number.getBoundingClientRect());
+        const job = rect('.contracts-top-meta');
+        const terms = rect('.contract-terms');
+        const step = rect('.contract-step');
+        const dossier = rect('.dossier-badge');
+        const person = rect('.contracts-top > svg');
+        const payIcon = rect('.contract-card-pay > svg[aria-label="Salaire"]');
+        const alert = element.querySelector('.contract-alert-count')?.getBoundingClientRect();
         return {
-          sameLine: nif.top < name.bottom && nif.bottom > name.top,
-          termsTogether: terms.top < job.bottom && terms.bottom > job.top && job.top > nif.bottom,
-          aligned: Math.abs(nif.top - ninu.top) < 1 && nif.right < ninu.left,
-          fits: element.scrollWidth <= element.clientWidth + 1
+          idsBelowName: name.bottom <= Math.min(nif.top, ninu.top),
+          genderAfterName: name.right < gender.left && name.top < gender.bottom && gender.top < name.bottom,
+          genderAfterIds: ninu.right < gender.left && Math.abs(ninu.top - gender.top) < 1,
+          idsAligned: Math.abs(nif.top - ninu.top) < 1 && nif.right < ninu.left,
+          columns: Math.max(gender.right, nif.right, ninu.right) < job.left && job.right < terms.left &&
+            job.top < ninu.bottom && terms.top < job.bottom && terms.bottom > job.top,
+          stacked: ninu.bottom <= job.top && job.bottom <= terms.top,
+          stepBeforeDossier: step.right < dossier.left && step.top < dossier.bottom && step.bottom > dossier.top,
+          icons: person.width === 16 && person.right < name.left && payIcon.width === 16 &&
+            payIcon.left === rect('.contract-duration svg').left &&
+            payIcon.right < rect('.contract-card-pay strong').left && !rect('.contract-pay-label').width,
+          alertClear: !alert || (terms.right <= alert.left || terms.bottom <= alert.top),
+          fits: [element, ...element.querySelectorAll('.contracts-ids, .contract-numbers, .contracts-top-meta, .contract-terms, .contract-step')]
+            .every(part => part.scrollWidth <= part.clientWidth + 1)
         };
       });
-      await expect.poll(() => layout(assignedCard)).toEqual({ sameLine: !touch, termsTogether: !touch, aligned: true, fits: true });
-      if (!touch) {
-        await page.setViewportSize({ width: 1024, height: 900 });
-        await expect.poll(() => layout(card)).toEqual({ sameLine: true, termsTogether: true, aligned: true, fits: true });
-        await expect.poll(() => layout(assignedCard)).toEqual({ sameLine: true, termsTogether: false, aligned: true, fits: true });
-        await page.setViewportSize({ width: 1440, height: 900 });
+      if (touch) {
+        await expect.poll(() => layout(assignedCard)).toMatchObject({
+          genderAfterIds: true, idsAligned: true, fits: true
+        });
+      } else {
+        for (const width of [761, 961, 1024, 1280, 1920, 1440]) {
+          await page.setViewportSize({ width, height: 900 });
+          for (const row of [card, assignedCard]) {
+            await expect.poll(() => layout(row)).toMatchObject({
+              idsBelowName: true, genderAfterName: true, columns: true, icons: true,
+              alertClear: true, stepBeforeDossier: true, fits: true,
+              ...(width >= 1280 && { idsAligned: true })
+            });
+          }
+        }
       }
       const assignedActions = assignedCard.getByRole('button', { name: 'Actions autorisées' });
       await activate(assignedActions);

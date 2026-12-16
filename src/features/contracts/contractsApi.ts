@@ -43,6 +43,7 @@ export interface NifIdentification {
 }
 
 export interface NifContractMatch {
+  contract: Contract;
   id_contrat: string;
   annee_fiscale: string;
   createdAt?: string;
@@ -71,7 +72,7 @@ export async function lookupNif(rawNif: string, workspaceId: string): Promise<Ni
   const matchingContracts = matches.items.filter((contract) =>
     identityDigits(contract.nif || contract.applicantId) === identityDigits(nif));
   const contracts: NifContractMatch[] = matchingContracts.map((contract) => ({
-    id_contrat: contract.id, annee_fiscale: getContractFiscalYear(contract), createdAt: contract.createdAt,
+    contract, id_contrat: contract.id, annee_fiscale: getContractFiscalYear(contract), createdAt: contract.createdAt,
     titre: contract.position, lieu_affectation: contract.assignment, salaire: contract.salaryText,
     salaire_en_chiffre: contract.salaryNumber, duree_contrat: contract.durationMonths
   }));

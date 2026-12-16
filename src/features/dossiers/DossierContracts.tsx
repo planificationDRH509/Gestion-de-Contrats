@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Folder, FolderInput, ListFilter, Plus, Search, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, FilePlus2, Folder, FolderInput, ListFilter, Plus, Search, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { getDataProvider } from "../../data/dataProvider";
@@ -8,6 +8,7 @@ import { dossierTrail, isContractDone } from "../../lib/dossier";
 import { useIsMobileViewport } from "../../lib/useIsMobileViewport";
 import { useAuth } from "../auth/auth";
 import { useAssignContractsToDossier, useContractsList } from "../contracts/contractsApi";
+import { MobileContract } from "../contracts/MobileContract";
 import { DossierDialog } from "./DossierDialog";
 import { DossierPicker } from "./DossierPicker";
 import { useDossiersList } from "./dossiersApi";
@@ -21,6 +22,10 @@ const labels: Record<ContractStatus, string> = {
 
 type Progress = "all" | "done" | "remaining";
 type PanelProps = { dossier: Dossier; canManage: boolean; reopenAction?: ReactNode };
+
+function newContractUrl(dossier: Dossier) {
+  return `/app/contrats/nouveau?dossierId=${encodeURIComponent(dossier.id)}`;
+}
 
 function useContractPage(workspaceId: string, dossierId?: string) {
   const [page, setPage] = useState(1);
@@ -158,7 +163,7 @@ function AddContracts({ dossier, onClose, onAdded }: {
 
   return <DossierDialog title={`Ajouter à « ${dossier.name} »`} onClose={onClose} busy={busy}>
     <div className="dc-add">
-      {can("contracts.create") && !busy && <Link className="dc-new" to={`/app/contrats/nouveau?dossierId=${encodeURIComponent(dossier.id)}`}>
+      {can("contracts.create") && !busy && <Link className="dc-new" to={newContractUrl(dossier)}>
         <Plus aria-hidden size={16} />Nouveau contrat
       </Link>}
       <ContractResults results={results} adding row={contract => {
@@ -197,10 +202,17 @@ function ContractPanel({ dossier, canManage, reopenAction }: PanelProps) {
   const navigate = useNavigate();
   const mobile = useIsMobileViewport();
   const results = useContractPage(dossier.workspaceId, dossier.id);
+  const panel = useRef<HTMLElement>(null);
+  const previousPage = useRef(results.page);
+  useEffect(() => {
+    if (results.waiting) return;
+    if (mobile && previousPage.current !== results.page) panel.current?.scrollIntoView({ block: "start" });
+    previousPage.current = results.page;
+  }, [mobile, results.page, results.waiting]);
   const [selected, setSelected] = useState<string[]>([]);
   const [dialog, setDialog] = useState<"add" | "move" | null>(null);
   const [notice, setNotice] = useState("");
-  const canSelect = canManage && can("dossiers.manage") && dossier.status !== "classified";
+  const canSelect = !mobile && canManage && can("dossiers.manage") && dossier.status !== "classified";
   const picking = canSelect && selected.length > 0;
 
   useEffect(() => {
@@ -215,7 +227,7 @@ function ContractPanel({ dossier, canManage, reopenAction }: PanelProps) {
     setNotice(message);
   }
 
-  return <section className="dc-panel" aria-label="Contrats du dossier">
+  return <section ref={panel} className="dc-panel" aria-label="Contrats du dossier">
     <div className="dc-header">
       {picking ? <>
         <button type="button" className="dossiers-icon-button" aria-label="Annuler la sélection" onClick={() => setSelected([])}>
@@ -227,18 +239,24 @@ function ContractPanel({ dossier, canManage, reopenAction }: PanelProps) {
         </button>
       </> : <>
         <h3>Contrats</h3>
-        <button type="button" className="btn btn-outline dc-view" onClick={() => navigate("/app/contrats", { state: { dossierView: dossier.id } })}>
-          <ListFilter size={17} aria-hidden />Voir dans Contrats
-        </button>
-        {reopenAction}
-        {canSelect && <button type="button" aria-label="Ajouter des contrats" className="btn btn-primary" onClick={() => setDialog("add")}>
-          <Plus size={17} aria-hidden /><span>Ajouter<span className="dc-full"> des contrats</span></span>
-        </button>}
+        <div className="dc-contract-actions">
+          <button type="button" className="btn btn-outline dc-view" onClick={() => navigate("/app/contrats", { state: { dossierView: dossier.id } })}>
+            <ListFilter size={17} aria-hidden />Voir dans Contrats
+          </button>
+          {reopenAction}
+          {canSelect && <button type="button" aria-label="Ajouter des contrats" className="btn btn-outline" onClick={() => setDialog("add")}>
+            <Plus size={17} aria-hidden /><span>Ajouter<span className="dc-full"> des contrats</span></span>
+          </button>}
+        </div>
+        {canSelect && can("contracts.create") && <Link className="btn btn-primary dc-create" to={newContractUrl(dossier)}>
+          <FilePlus2 size={17} aria-hidden />Nouveau contrat
+        </Link>}
       </>}
     </div>
     {notice && <div className="dc-notice" role="status">{notice}<button type="button" className="dossiers-icon-button"
       aria-label="Fermer la notification" onClick={() => setNotice("")}><X size={16} aria-hidden /></button></div>}
     <ContractResults results={results} row={contract => {
+      if (mobile) return <MobileContract contract={contract} />;
       const name = `${contract.firstName} ${contract.lastName}`;
       const status = contract.status;
       const info = <>
@@ -251,9 +269,8 @@ function ContractPanel({ dossier, canManage, reopenAction }: PanelProps) {
           <input type="checkbox" aria-label={`Sélectionner ${name}`} checked={selected.includes(contract.id)}
             onChange={() => setSelected(prev => prev.includes(contract.id) ? prev.filter(id => id !== contract.id) : [...prev, contract.id])} />
         </label>}
-        {mobile && !can("contracts.edit") ? <div className="dc-info">{info}</div>
-          : <Link className="dc-info" aria-label={`${mobile ? "Modifier" : "Ouvrir"} le contrat de ${name}`}
-              to={`/app/contrats/${encodeURIComponent(contract.id)}${mobile ? "/modifier" : ""}`}>{info}</Link>}
+        <Link className="dc-info" aria-label={`Ouvrir le contrat de ${name}`}
+          to={`/app/contrats/${encodeURIComponent(contract.id)}`}>{info}</Link>
       </>;
     }} />
     {canSelect && dialog === "add" && <AddContracts dossier={dossier} onClose={() => setDialog(null)} onAdded={count => {

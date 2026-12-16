@@ -187,9 +187,15 @@ test('adds files, links and paths from the contract card and allows reader downl
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('/Volumes/Archives/document.pdf');
   await page.screenshot({path:'/tmp/person-attachments-desktop.png'});
   await page.setViewportSize({width:390,height:844});
-  await expect(dialog).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  await page.locator('.mobile-contract-toggle').first().click();
+  await attachmentButton.click();
+  await expect(dialog.getByRole('button',{name:'Copier le chemin de Archive'})).toBeVisible();
+  await expect(dialog.locator('form')).toHaveCount(0);
+  await expect(dialog.getByRole('button',{name:/Supprimer/})).toHaveCount(0);
   expect(await dialog.evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true);
   await page.screenshot({path:'/tmp/person-attachments-mobile.png'});
+  await page.setViewportSize({width:1440,height:900});
   await dialog.getByRole('button',{name:'Supprimer Archive',exact:true}).click();
   await dialog.getByRole('button',{name:'Supprimer',exact:true}).click();
   await expect(dialog.getByText('/Volumes/Archives/document.pdf')).toHaveCount(0);

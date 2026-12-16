@@ -1,13 +1,18 @@
 import { AnimatedCount, ResultRows } from "../../app/ui/resultMotion";
 import { useSessionState } from "../../lib/navigationState";
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
+import { ListFilter, Magnet } from "lucide-react";
+import { getFiscalYearForDate } from "../../lib/contractDateFilters";
 import { useAuth } from "../auth/auth";
 import { useSalaryGrid } from "../salary-grid/salaryGridApi";
 import { useIsMobileViewport } from "../../lib/useIsMobileViewport";
 import { formatCurrency, formatFirstName, formatLastName } from "../../lib/format";
 import { useContractLists, useListOperation } from "./listsApi";
 import { listError, listName, listTotals, normalizeListSearch, sortedMembers, type ContractList, type ListOperation } from "./listModel";
+import { LotCover, lotStyle } from "./LotCover";
+import { MagnetName, magnetStyle } from "./LotMagnets";
+import type { LotBlock } from "./useListOrder";
 import { ListDialog, ListIcon } from "./ListDialog";
 import { ListAssignmentDialog } from "./ListAssignmentDialog";
 import { ListAddContractsDialog } from "./ListAddContractsDialog";
@@ -17,8 +22,15 @@ import { PendingNifsInLot } from "./PendingListNifs";
 const historyLabels: Record<string, string> = { create: "Création", assign: "Composition modifiée", visa: "Visa modifié", seal: "Scellement", reopen: "Réouverture" };
 type Confirmation = { action: "seal" | "reopen" | "delete" | "remove"; version: number; contractIds: string[] };
 
-export function ListDetail({ list, onDeleted, onBack }: { list: ContractList; onDeleted: () => void; onBack: () => void }) {
+export function ListDetail({ list, group, onRename, onDeleted, onBack }: {
+  list: ContractList;
+  group?: LotBlock;
+  onRename: (id: string, name: string) => void;
+  onDeleted: () => void;
+  onBack: () => void;
+}) {
   const { user, can } = useAuth();
+  const navigate = useNavigate();
   const isMobile = useIsMobileViewport();
   const canManage = can("contracts.edit") && !isMobile;
   const editable = canManage && !list.sealedAt;
@@ -41,6 +53,8 @@ export function ListDetail({ list, onDeleted, onBack }: { list: ContractList; on
   const members = sortedMembers(list.members);
   const visibleMembers = members.filter(member => normalizeListSearch(`${member.lastName} ${member.firstName} ${member.nif} ${member.position}`).includes(normalizeListSearch(search.trim())));
   const totals = listTotals(list);
+  const magnet = group?.magnet;
+  const viewCount = magnet ? new Set(group.lots.flatMap(lot => lot.members.map(member => member.id))).size : members.length;
   const allChecked = visibleMembers.length > 0 && visibleMembers.every(member => selected.includes(member.id));
   const someChecked = visibleMembers.some(member => selected.includes(member.id));
   const selectAllRef = useRef<HTMLInputElement>(null);
@@ -85,30 +99,37 @@ export function ListDetail({ list, onDeleted, onBack }: { list: ContractList; on
     finally { setExporting(false); }
   }
 
-  return <section className="lists-detail" aria-label="Lot sélectionné">
-    <header className="lists-detail-heading">
-      {isMobile && <button className="lists-back" onClick={onBack}><ListIcon name="arrow_back" />Tous les lots</button>}
-      <div className="lists-detail-title">
-        <h2>{listName(list)}</h2>
-        <div className="lists-detail-status">
-          {list.sealedAt
-            ? <span className="lists-state is-sealed list-sealed"><ListIcon name="lock" />Scellé</span>
-            : <span className="lists-state"><ListIcon name="edit_note" />En préparation</span>}
-          <span>Réf. {list.id.slice(0, 8)}</span>
+  return <section className="lists-detail" aria-label="Lot sélectionné" style={{ ...lotStyle(list.id), ...(magnet && magnetStyle(magnet)) }}>
+    <div className="lists-overview">
+      <header className="lists-detail-heading">
+        {isMobile && <button className="lists-back" onClick={onBack}><ListIcon name="arrow_back" />Tous les lots</button>}
+        <div className="lists-detail-title">
+          <LotCover sealed={Boolean(list.sealedAt)} decorative />
+          <h2>{listName(list)}</h2>
+          <div className="lists-detail-status">
+            {list.sealedAt
+              ? <span className="lists-state is-sealed list-sealed">Scellé</span>
+              : <span className="lists-state">En préparation</span>}
+            <span>Réf. {list.id.slice(0, 8)}</span>
+          </div>
         </div>
+        <div className="lists-heading-actions">
+          {!isMobile && can("contracts.export") && <button className="btn btn-outline" onClick={() => void exportExcel()} disabled={exporting || !members.length || operation.isPending}><ListIcon name="download" />{exporting ? "Export en cours…" : "Exporter en Excel"}</button>}
+          {editable && members.length > 0 && <button className="btn btn-outline" onClick={() => ask("seal")} disabled={operation.isPending}><ListIcon name="lock" />Sceller le lot</button>}
+          {editable && !members.length && !list.pendingNifs?.length && <button className="lists-icon-button" aria-label="Supprimer le lot vide" onClick={() => ask("delete")} disabled={operation.isPending}><ListIcon name="delete" /></button>}
+          {canManage && list.sealedAt && user?.role === "admin" && <button className="btn btn-outline" onClick={() => ask("reopen")} disabled={operation.isPending}><ListIcon name="lock_open" />Rouvrir le lot</button>}
+        </div>
+      </header>
+      {magnet && <div className="lot-magnet-membership">
+        <MagnetName key={magnet.id} magnet={magnet} onRename={isMobile ? undefined : onRename} compact />
+        <span>· {magnet.ids.length} lot{magnet.ids.length > 1 ? "s" : ""}</span>
+      </div>}
+      <div className="lists-facts">
+        <div><span>Durée</span><strong>{list.durationMonths}<small> mois</small></strong></div>
+        <div><span>Total mensuel</span><strong>{formatCurrency(totals.monthly)}<small> HTG</small></strong></div>
+        <div><span>Montant total</span><strong>{formatCurrency(totals.total)}<small> HTG</small></strong></div>
+        <div className="lists-visa-fact"><span>Visa {editable && <button className="lists-icon-button" aria-label="Modifier le visa" onClick={() => { setVisa(list.visaNumber ?? ""); setActionError(""); setEditingVisa(true); }}><ListIcon name="edit" /></button>}</span><strong>{list.visaNumber || "—"}</strong></div>
       </div>
-      <div className="lists-heading-actions">
-        {can("contracts.export") && <button className="btn btn-outline" onClick={() => void exportExcel()} disabled={exporting || !members.length || operation.isPending}><ListIcon name="download" />{exporting ? "Export en cours…" : "Exporter en Excel"}</button>}
-        {editable && members.length > 0 && <button className="btn btn-outline" onClick={() => ask("seal")} disabled={operation.isPending}><ListIcon name="lock" />Sceller le lot</button>}
-        {editable && !members.length && !list.pendingNifs?.length && <button className="lists-icon-button" aria-label="Supprimer le lot vide" onClick={() => ask("delete")} disabled={operation.isPending}><ListIcon name="delete" /></button>}
-        {canManage && list.sealedAt && user?.role === "admin" && <button className="btn btn-outline" onClick={() => ask("reopen")} disabled={operation.isPending}><ListIcon name="lock_open" />Rouvrir le lot</button>}
-      </div>
-    </header>
-    <div className="lists-facts">
-      <div><span>Durée</span><strong>{list.durationMonths}<small> mois</small></strong></div>
-      <div><span>Total mensuel</span><strong>{formatCurrency(totals.monthly)}<small> HTG</small></strong></div>
-      <div><span>Montant total</span><strong>{formatCurrency(totals.total)}<small> HTG</small></strong></div>
-      <div className="lists-visa-fact"><span>Visa {editable && <button className="lists-icon-button" aria-label="Modifier le visa" onClick={() => { setVisa(list.visaNumber ?? ""); setActionError(""); setEditingVisa(true); }}><ListIcon name="edit" /></button>}</span><strong>{list.visaNumber || "—"}</strong></div>
     </div>
     {notice && <p className="lists-notice" role="status"><ListIcon name="check_circle" />{notice}</p>}
     {exportError && <p className="lists-error" role="alert">{exportError}</p>}
@@ -123,6 +144,17 @@ export function ListDetail({ list, onDeleted, onBack }: { list: ContractList; on
           <input type="search" aria-label="Rechercher dans les contrats du lot" placeholder="Nom, NIF ou titre…" value={search} onChange={event => setSearch(event.target.value)} />
           {search && <button className="lists-icon-button" aria-label="Effacer la recherche de contrats" onClick={() => setSearch("")}><ListIcon name="close" /></button>}
         </div>
+        <button type="button" className={`btn btn-outline lists-view-contracts${magnet ? " is-grouped" : ""}`} disabled={!viewCount}
+          onClick={() => navigate("/app/contrats", {
+            state: { lotView: {
+              id: magnet ? "magnet:" + magnet.id : list.id,
+              ids: magnet?.ids,
+              fiscalYear: getFiscalYearForDate(new Date(list.createdAt))
+            } }
+          })}>
+          {magnet ? <Magnet size={16} aria-hidden /> : <ListFilter size={17} aria-hidden />}
+          Voir les contrats{magnet && <span>{viewCount}</span>}
+        </button>
         {editable && <button className="btn btn-primary" disabled={operation.isPending} onClick={() => setAdding(true)}><ListIcon name="add" />Ajouter des contrats</button>}
       </div>}
     </div>

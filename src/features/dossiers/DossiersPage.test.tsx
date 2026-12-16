@@ -135,8 +135,27 @@ it("allows creation from an empty workspace and keeps input if saving fails", as
     return saved;
   });
   await user.click(button("Créer le dossier"));
-  expect(button("Ouvrir Santé")).toBeVisible();
-  expect(screen.queryByRole("region", { name: "Dossier ouvert" })).toBeNull();
+  expect(button("Ouvrir Santé")).toHaveAttribute("aria-pressed", "true");
+  expect(within(screen.getByRole("region", { name: "Dossier ouvert" })).getByRole("heading", { name: "Santé" })).toBeVisible();
+});
+
+it("opens the new folder even when searching another creator's folders", async () => {
+  const user = userEvent.setup();
+  mount();
+  await user.click(creatorButton("Par utilisateur"));
+  await user.click(button("Ana Noël"));
+  await user.type(screen.getByRole("searchbox"), "Ouest");
+  await user.click(button("Nouveau dossier"));
+  await user.type(screen.getByLabelText("Nom du dossier"), "Direction");
+  create.mockImplementationOnce(async data => {
+    const saved = { ...root, ...data, id: "new" };
+    entries = [...folders, saved];
+    return saved;
+  });
+  await user.click(button("Créer le dossier"));
+  expect(button("Ouvrir Direction")).toHaveAttribute("aria-pressed", "true");
+  expect(creatorButton("Mes dossiers")).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("searchbox")).toHaveValue("");
 });
 
 it("refuses duplicates and preserves planning fields, color and the original parent on rename", async () => {

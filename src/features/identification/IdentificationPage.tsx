@@ -1,5 +1,6 @@
 import { useSessionState } from "../../lib/navigationState";
 import { useState } from "react";
+import { useSpreadsheetSidebar } from "../../app/layouts/useSpreadsheetSidebar";
 import { useAuth } from "../auth/auth";
 import { IdentificationSpreadsheetView, type IdentificationSpreadsheetZoomMode } from "./IdentificationSpreadsheetView";
 import { useSearchParams } from "react-router-dom";
@@ -8,6 +9,7 @@ const SHEET_ZOOM_OPTIONS = [50, 75, 90, 100, 125, 150, 175, 200] as const;
 
 export function IdentificationPage() {
   const { user } = useAuth();
+  useSpreadsheetSidebar(true);
   const [searchParams] = useSearchParams();
   const [searchQuery, setSearchQuery] = useSessionState("IdentificationPage.searchQuery:" + (searchParams.get("q") ?? ""), () => searchParams.get("q") ?? "");
   const [sheetZoomMode, setSheetZoomMode] = useState<IdentificationSpreadsheetZoomMode>(
@@ -39,8 +41,25 @@ export function IdentificationPage() {
           <span className="page-eyebrow">Répertoire</span>
           <h1 className="section-title">Base d'identification</h1>
         </div>
-        
-        <div className="new-contract-header-actions">
+        <div className="search-field-unified">
+          <span className="material-symbols-rounded icon">search</span>
+          <input
+            type="text"
+            className="input"
+            placeholder="Rechercher par nom, NIF, NINU ou téléphone..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+          />
+        </div>
+      </header>
+
+      <IdentificationSpreadsheetView
+        workspaceId={workspaceId}
+        userId={userId}
+        searchQuery={searchQuery}
+        zoomMode={sheetZoomMode}
+        zoomPercent={sheetZoomPercent}
+        controls={
           <div className="sheet-top-controls" aria-label="Options du tableur">
             <button
               type="button"
@@ -71,28 +90,8 @@ export function IdentificationPage() {
               </select>
             </label>
           </div>
-          <div className="search-field-unified" style={{ maxWidth: '300px' }}>
-            <span className="material-symbols-rounded icon">search</span>
-            <input 
-              type="text" 
-              className="input" 
-              placeholder="Rechercher par nom, NIF, NINU ou téléphone..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-            />
-          </div>
-        </div>
-      </header>
-      
-      <div className="card" style={{ padding: 0, overflow: 'hidden', flex: 1, display: 'flex', flexDirection: 'column' }}>
-        <IdentificationSpreadsheetView 
-          workspaceId={workspaceId} 
-          userId={userId} 
-          searchQuery={searchQuery}
-          zoomMode={sheetZoomMode}
-          zoomPercent={sheetZoomPercent}
-        />
-      </div>
+        }
+      />
     </div>
   );
 }

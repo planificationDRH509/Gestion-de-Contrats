@@ -17,6 +17,8 @@ import { Children, cloneElement, isValidElement, memo, useCallback, useEffect, u
 import "./contractsSpreadsheet.css";
 import { AutocompleteField, type AutocompleteItem } from "../../app/ui/AutocompleteField";
 import { Contract, Gender } from "../../data/types";
+import { identityDigits } from "../../data/contractIdentity";
+import { getContractFiscalYear } from "../../lib/contractDateFilters";
 import { parseMoney, formatFirstName, formatLastName } from "../../lib/format";
 import {
   formatNifInput,
@@ -41,6 +43,7 @@ import {
   useCreateContract,
   useUpdateContractComment,
   useUpdateContract,
+  useContractsList,
   useDeleteContract,
   useImportApplicantMatches,
   lookupNif
@@ -59,6 +62,9 @@ import { SpreadsheetRowMenu } from "./SpreadsheetRowMenu";
 import { TagBadge } from "./TagBadge";
 import { useDossiersList } from "../dossiers/dossiersApi";
 import { DossierSelectOptions } from "../dossiers/DossierSelectOptions";
+import { ContractDossierBanner } from "./ContractDossierBanner";
+import { ExistingContractActions } from "./ExistingContractActions";
+import { existingContractUpdate } from "./existingContractEdit";
 import {
   buildPositionSalaryItems,
   findFeaturedPositionSalaryItem,
@@ -144,6 +150,10 @@ const EMPTY_SUGGESTIONS: never[] = [];
 const STATUS_COLUMN_WIDTH = 30;
 const ACTIONS_COLUMN_WIDTH = 28;
 
+function duplicateStatus(contract: Contract, year: string) {
+  return { type: "blocked" as const, contract, year, message: `Un contrat existe déjà pour ${year}.` };
+}
+
 type SheetAutocompleteProps = Omit<React.ComponentProps<typeof AutocompleteField>, "items">;
 
 function AssignmentField({ address, institutions, ...props }: SheetAutocompleteProps & {
@@ -170,21 +180,22 @@ function SalaryField({ position, grid, checkSalary, ...props }: SheetAutocomplet
   return <AutocompleteField {...props} items={items} showAllOnFocus={items.length > 1} hasError={props.hasError || outsideGrid} />;
 }
 
-function SpreadsheetRow({ children, rowKey, columns, errors = {}, busy, ...props }: React.HTMLAttributes<HTMLDivElement> & {
+function SpreadsheetRow({ children, rowKey, columns, errors = {}, busy, locked, ...props }: React.HTMLAttributes<HTMLDivElement> & {
   rowKey: string;
   columns: SpreadsheetColumn[];
   errors?: SpreadsheetErrors;
   busy?: boolean;
+  locked?: boolean;
 }) {
   function decorate(child: React.ReactNode, index: number): React.ReactNode {
     if (!isValidElement<Record<string, unknown>>(child)) return child;
     const error = errors[columns[index].key];
     const description = error ? `sheet-error-${rowKey}-${index}` : undefined;
     if (child.type === "input" || child.type === "textarea") {
-      return cloneElement(child, { "aria-label": columns[index].label, "aria-invalid": Boolean(error) || undefined, "aria-describedby": description, disabled: busy });
+      return cloneElement(child, { "aria-label": columns[index].label, "aria-invalid": Boolean(error) || undefined, "aria-describedby": description, disabled: busy || (locked && index !== 0) });
     }
     if (child.type === AutocompleteField || child.type === AssignmentField || child.type === SalaryField) {
-      return cloneElement(child, { ariaLabel: columns[index].label, ariaDescribedBy: description, hasError: Boolean(error) || child.props.hasError, disabled: busy });
+      return cloneElement(child, { ariaLabel: columns[index].label, ariaDescribedBy: description, hasError: Boolean(error) || child.props.hasError, disabled: busy || (locked && index !== 0) });
     }
     if (child.props.children) return cloneElement(child, {}, Children.map(child.props.children as React.ReactNode, nested => decorate(nested, index)));
     return child;
@@ -194,6 +205,8 @@ function SpreadsheetRow({ children, rowKey, columns, errors = {}, busy, ...props
       {Children.toArray(children).map((child, index) => {
         const error = errors[columns[index].key];
         return <div key={columns[index].key} className={`contracts-sheet-cell ${error ? "has-error" : ""}`}
+          data-field={columns[index].key}
+          style={{ "--sheet-cell-bg": `var(--sheet-column-${index}, var(--sheet-row-bg))` } as React.CSSProperties}
           onClick={event => {
             if (!(event.target as HTMLElement).closest("input, textarea, button, [role=option]")) event.currentTarget.querySelector<HTMLElement>("[data-sheet-col]")?.focus();
           }}>
@@ -201,6 +214,19 @@ function SpreadsheetRow({ children, rowKey, columns, errors = {}, busy, ...props
           {error && <span id={`sheet-error-${rowKey}-${index}`} className="sheet-cell-error">{error}</span>}
         </div>;
       })}
+    </div>
+  );
+}
+
+function SheetRowMessages({ nif, error, children }: { nif: string; error?: string; children: React.ReactNode }) {
+  return (
+    <div className="sheet-row-messages">
+      {error && <div className="contracts-sheet-inline-error">
+        <span className="material-symbols-rounded" aria-hidden="true">error</span>
+        {error}
+      </div>}
+      <RestrictionWarning nif={nif} />
+      {children}
     </div>
   );
 }
@@ -488,10 +514,14 @@ function getExistingRowKey(contractId: string): string {
 type ContractsSpreadsheetViewProps = {
   workspaceId: string;
   userId: string;
+  dossierScope?: string;
+  initialDossierId?: string;
+  onDossierChange?: (id: string) => void;
   contracts: Contract[];
   isLoading: boolean;
   canDelete: boolean;
   canEdit?: boolean;
+  onEditingChange?: (value: boolean) => void;
   onPrintContract?: (contractId: string) => void;
   showToolbar?: boolean;
   controls?: React.ReactNode;
@@ -566,10 +596,14 @@ function normalizeDraft(draft: SpreadsheetDraft): SpreadsheetDraft {
 export function ContractsSpreadsheetView({
   workspaceId,
   userId,
+  dossierScope = "",
+  initialDossierId,
+  onDossierChange,
   contracts,
   isLoading,
   canDelete,
   canEdit = false,
+  onEditingChange,
   onPrintContract,
   showToolbar = true,
   controls,
@@ -589,10 +623,7 @@ export function ContractsSpreadsheetView({
   const salaryGrid = entries.length ? entries : EMPTY_SUGGESTIONS;
   const allPositions = useMemo(() => gridPositions(salaryGrid), [salaryGrid]);
   const { data: allInstitutions = EMPTY_SUGGESTIONS } = useInstitutions(workspaceId);
-  const unsavedDraftKey = useMemo(
-    () => spreadsheetDraftKey(workspaceId, userId),
-    [workspaceId, userId]
-  );
+  const unsavedDraftKey = spreadsheetDraftKey(workspaceId, userId, dossierScope);
   const draftHydratedRef = useRef(false);
   const preferencesKey = `${unsavedDraftKey}:preferences`;
   const preferences = useMemo(() => loadDraftValue<Partial<SpreadsheetPreferences>>(preferencesKey) ?? {}, [preferencesKey]);
@@ -642,23 +673,48 @@ export function ContractsSpreadsheetView({
   const [newRowErrors, setNewRowErrors] = useState<Record<string, string>>({});
 
   // ── Per-row NIF status for new rows ────────────────────────────────────────
-  type NifRowStatus = {
-    type: "blocked" | "renewal" | "ok";
-    message: string;
-  };
+  type NifRowStatus = ReturnType<typeof duplicateStatus> | { type: "renewal"; message: string };
   const [nifCheckingRows, setNifCheckingRows] = useState<Record<string, boolean>>({});
-  const [nifStatusByRow, setNifStatusByRow] = useState<Record<string, NifRowStatus>>({});
+  const [nifLookups, setNifStatusByRow] = useState<Record<string, NifRowStatus>>({});
+  // Keep edits separate from the new row, including its clipboard and undo state.
+  const [inlineEdit, setInlineEdit] = useState<{
+    rowId: string;
+    contract: Contract;
+    draft: SpreadsheetDraft;
+    errors?: SpreadsheetErrors;
+    initialPhone?: string;
+  } | null>(null);
+  const editing = !!inlineEdit;
+  useEffect(() => { onEditingChange?.(editing); }, [onEditingChange, editing]);
 
   const { data: dossiers = [] } = useDossiersList(workspaceId);
 
-  const [useDefaultDossier, setUseDefaultDossier] = useState(preferences.useDefaultDossier ?? false);
-  const [defaultDossierId, setDefaultDossierId] = useState<string>(preferences.defaultDossierId ?? "");
+  const [useDefaultDossier, setUseDefaultDossier] = useState(
+    initialDossierId === undefined ? preferences.useDefaultDossier ?? false : Boolean(initialDossierId)
+  );
+  const [defaultDossierId, setDefaultDossierId] = useState(initialDossierId || preferences.defaultDossierId || "");
+  const activeDossierId = useDefaultDossier ? defaultDossierId : "";
+  const activeDossier = dossiers.find(dossier => dossier.id === activeDossierId);
+  const recentDossierId = dossierScope && activeDossierId;
 
   const [useDefaultDuration, setUseDefaultDuration] = useState(preferences.useDefaultDuration ?? false);
   const [defaultDuration, setDefaultDuration] = useState<number>(() => {
     const last = getLastChoice("durationMonths");
     return preferences.defaultDuration ?? (last ? parseInt(last, 10) : 12);
   });
+
+  // The directory can arrive after the sheet. Apply the folder duration once,
+  // leaving subsequent manual overrides intact when the directory refreshes.
+  const appliedDossier = useRef(preferences.useDefaultDossier ? preferences.defaultDossierId : "");
+  useEffect(() => {
+    if (!activeDossier || activeDossier.id === appliedDossier.current) return;
+    appliedDossier.current = activeDossier.id;
+    const duration = activeDossier.defaultDurationMonths;
+    if (duration && duration >= 1 && duration <= 60) {
+      setDefaultDuration(duration);
+      setUseDefaultDuration(true);
+    }
+  }, [activeDossier]);
 
   const [useDefaultAddress, setUseDefaultAddress] = useState(preferences.useDefaultAddress ?? false);
   const [defaultAddress, setDefaultAddress] = useState<string>(() => preferences.defaultAddress ?? (getLastChoice("address") || ""));
@@ -732,6 +788,33 @@ export function ContractsSpreadsheetView({
   const [createdContractIds, setCreatedContractIds] = useState<string[]>([]);
   const correctionItems = useMemo(() => pendingSync.filter(isCorrectionQueued), [pendingSync]);
   const cachedContracts = useMemo(() => readCachedContracts({ workspaceId, all: true }).items, [workspaceId, pendingSync, contracts, createdContractIds]);
+  // Pasted and restored rows bypass input events. Check them against the same
+  // workspace snapshot without running autofill over the user's draft.
+  const fiscalYear = getStoredFiscalYear();
+  const hasCompleteNif = newRows.some(row => identityDigits(row.draft.nif).length === 10);
+  const { data: localContracts } = useContractsList(
+    { workspaceId, all: true, fiscalYear, sort: "createdAt_desc" },
+    { enabled: !cloudEnabled && hasCompleteNif }
+  );
+  const candidates = cloudEnabled ? cachedContracts : localContracts?.items;
+  const duplicatesByNif = useMemo(() => {
+    const index = new Map<string, Contract>();
+    if (candidates && hasCompleteNif) {
+      for (const contract of candidates) {
+        if (contract.workspaceId !== workspaceId || getContractFiscalYear(contract) !== fiscalYear) continue;
+        const nif = identityDigits(contract.nif || contract.applicantId);
+        if (nif.length === 10 && !index.has(nif)) index.set(nif, contract);
+      }
+    }
+    return index;
+  }, [candidates, workspaceId, fiscalYear, hasCompleteNif]);
+  const nifStatusByRow: Record<string, NifRowStatus> = {};
+  for (const row of newRows) {
+    const status = nifLookups[row.id];
+    const contract = duplicatesByNif.get(identityDigits(row.draft.nif));
+    if (contract) nifStatusByRow[row.id] = duplicateStatus(contract, fiscalYear);
+    else if (status && (status.type !== "blocked" || status.year === fiscalYear)) nifStatusByRow[row.id] = status;
+  }
   const correctionDrafts = returnedContractIds.length ? draftById : undefined;
   const savingCorrections = returnedContractIds.length ? savingRows : undefined;
   const hasUnsavedCorrection = useCallback((contract: Contract) => {
@@ -746,9 +829,10 @@ export function ContractsSpreadsheetView({
       if (pendingIds.has(contract.id) || createdContractIds.includes(contract.id) || hasUnsavedCorrection(contract) || correctionItems.some(item => isContractCorrection(item, contract, userId))) rows.set(contract.id, contract);
     }
     return [...rows.values()]
+      .filter(contract => !recentDossierId || contract.dossierId === recentDossierId)
       .filter(contract => contract.workspaceId === workspaceId && (contract.createdBy === userId || hasUnsavedCorrection(contract) || correctionItems.some(item => isContractCorrection(item, contract, userId))) && !contract.deletedAt)
       .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
-  }, [contracts, cachedContracts, createdContractIds, pendingSync, correctionItems, workspaceId, userId, hasUnsavedCorrection]);
+  }, [contracts, cachedContracts, createdContractIds, pendingSync, correctionItems, workspaceId, userId, hasUnsavedCorrection, recentDossierId]);
 
   const correctionContracts = useMemo(() => visibleContracts.filter(contract =>
     hasUnsavedCorrection(contract) || correctionItems.some(item => isContractCorrection(item, contract, userId))
@@ -768,7 +852,10 @@ export function ContractsSpreadsheetView({
     [visibleContracts]
   );
 
-  const applicantNifs = useMemo(() => visibleContracts.map(contract => contract.nif || contract.applicantId || "").filter(Boolean), [visibleContracts]);
+  const applicantNifs = useMemo(() => [
+    ...visibleContracts.map(contract => contract.nif || contract.applicantId || "").filter(Boolean),
+    ...newRows.map(row => row.draft.nif).filter(nif => identityDigits(nif).length === 10)
+  ], [visibleContracts, newRows]);
   const applicantNinus = useMemo(() => visibleContracts.map(contract => contract.ninu || "").filter(Boolean), [visibleContracts]);
   const { data: matchedApplicants } = useImportApplicantMatches(workspaceId, applicantNifs, applicantNinus,
     phoneVisible || Object.values(draftById).some(draft => draft.phone !== undefined));
@@ -912,7 +999,7 @@ export function ContractsSpreadsheetView({
     comment: useDefaultComment ? defaultComment : "",
     durationMonths: useDefaultDuration ? String(defaultDuration) : ""
   };
-  const previousDefaults = useRef(activeDefaults);
+  const previousDefaults = useRef({ ...activeDefaults, durationMonths: "" });
   useEffect(() => {
     const previous = previousDefaults.current;
     const next = {
@@ -1058,7 +1145,7 @@ export function ContractsSpreadsheetView({
   }
 
   function restoreHistory(redo: boolean) {
-    if (sheetBusy || creatingRowIdsRef.current.size) return;
+    if (editing || sheetBusy || creatingRowIdsRef.current.size) return;
     const edit = redo ? history.current.redo() : history.current.undo();
     if (!edit) return;
     editSession.current++;
@@ -1118,6 +1205,7 @@ export function ContractsSpreadsheetView({
       const keys = isNew ? newRowsRef.current.map(row => getNewRowKey(row.id)) : visibleContracts.map(contract => getExistingRowKey(contract.id));
       const start = keys.indexOf(rowKey);
       if (start < 0) return;
+      if (inlineEdit && keys.slice(start, start + matrix.length).includes(getNewRowKey(inlineEdit.rowId))) return;
       if (!isNew && start + matrix.length > keys.length) throw new Error("Le collage dépasse les contrats affichés. Collez les nouveaux contrats dans les lignes de saisie.");
       const changes = matrix.map((cells, offset): SpreadsheetChange => {
         const key = keys[start + offset] ?? getNewRowKey(createNewRow().id);
@@ -1214,19 +1302,19 @@ export function ContractsSpreadsheetView({
     markStaged(changes.map(change => change.rowKey));
   }
   function disableDefaults() {
-    setUseDefaultDossier(false);
+    toggleDefaultDossier(false);
     setUseDefaultDuration(false);
     setUseDefaultAddress(false);
     setUseDefaultAssignment(false);
     setUseDefaultComment(false);
   }
+  function toggleDefaultDossier(enabled: boolean) {
+    setUseDefaultDossier(enabled);
+    onDossierChange?.(enabled ? defaultDossierId : "");
+  }
   function chooseDefaultDossier(id: string) {
     setDefaultDossierId(id);
-    const duration = dossiers.find(dossier => dossier.id === id)?.defaultDurationMonths;
-    if (duration && duration >= 1 && duration <= 60) {
-      setDefaultDuration(duration);
-      setUseDefaultDuration(true);
-    }
+    onDossierChange?.(id);
   }
 
   function buildResetDraft(durationValue?: string): SpreadsheetDraft {
@@ -1414,6 +1502,14 @@ export function ContractsSpreadsheetView({
   }
 
   function setNewField(rowId: string, key: SpreadsheetFieldKey, value: string) {
+    if (inlineEdit?.rowId === rowId) {
+      setInlineEdit(current => current?.rowId === rowId
+        ? { ...current, draft: editedDraft(current.draft, key, value), errors: undefined }
+        : current);
+      setNewRowErrors(previous => ({ ...previous, [rowId]: "" }));
+      return;
+    }
+    if (nifStatusByRow[rowId]?.type === "blocked" && key !== "nif") return;
     const row = newRowsRef.current.find(item => item.id === rowId);
     if (!row) return;
     const next = editedDraft(row.draft, key, value);
@@ -1458,8 +1554,9 @@ export function ContractsSpreadsheetView({
       const { identification, contracts: matches } = await lookupNif(nifFormatted, workspaceId);
       if (!stillCurrent()) return;
       const fiscalYear = getStoredFiscalYear();
-      if (matches.some(contract => contract.annee_fiscale === fiscalYear)) {
-        setNifStatusByRow(previous => ({ ...previous, [rowId]: { type: "blocked", message: `Un contrat existe déjà pour ${fiscalYear}.` } }));
+      const duplicate = matches.find(contract => contract.annee_fiscale === fiscalYear);
+      if (duplicate) {
+        setNifStatusByRow(previous => ({ ...previous, [rowId]: duplicateStatus(duplicate.contract, fiscalYear) }));
         return;
       }
       const row = newRowsRef.current.find(item => item.id === rowId)!;
@@ -1620,6 +1717,41 @@ export function ContractsSpreadsheetView({
     }
   }
 
+  async function saveInlineEdit() {
+    if (!inlineEdit || !canEdit || !userId || inlineEdit.contract.workspaceId !== workspaceId) return;
+    const { rowId, draft, contract, initialPhone } = inlineEdit;
+    if (creatingRowIdsRef.current.has(rowId)) return;
+    const errors = spreadsheetErrors(draft);
+    const first = visibleColumns.findIndex(column => errors[column.key]);
+    if (first >= 0) {
+      setInlineEdit({ ...inlineEdit, errors });
+      focusNewRowCell(rowId, first);
+      return;
+    }
+    creatingRowIdsRef.current.add(rowId);
+    setCreatingRows(previous => ({ ...previous, [rowId]: true }));
+    try {
+      const update = await existingContractUpdate(contract, {
+        ...draft, salaryNumber: normalizePastedValue("salaryNumber", draft.salaryNumber),
+        durationMonths: Number(draft.durationMonths)
+      }, draft.phone !== initialPhone ? draft.phone : undefined);
+      if (update) await updateContract.mutateAsync(update);
+      setInlineEdit(null);
+      const key = getNewRowKey(rowId);
+      // Resume the original entry without leaving a second saveable copy of this NIF.
+      const source = newRowsRef.current.find(row => row.id === rowId);
+      if (source) applyChanges([{ rowKey: key, before: source.draft, after: { ...source.draft, nif: "" } }]);
+      forgetHistory(key);
+      setValidatedRows(previous => { const next = new Set(previous); next.delete(key); return next; });
+      window.requestAnimationFrame(() => focusNewRowCell(rowId, 0));
+    } catch (error) {
+      setNewRowErrors(previous => ({ ...previous, [rowId]: error instanceof Error ? error.message : "Impossible de modifier le contrat." }));
+    } finally {
+      creatingRowIdsRef.current.delete(rowId);
+      setCreatingRows(previous => ({ ...previous, [rowId]: false }));
+    }
+  }
+
   async function maybeCreateFromNewRow(
     rowId: string,
     draftOverride: Partial<SpreadsheetDraft> = {},
@@ -1629,6 +1761,7 @@ export function ContractsSpreadsheetView({
       !workspaceId ||
       !userId ||
       creatingRowIdsRef.current.has(rowId) ||
+      inlineEdit?.rowId === rowId ||
       nifCheckingRows[rowId] ||
       nifStatusByRow[rowId]?.type === "blocked"
     ) return;
@@ -1648,6 +1781,10 @@ export function ContractsSpreadsheetView({
     }
 
     if (!validateRow(getNewRowKey(rowId), { ...row.draft, ...draftOverride })) return false;
+    if (activeDossierId && !activeDossier) {
+      setNewRowErrors(prev => ({ ...prev, [rowId]: "Ce dossier n’est plus disponible." }));
+      return false;
+    }
 
     creatingRowIdsRef.current.add(rowId);
     setCreatingRows((prev) => ({ ...prev, [rowId]: true }));
@@ -1660,8 +1797,10 @@ export function ContractsSpreadsheetView({
 
     try {
       const matches = await lookupNif(candidate.nif, workspaceId);
-      if (matches.contracts.some(contract => contract.annee_fiscale === getStoredFiscalYear())) {
-        setNifStatusByRow(previous => ({ ...previous, [rowId]: { type: "blocked", message: `Un contrat existe déjà pour ${getStoredFiscalYear()}.` } }));
+      const year = getStoredFiscalYear();
+      const duplicate = matches.contracts.find(contract => contract.annee_fiscale === year);
+      if (duplicate) {
+        setNifStatusByRow(previous => ({ ...previous, [rowId]: duplicateStatus(duplicate.contract, year) }));
         window.requestAnimationFrame(() => focusNewRowCell(rowId, 0));
         return false;
       }
@@ -1698,7 +1837,7 @@ export function ContractsSpreadsheetView({
         workspaceId,
         createdBy: userId,
         applicantId: applicant.id,
-        dossierId: useDefaultDossier ? (defaultDossierId || null) : null,
+        dossierId: activeDossierId || null,
         status: "saisie",
         gender: candidate.gender as Gender,
         firstName: formattedFirstName,
@@ -1818,6 +1957,8 @@ export function ContractsSpreadsheetView({
           contract={options.contract} pending={pendingSync} online={navigator.onLine} cloudEnabled={cloudEnabled}
           onRetry={syncSupabaseOutbox}
         /> : <span aria-hidden="true" className={`material-symbols-rounded contracts-sheet-state-status-icon ${syncState === "saving" ? "is-spinning" : ""}`}>{status.icon}</span>}
+        {Boolean(options.alertsCount) && <span className="material-symbols-rounded sheet-alert-mark" role="img"
+          aria-label={alertsMenuLabel(options.alertsCount)} title={alertsMenuLabel(options.alertsCount)}>warning</span>}
       </div>
       <SpreadsheetRowMenu rowKey={rowKey} hasComment={options.hasComment} actions={actions}>
         {cloudEnabled && options.contract && <DiscardContractSyncButton contract={options.contract} pending={pendingSync} online={navigator.onLine} menuItem />}
@@ -1915,10 +2056,10 @@ export function ContractsSpreadsheetView({
               errors={{ ...syncFieldErrors(contract, draft), ...fieldErrors(rowKey, draft) }}
               events={existingCellEvents}
             />
+            <SheetRowMessages nif={draft.nif} error={rowError}>
+              <ContractMandateAlert contract={{ ...contract, durationMonths: Number(draft.durationMonths.trim() || 12) }} minister={findContractMinister(contract, ministerRegistry)} />
+            </SheetRowMessages>
           </div>
-          {rowError ? <div className="contracts-sheet-inline-error">{rowError}</div> : null}
-          <RestrictionWarning nif={draft.nif} />
-          <ContractMandateAlert contract={{ ...contract, durationMonths: Number(draft.durationMonths.trim() || 12) }} minister={findContractMinister(contract, ministerRegistry)} />
           {contract.tags && contract.tags.length > 0 && (
             <div style={{
               display: "flex", gap: "4px", flexWrap: "wrap",
@@ -1958,7 +2099,7 @@ export function ContractsSpreadsheetView({
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setActiveColumn(null);
       }}
       onKeyDownCapture={event => {
-        if (!(event.target as HTMLElement).dataset.sheetRow || !(event.ctrlKey || event.metaKey) || event.altKey) return;
+        if (editing || !(event.target as HTMLElement).dataset.sheetRow || !(event.ctrlKey || event.metaKey) || event.altKey) return;
         if (event.key.toLowerCase() === "z" || event.key.toLowerCase() === "y") {
           event.preventDefault();
           event.stopPropagation();
@@ -1966,6 +2107,7 @@ export function ContractsSpreadsheetView({
         }
       }}
       style={{
+        "--entry-width": `${sheetViewportWidth / effectiveZoom}px`,
         "--sheet-state-width": `${STATUS_COLUMN_WIDTH}px`,
         "--sheet-actions-width": `${ACTIONS_COLUMN_WIDTH}px`,
         "--sheet-nif-left": `${STATUS_COLUMN_WIDTH + ACTIONS_COLUMN_WIDTH}px`,
@@ -1973,18 +2115,21 @@ export function ContractsSpreadsheetView({
         "--sheet-last-name-left": `${STATUS_COLUMN_WIDTH + ACTIONS_COLUMN_WIDTH + columnWidths.nif + columnWidths.firstName}px`
       } as React.CSSProperties}
     >
+      {activeDossier && <ContractDossierBanner dossier={activeDossier} dossiers={dossiers} />}
       <div className="sheet-edit-toolbar" role="toolbar" aria-label="Actions du tableur">
         <div className="sheet-edit-actions">
-          <button type="button" className="icon-btn" aria-label="Annuler la saisie" title="Annuler (Ctrl/⌘ Z)" disabled={!history.current.past.length || sheetBusy} onMouseDown={event => event.preventDefault()} onClick={() => restoreHistory(false)}>
-            <span className="material-symbols-rounded" aria-hidden="true">undo</span>
-          </button>
-          <button type="button" className="icon-btn" aria-label="Rétablir la saisie" title="Rétablir (Ctrl/⌘ Maj Z)" disabled={!history.current.future.length || sheetBusy} onMouseDown={event => event.preventDefault()} onClick={() => restoreHistory(true)}>
-            <span className="material-symbols-rounded" aria-hidden="true">redo</span>
-          </button>
-          <button type="button" className="btn btn-outline" onMouseDown={event => event.preventDefault()} onClick={() => insertNewRowAfter(newRowsRef.current[newRowsRef.current.length - 1].id)} disabled={sheetBusy}>
+          <div className="sheet-edit-history">
+            <button type="button" className="icon-btn" aria-label="Annuler la saisie" title="Annuler (Ctrl/⌘ Z)" disabled={editing || !history.current.past.length || sheetBusy} onMouseDown={event => event.preventDefault()} onClick={() => restoreHistory(false)}>
+              <span className="material-symbols-rounded" aria-hidden="true">undo</span>
+            </button>
+            <button type="button" className="icon-btn" aria-label="Rétablir la saisie" title="Rétablir (Ctrl/⌘ Maj Z)" disabled={editing || !history.current.future.length || sheetBusy} onMouseDown={event => event.preventDefault()} onClick={() => restoreHistory(true)}>
+              <span className="material-symbols-rounded" aria-hidden="true">redo</span>
+            </button>
+          </div>
+          <button type="button" className="btn btn-primary" onMouseDown={event => event.preventDefault()} onClick={() => insertNewRowAfter(newRowsRef.current[newRowsRef.current.length - 1].id)} disabled={sheetBusy}>
             <span className="material-symbols-rounded" aria-hidden="true">add</span>Ligne
           </button>
-          {pastedCount > 0 && <button type="button" className="btn btn-primary" onMouseDown={event => event.preventDefault()} onClick={() => void savePastedRows()} disabled={sheetBusy || Object.values(nifCheckingRows).some(Boolean)}>
+          {pastedCount > 0 && <button type="button" className="btn btn-primary" onMouseDown={event => event.preventDefault()} onClick={() => void savePastedRows()} disabled={editing || sheetBusy || Object.values(nifCheckingRows).some(Boolean)}>
             <span className="material-symbols-rounded" aria-hidden="true">check</span>Enregistrer les lignes collées ({pastedCount})
           </button>}
           {showToolbar && <button type="button" className={`btn btn-outline ${defaultsOpen ? "active" : ""}`} aria-label="Valeurs par défaut" aria-expanded={defaultsOpen} aria-controls="sheet-defaults" onMouseDown={event => event.preventDefault()} onClick={() => setDefaultsOpen(open => !open)}>
@@ -2000,7 +2145,7 @@ export function ContractsSpreadsheetView({
             <div className={`sheet-default-field ${useDefaultDossier ? "is-active" : ""}`}>
               <label className="sheet-default-toggle">
                 <span className="material-symbols-rounded" aria-hidden="true">folder</span><span>Dossier</span>
-                <input type="checkbox" role="switch" aria-label="Activer dossier par défaut" checked={useDefaultDossier} disabled={sheetBusy} onChange={event => setUseDefaultDossier(event.target.checked)} />
+                <input type="checkbox" role="switch" aria-label="Activer dossier par défaut" checked={useDefaultDossier} disabled={sheetBusy} onChange={event => toggleDefaultDossier(event.target.checked)} />
               </label>
               <select aria-label="Dossier par défaut" className="select defaults-select" disabled={!useDefaultDossier || sheetBusy} value={defaultDossierId} onChange={event => chooseDefaultDossier(event.target.value)}><DossierSelectOptions dossiers={dossiers} /></select>
             </div>
@@ -2044,7 +2189,9 @@ export function ContractsSpreadsheetView({
           className="contracts-sheet-grid"
           style={{
             width: `${sheetGridWidth}px`,
-            zoom: effectiveZoom
+            zoom: effectiveZoom,
+            // Let memoized rows follow the header without re-rendering their inputs on focus.
+            ...(activeColumn === null ? {} : { [`--sheet-column-${activeColumn}`]: "var(--sheet-column-tint)" })
           } as React.CSSProperties}
         >
           <div className="contracts-sheet-header-shell">
@@ -2054,7 +2201,7 @@ export function ContractsSpreadsheetView({
             <div className="contracts-sheet-menu-head" aria-hidden="true" />
             <div className="contracts-sheet-header" style={{ gridTemplateColumns }}>
               {visibleColumns.map((column, index) => (
-                <div key={column.key} className={`contracts-sheet-head-cell${activeColumn === index ? " is-active-column" : ""}`}>
+                <div key={column.key} data-field={column.key} className={`contracts-sheet-head-cell${activeColumn === index ? " is-active-column" : ""}`}>
                   <span>{column.label}</span>
                   <button
                     type="button"
@@ -2075,14 +2222,21 @@ export function ContractsSpreadsheetView({
             </div>
           </div>
 
-          {newRows.map((row) => {
-            const rowKey = getNewRowKey(row.id);
+          {newRows.map(source => {
+            const rowKey = getNewRowKey(source.id);
+            const nifStatus = nifStatusByRow[source.id];
+            const edit = inlineEdit?.rowId === source.id ? inlineEdit : null;
+            const duplicate = edit?.contract ?? (nifStatus?.type === "blocked" ? nifStatus.contract : undefined);
+            const isBlocked = !!edit || nifStatus?.type === "blocked";
+            const saved = duplicate && toDraft(duplicate);
+            const row = { ...source, draft: edit
+              ? { ...edit.draft, phone: edit.draft.phone ?? saved?.phone }
+              : saved ? { ...saved, nif: source.draft.nif } : source.draft };
+            const errors = edit?.errors ?? (duplicate ? {} : fieldErrors(rowKey, row.draft));
             const rowError = newRowErrors[row.id];
             const creating = Boolean(creatingRows[row.id]);
             const hasValues = !isDraftEmpty(normalizeDraft(row.draft));
             const nifChecking = Boolean(nifCheckingRows[row.id]);
-            const nifStatus = nifStatusByRow[row.id] ?? null;
-            const isBlocked = nifStatus?.type === "blocked";
 
             let syncState: SyncState = "empty";
             let label = "Vide";
@@ -2090,35 +2244,54 @@ export function ContractsSpreadsheetView({
             if (creating) {
                syncState = "saving";
                label = "Enregistrement en cours...";
-            } else if (rowError || Object.keys(fieldErrors(rowKey, row.draft)).length) {
+            } else if (rowError || Object.keys(errors).length) {
                syncState = "error";
-               label = rowError || Object.values(fieldErrors(rowKey, row.draft))[0] || "Erreur de saisie";
+               label = rowError || Object.values(errors)[0] || "Erreur de saisie";
+            } else if (duplicate && !edit) {
+               syncState = "saved";
+               label = "Contrat existant";
             } else if (hasValues) {
                syncState = "unsaved";
                label = "Non synchronisé";
             }
 
             return (
-              <div key={row.id} className="contracts-sheet-row-wrap">
+              <div key={row.id} className={`contracts-sheet-row-wrap${duplicate ? " is-existing-entry" : ""}${edit ? " is-entry-editing" : ""}`}>
+                {duplicate && <ExistingContractActions
+                  contract={duplicate}
+                  editing={!!edit}
+                  busy={creating || nifChecking || (editing && !edit)}
+                  onEdit={canEdit ? () => {
+                    setNewRowErrors(previous => ({ ...previous, [row.id]: "" }));
+                    setInlineEdit({ rowId: row.id, contract: duplicate, draft: row.draft, initialPhone: row.draft.phone });
+                  } : undefined}
+                  onCancel={() => {
+                    setInlineEdit(null);
+                    setNewRowErrors(previous => ({ ...previous, [row.id]: "" }));
+                    window.requestAnimationFrame(() => focusNewRowCell(row.id, 0));
+                  }}
+                  onSave={() => void saveInlineEdit()}
+                />}
                 <div className={`contracts-sheet-row-shell ${creating ? "is-saving" : ""}`}>
                   {renderRowStatusIcon(rowKey, syncState, label, {
                     hasComment: Boolean(row.draft.comment.trim()),
                     alertsCount: contractAlertCount(row.draft),
-                    onAlertsClick: !creating ? () => setAlertsRowId(row.id) : undefined,
-                    onCommentClick: () => setNewRowComment({ id: row.id, value: newRowComments(row.draft.comment) }),
+                    onAlertsClick: !isBlocked && !creating ? () => setAlertsRowId(row.id) : undefined,
+                    onCommentClick: isBlocked ? undefined : () => setNewRowComment({ id: row.id, value: newRowComments(row.draft.comment) }),
                     onAddClick: !hasValues && !creating ? () => insertNewRowAfter(row.id) : undefined,
                     addLabel: "Ajouter une ligne en dessous",
                     onSaveClick: hasValues && !creating && !nifChecking && !isBlocked
                       ? () => { void maybeCreateFromNewRow(row.id); }
                       : undefined,
                     saveLabel: "Valider et enregistrer cette ligne",
-                    onDeleteClick: hasValues && !creating ? () => clearNewRow(row.id) : undefined,
+                    onDeleteClick: hasValues && !creating && !duplicate ? () => clearNewRow(row.id) : undefined,
                     deleteLabel: "Effacer cette ligne"
                   })}
                   <SpreadsheetRow
                     rowKey={rowKey}
                     columns={visibleColumns}
-                    errors={fieldErrors(rowKey, row.draft)}
+                    errors={errors}
+                    locked={isBlocked && !edit}
                     busy={creating}
                     className={`contracts-sheet-row contracts-sheet-row-new ${creating ? "is-saving" : ""}`}
                     style={{ gridTemplateColumns }}
@@ -2129,7 +2302,7 @@ export function ContractsSpreadsheetView({
                         data-sheet-row={rowKey}
                         data-sheet-col={0}
                         className="input contracts-sheet-input"
-                        style={{ "--sheet-input-trailing-space": (nifChecking || nifStatus) ? "32px" : "10px" } as React.CSSProperties}
+                        style={{ "--sheet-input-trailing-space": (nifChecking || nifStatus?.type === "renewal") ? "32px" : "10px" } as React.CSSProperties}
                         value={row.draft.nif}
                         placeholder="000-000-000-0"
                         onBeforeInput={(event) => prepareNifDigitOverwrite(event.currentTarget, (event.nativeEvent as InputEvent).data)}
@@ -2137,6 +2310,7 @@ export function ContractsSpreadsheetView({
                           const wasComplete = row.draft.nif.replace(/\D/g, "").length === 10;
                           const formatted = formatNifInputElement(event.currentTarget);
                           setNewField(row.id, "nif", formatted);
+                          if (edit) return;
                           if (!wasComplete) checkAutoNext(row.id, 0, "nif", formatted);
                           const digits = formatted.replace(/\D/g, "");
                           if (digits.length === 10) {
@@ -2160,14 +2334,6 @@ export function ContractsSpreadsheetView({
                             title={nifStatus.message}
                             style={{ fontSize: "16px", color: "#ca8a04", cursor: "default" }}
                           >autorenew</span>
-                        )}
-                        {/* Blocked badge */}
-                        {!nifChecking && nifStatus?.type === "blocked" && (
-                          <span
-                            className="material-symbols-rounded"
-                            title={nifStatus.message}
-                            style={{ fontSize: "16px", color: "#dc2626", cursor: "default" }}
-                          >block</span>
                         )}
                       </div>
                     </div>
@@ -2305,22 +2471,16 @@ export function ContractsSpreadsheetView({
                       }}
                     />}
                   </SpreadsheetRow>
+                  <SheetRowMessages nif={row.draft.nif} error={rowError}>
+                    {hasValues && <ContractMandateAlert contract={{ workspaceId, durationMonths: Number(row.draft.durationMonths.trim() || 12), annee_fiscale: getStoredFiscalYear() }} minister={currentMinister} />}
+                    {nifStatus?.type === "renewal" && (
+                      <div className="sheet-renewal">
+                        <span className="material-symbols-rounded" aria-hidden="true">autorenew</span>
+                        {nifStatus.message}
+                      </div>
+                    )}
+                  </SheetRowMessages>
                 </div>
-                {rowError ? <div className="contracts-sheet-inline-error">{rowError}</div> : null}
-                <RestrictionWarning nif={row.draft.nif} />
-                {hasValues && <ContractMandateAlert contract={{ workspaceId, durationMonths: Number(row.draft.durationMonths.trim() || 12), annee_fiscale: getStoredFiscalYear() }} minister={currentMinister} />}
-                {nifStatus?.type === "renewal" && (
-                  <div style={{
-                    display: "flex", alignItems: "center", gap: "6px",
-                    padding: "3px 8px", fontSize: "11px",
-                    color: "#92400e", background: "rgba(234,179,8,0.08)",
-                    borderLeft: "2px solid #ca8a04"
-                  }}>
-                    <span className="material-symbols-rounded" style={{ fontSize: "13px" }}>autorenew</span>
-                    {nifStatus.message}
-                  </div>
-                )}
-
               </div>
             );
           })}
@@ -2329,6 +2489,7 @@ export function ContractsSpreadsheetView({
 
           <button type="button" className="contracts-sheet-divider sheet-recent-toggle" aria-expanded={recentOpen} aria-controls="sheet-recent-contracts" onClick={() => setRecentOpen(open => !open)}>
             <span className="material-symbols-rounded" aria-hidden="true">{recentOpen ? "expand_more" : "chevron_right"}</span>
+            <span className="material-symbols-rounded" aria-hidden="true">history</span>
             <strong>Contrats récents</strong><span>{recentContracts.length}</span>
           </button>
           <div id="sheet-recent-contracts" hidden={!recentOpen}>

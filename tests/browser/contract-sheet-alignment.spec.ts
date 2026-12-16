@@ -106,6 +106,45 @@ async function expectAlignedSheet(page: Page, fits = false) {
   if (fits) expect(alignment.overflow).toBeLessThanOrEqual(1);
 }
 
+test('le tableur réduit le menu sur ordinateur et le rouvre à la largeur choisie en sortant', async ({ page }) => {
+  await page.route('**/*.supabase.co/**', route => route.abort('internetdisconnected'));
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'onLine', { get: () => false });
+    localStorage.setItem('contribution_auth', JSON.stringify({ id: 'sheet-menu', username: 'admin', name: 'Test',
+      workspaceId: 'workspace_default', role: 'admin', taskSessionToken: 'fixture' }));
+    localStorage.setItem('contribution_last_activity', String(Date.now()));
+    localStorage.setItem('new_contract_entry_mode', 'sheet');
+    localStorage.setItem('sidebar-width', '318');
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('http://127.0.0.1:5179/app/contrats/nouveau');
+  const sidebar = page.locator('.sidebar');
+  const sheet = page.locator('.contracts-data-sheet');
+  await expect(sheet).toBeVisible();
+  await expect(sidebar).toHaveClass(/collapsed/);
+  await expect(sidebar).toHaveCSS('width', '76px');
+  expect(await page.evaluate(() => localStorage.getItem('sidebar-collapsed'))).not.toBe('true');
+  await sidebar.getByTitle('Afficher le menu').click();
+  await expect(sidebar).toHaveCSS('width', '318px');
+  await sidebar.getByTitle('Réduire le menu').click();
+  await expect(sidebar).toHaveClass(/collapsed/);
+  await page.getByRole('button', { name: /Formulaire/ }).click();
+  await expect(sidebar).toHaveCSS('width', '318px');
+  await page.getByRole('button', { name: /Tableur/ }).click();
+  await expect(sidebar).toHaveClass(/collapsed/);
+  await sidebar.getByRole('link', { name: 'Contrats', exact: true }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect(sidebar).toHaveCSS('width', '318px');
+  await page.goBack();
+  await expect(sheet).toBeVisible();
+  await expect(sidebar).toHaveClass(/collapsed/);
+  await page.setViewportSize({ width: 768, height: 844 });
+  await expect(sidebar).not.toHaveClass(/collapsed/);
+  await expect(sidebar).toHaveCSS('width', '768px');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(sidebar).toHaveClass(/collapsed/);
+});
+
 test('contract spreadsheet aligns headers, cells and row actions across zoom and fullscreen', async ({page}) => {
   page.setDefaultTimeout(10000);
   const now = new Date().toISOString();
@@ -122,6 +161,9 @@ test('contract spreadsheet aligns headers, cells and row actions across zoom and
     const path = new URL(route.request().url()).pathname;
     let body: unknown = [];
     if (path.endsWith('/app_users')) body={role:'admin'};
+    if (path.endsWith('/read_restriction_snapshot')) body = { revision: 'sheet-1', rows: [
+      { nif: '123-456-789-1', firstName: people[1].first, lastName: people[1].last, category: 'Dossier incomplet' }
+    ] };
     if (path.endsWith('/identification')) body=people.map((person,index) => ({nif:`123456789${index}`,workspace_id:'workspace_default',prenom:person.first,nom:person.last,sexe:'Femme',adresse:person.address,telephone:`+509 37 00 00 0${index}`,created_at:now,updated_at:now,deleted_at:null}));
     if (path.endsWith('/contrat')) body=people.map((person,index) => ({id_contrat:person.id,nif:`123456789${index}`,workspace_id:'workspace_default',status:'saisie',duree_contrat:6,annee_fiscale:'2025-2026',salaire_en_chiffre:35000,titre:person.position,lieu_affectation:person.assignment,created_by:'sheet-layout-user',created_at:now,updated_at:now,deleted_at:null,contract_tags:[],identification:{nif:`123456789${index}`,prenom:person.first,nom:person.last,sexe:'Femme',adresse:person.address}}));
     if(path.endsWith('/read_salary_grid')) body=[{id:'nurse',masculine:'Infirmier de ligne',feminine:'Infirmière de ligne',category:'Soins',jobType:'Universitaire',salaries:[35000],aliases:[],source:'',sourceRows:[],notes:'',active:true,version:1}];
@@ -130,6 +172,13 @@ test('contract spreadsheet aligns headers, cells and row actions across zoom and
   await page.setViewportSize({width:1600,height:1000});
   await page.goto('http://127.0.0.1:5179/app/contrats/nouveau');
   await expect(page.locator('[data-sheet-row="existingRow_long"][data-sheet-col="1"]')).toBeVisible();
+  const withMessage = page.locator('.contracts-sheet-row-shell').filter({has: page.locator('[data-sheet-row="existingRow_long"]')});
+  const warning = withMessage.locator('.sheet-row-messages .contract-mandate-warning');
+  await expect(warning).toContainText('Dossier incomplet');
+  await expect(withMessage.locator('.contracts-sheet-row')).toHaveCSS('border-bottom-width', '0px');
+  await expect(withMessage).toHaveCSS('border-bottom-style', 'solid');
+  await expect(page.locator('.contracts-sheet-row-shell').filter({has: page.locator('[data-sheet-row="existingRow_short"]')})
+    .locator('.sheet-row-messages')).toBeHidden();
   await expectAlignedSheet(page, true);
   await expectStableEditing(page);
   await page.screenshot({path:'/tmp/contract-sheet-aligned.png',fullPage:true});
@@ -258,13 +307,37 @@ test('contract spreadsheet aligns headers, cells and row actions across zoom and
 
   // Focus highlights the cell and its header without changing their geometry.
   const focusedName = page.locator('.contracts-sheet-row-new [data-sheet-col="1"]').first();
+  const columnColors = () => page.locator('.contracts-sheet-row').evaluateAll(rows =>
+    rows.map(row => Array.from(row.children, cell => getComputedStyle(cell).backgroundColor))
+  );
   await focusedName.focus();
   await expect(page.locator('.contracts-sheet-head-cell').nth(1)).toHaveClass(/is-active-column/);
   await expect(focusedName).toHaveCSS('box-shadow', /0px -2px 0px 0px inset/);
   await expect(focusedName.locator('..')).toHaveCSS('outline-style', 'none');
+  const firstNameColors = await columnColors();
+  const highlight = firstNameColors[0][1];
+  expect(firstNameColors[1][0]).not.toBe(firstNameColors[2][0]);
+  for (const colors of firstNameColors) {
+    expect(colors[1]).toBe(highlight);
+    expect(colors[2]).not.toBe(highlight);
+  }
   await focusedName.press('Tab');
   await expect(page.locator('.contracts-sheet-head-cell').nth(2)).toHaveClass(/is-active-column/);
   await expect(page.locator('.contracts-sheet-head-cell').nth(1)).not.toHaveClass(/is-active-column/);
+  const lastNameColors = await columnColors();
+  // This incomplete draft keeps its validation color, even in the highlighted column.
+  const missingName = page.locator('.contracts-sheet-row-new [data-sheet-col="2"]').first();
+  await expect(missingName).toHaveAttribute('aria-invalid', 'true');
+  await expect(missingName.locator('..')).toHaveClass(/has-error/);
+  expect(lastNameColors[0][2]).not.toBe(lastNameColors[0][1]);
+  expect(lastNameColors[0][2]).not.toBe(highlight);
+  for (const colors of lastNameColors.slice(1)) {
+    expect(colors[1]).not.toBe(highlight);
+    expect(colors[2]).toBe(highlight);
+  }
+  await missingName.blur();
+  await expect(page.locator('.contracts-sheet-head-cell.is-active-column')).toHaveCount(0);
+  expect((await columnColors()).flat()).not.toContain(highlight);
 
   await page.setViewportSize({width: 1000, height: 600});
   await page.getByRole('combobox', {name:'Zoom du tableur', exact:true}).selectOption('100');
@@ -290,13 +363,27 @@ test('contract spreadsheet aligns headers, cells and row actions across zoom and
   expect(scrolled.headerTop).toBeCloseTo(initial.headerTop, 1);
   await page.screenshot({path:'/tmp/contract-sheet-frozen-columns.png',fullPage:true});
 
-  await page.setViewportSize({width:390,height:844});
+  await page.setViewportSize({width:768,height:844});
   await page.getByRole('combobox', {name:'Zoom du tableur', exact:true}).selectOption('fit');
   await expect.poll(() => page.locator('.contracts-sheet-grid').evaluate(grid =>
     parseFloat(getComputedStyle(grid).zoom)
   )).toBeGreaterThanOrEqual(0.9);
+  // At tablet width, zoom in to leave too little space for frozen identity columns.
+  await page.getByRole('combobox', {name:'Zoom du tableur', exact:true}).selectOption('150');
+  await expect(page.locator('.contracts-data-sheet')).toHaveAttribute('data-freeze-identity', 'false');
   await scroll.evaluate(element => { element.scrollLeft = element.scrollWidth; });
   const headers = scroll.locator('.contracts-sheet-head-cell');
   await expect(headers.last()).toBeInViewport();
   await expect(headers.first()).not.toBeInViewport();
+  await scroll.evaluate(element => {
+    // The default fields above the grid can fill the tablet viewport.
+    element.scrollIntoView({ block: 'end' });
+    element.scrollTop = element.scrollHeight;
+  });
+  await expect(headers.last()).toBeInViewport();
+  await expect(warning).toBeInViewport();
+  const messageRect = (await warning.boundingBox())!;
+  const sheetRect = (await scroll.boundingBox())!;
+  expect(messageRect.x).toBeGreaterThanOrEqual(sheetRect.x);
+  expect(messageRect.x + messageRect.width).toBeLessThanOrEqual(sheetRect.x + sheetRect.width);
 });

@@ -211,6 +211,7 @@ export type OutboxItem = {
 export type ContractSort =
   | "createdAt_desc"
   | "createdAt_asc"
+  | "modifiedAt_desc"
   | "name_asc"
   | "name_desc"
   | "nif_asc"

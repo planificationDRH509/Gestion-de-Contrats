@@ -63,7 +63,7 @@ type ContractListPayload = {
   workspaceId: string;
   deletionState?: "active" | "deleted";
   query?: string;
-  sort?: "createdAt_desc" | "createdAt_asc" | "name_asc" | "name_desc" | "nif_asc" | "nif_desc";
+  sort?: "createdAt_desc" | "createdAt_asc" | "modifiedAt_desc" | "name_asc" | "name_desc" | "nif_asc" | "nif_desc";
   page?: number;
   pageSize?: number;
   offset?: number;
@@ -445,6 +445,10 @@ function sortContracts(
   switch (sort) {
     case "createdAt_asc":
       return sorted.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    case "modifiedAt_desc":
+      return sorted.sort((a, b) =>
+        Date.parse(b.updatedAt || b.createdAt) - Date.parse(a.updatedAt || a.createdAt) || a.id.localeCompare(b.id)
+      );
     case "name_asc":
       return sorted.sort((a, b) => `${a.lastName} ${a.firstName}`.localeCompare(`${b.lastName} ${b.firstName}`));
     case "name_desc":

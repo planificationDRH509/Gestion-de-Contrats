@@ -12,6 +12,7 @@ const rows = ["me", "alice", "bob", "bob", "charlie", null, "alice", "alice"].ma
   salaire_en_chiffre: 30000, duree_contrat: index === 3 ? 12 : 6, annee_fiscale: "2025-2026",
   deleted_at: index === 6 ? "2026-01-02" : null, dossier_id: [null, "a", "b", "c", null, "a", "b", "a"][index], contract_tags: [],
   status: index === 3 ? "signe" : "saisie", created_at: "2026-01-01T12:00:00Z", updated_at: "2026-01-01T12:00:00Z",
+  modified_at: index === 3 ? "2026-01-02T12:00:00Z" : null,
   identification: { nom: "LOUIS", prenom: `Jean ${index}`, sexe: "Homme", adresse: "Delmas" }
 }));
 
@@ -36,6 +37,17 @@ beforeEach(() => {
   });
 });
 afterEach(() => { localStorage.clear(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
+
+it("sorts the full filtered list by last edit before paging online and offline", async () => {
+  const provider = createSupabaseProvider();
+  const params: ContractListParams = { workspaceId, createdByIds: ["alice", "bob"], sort: "modifiedAt_desc", pageSize: 1 };
+  const connected = await provider.contracts.list(params);
+  expect(connected.items.map(item => item.id)).toEqual(["contract-3"]);
+  expect(connected.total).toBe(3);
+  await provider.contracts.list({ workspaceId, pageSize: 25 });
+  vi.stubGlobal("navigator", { onLine: false });
+  expect(await provider.contracts.list(params)).toEqual(connected);
+});
 
 it.each([true, false])("filters by dossier membership before pagination (online=%s)", async onLine => {
   const provider = createSupabaseProvider();

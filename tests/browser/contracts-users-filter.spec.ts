@@ -100,6 +100,8 @@ test('filters contracts by several users on desktop and mobile', async ({ page }
   await page.getByRole('checkbox', { name: 'Robert Pierre', exact: true }).check();
   await expect(scope).toHaveAccessibleName('2 personnes');
   await page.keyboard.press('Escape');
+  await expect(checks).toHaveCount(0);
+  await page.setViewportSize({ width: 1440, height: 1000 });
   await checks.first().check();
   await expect(counter).toHaveText('2 sélectionnés');
   await filters.click();

@@ -7,7 +7,7 @@ async function signIn(page: Page) {
   });
 }
 
-test('tasks and independent notes remain usable on desktop and mobile', async ({ page }) => {
+test('tasks and independent notes remain usable on desktop and tablet', async ({ page }) => {
   await signIn(page);
   await page.route('**/*.supabase.co/**', async route => {
     const path = new URL(route.request().url()).pathname;
@@ -57,7 +57,7 @@ test('tasks and independent notes remain usable on desktop and mobile', async ({
   await expect(search).toHaveValue('renouvellement');
   await search.fill('');
 
-  for (const width of [390, 320]) {
+  for (const width of [961, 978]) {
     await page.setViewportSize({ width, height: 844 });
     await expect(board).toBeVisible();
     await expect(task).toBeInViewport();
@@ -66,7 +66,7 @@ test('tasks and independent notes remain usable on desktop and mobile', async ({
     const second = await lanes[1].boundingBox();
     expect(second!.y).toBeGreaterThanOrEqual(first!.y + first!.height);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    await page.screenshot({ path: `/tmp/tasks-notes-mobile-${width}.png` });
+    await page.screenshot({ path: `/tmp/tasks-notes-tablet-${width}.png` });
 
     await page.getByRole('button', { name: 'Nouvelle tâche', exact: true }).click();
     const composer = page.getByRole('textbox', { name: 'Description de la tâche' });
@@ -156,7 +156,7 @@ test('tasks and independent notes remain usable on desktop and mobile', async ({
   await expect(noteCheck).not.toBeChecked();
 });
 
-test('contract tags open the selected fiscal year and resolve older links on desktop and mobile', async ({ page }) => {
+test('contract tags open the selected fiscal year and resolve older links on desktop and tablet', async ({ page }) => {
   await signIn(page);
   const nif = '1234567890';
   const tag = '#123-456-789-0';
@@ -195,16 +195,15 @@ test('contract tags open the selected fiscal year and resolve older links on des
   await expect(page.getByRole('heading', { name: 'Aperçu du contrat' })).toBeVisible();
   await page.goBack();
 
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 768, height: 844 });
   await page.getByRole('article', { name: 'Tâche : Relire (' + tag + ').' }).getByRole('link').click();
   const choices = page.getByRole('list', { name: 'Contrats par exercice fiscal' });
   await expect(choices.getByRole('link')).toHaveCount(2);
   await choices.getByRole('link', { name: /2025-2026/ }).click();
-  await expect(page.getByRole('heading', { name: 'Marie Louis' })).toBeVisible();
-  await expect(page.getByText('2025-2026', { exact: true })).toBeVisible();
-  await page.locator('.task-contract-page').getByRole('link', { name: 'Mes tâches' }).click();
+  await expect(page).toHaveURL(/\/app\/contrats\/contract-1$/);
+  await page.goto('http://127.0.0.1:5179/app/taches');
   await bound.getByRole('link').click();
-  await expect(page.getByText('2024-2025', { exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/app\/contrats\/contract-0$/);
 });
 
 test('restores an unfinished task with its due date and checklist', async ({ page }) => {

@@ -776,9 +776,11 @@ class SupabaseContractRepository implements ContractRepository {
       return { items: params.all ? sorted : sorted.slice(from, to + 1), total: sorted.length, page, pageSize };
     }
     const hasDateFilter = Boolean(params.dateFilterMode && params.dateFilterMode !== "all");
-    const requiresIdentitySorting = params.sort?.startsWith("name_") || params.sort?.startsWith("nif_");
+    // Older contracts can lack modified_at, so apply the edit-time fallback before paging.
+    const requiresClientSorting = params.sort?.startsWith("name_") || params.sort?.startsWith("nif_") ||
+      params.sort === "modifiedAt_desc";
     const requiresClientFiltering =
-      Boolean(params.fiscalYear) || hasDateFilter || Boolean(params.query?.trim()) || requiresIdentitySorting;
+      Boolean(params.fiscalYear) || hasDateFilter || Boolean(params.query?.trim()) || requiresClientSorting;
 
     let query;
     if (params.tagId) {

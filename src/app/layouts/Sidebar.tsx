@@ -5,8 +5,10 @@ import { syncSuggestionsFromServer } from "../../data/local/suggestionsDb";
 import type { SupabaseSyncState } from "../../data/supabase/supabaseProvider";
 import { APP_ROLE_LABELS } from "../../features/auth/permissions";
 import { SyncIssuesModal } from "../../features/sync/SyncIssuesModal";
+import { MobileNavigation } from "./MobileNavigation";
 
 interface SidebarProps {
+  mobile?: boolean;
   collapsed: boolean;
   onToggle: () => void;
   onResizeStart?: () => void;
@@ -16,7 +18,7 @@ interface SidebarProps {
   onSync: () => void;
 }
 
-export function Sidebar({ collapsed, onToggle, onResizeStart, isResizing, isOnline = true, syncState, onSync }: SidebarProps) {
+export function Sidebar({ mobile, collapsed, onToggle, onResizeStart, isResizing, isOnline = true, syncState, onSync }: SidebarProps) {
   const { user, logout, can, isLocked } = useAuth();
   const mode = (import.meta.env.VITE_DATA_PROVIDER ?? "local").toLowerCase();
 
@@ -27,6 +29,7 @@ export function Sidebar({ collapsed, onToggle, onResizeStart, isResizing, isOnli
   }, [mode, user?.workspaceId]);
 
   if (!user) return null;
+  if (mobile) return isLocked ? null : <MobileNavigation user={user} onLogout={logout} isOnline={isOnline} />;
 
   return (
     <aside className={`sidebar${collapsed ? " collapsed" : ""}${isResizing ? " is-resizing" : ""}`}>

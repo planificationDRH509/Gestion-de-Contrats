@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("../settings/ministersApi", () => ({ useMinisters: () => ({ registry: mocks.registry }) }));
 vi.mock("./contractsApi", () => ({
   useCreateContract: () => ({ mutateAsync: mocks.create }),
+  useContractsList: () => ({ data: { items: mocks.empty } }),
   useUpdateContract: () => ({ mutateAsync: mocks.update }),
   useApplicantUpsert: () => ({ mutateAsync: mocks.applicant }),
   useUpdateContractComment: () => ({ mutateAsync: mocks.comment }),
@@ -27,7 +28,8 @@ vi.mock("../../lib/usePendingSync", () => ({ usePendingSync: () => mocks.pending
 vi.mock("./DiscardContractSyncButton", () => ({ DiscardContractSyncButton: () => null }));
 vi.mock("../settings/suggestionsApi", () => ({ useAddresses: () => ({ data: mocks.empty }), useInstitutions: () => ({ data: mocks.empty }) }));
 vi.mock("../salary-grid/salaryGridApi", () => ({ useSalaryGrid: () => ({ entries: mocks.salaryGrid() }) }));
-vi.mock("../auth/auth", () => ({ useAuth: () => ({ user: { id: "me", name: "Jean Pierre", workspaceId: "w" } }) }));
+vi.mock("../auth/auth", () => ({ useAuth: () => ({ user: { id: "me", name: "Jean Pierre", workspaceId: "w" }, can: () => false }) }));
+vi.mock("../auth/usersApi", () => ({ useAppUsers: () => ({ data: mocks.empty }) }));
 vi.mock("../dossiers/dossiersApi", () => ({ useDossiersList: () => ({ data: mocks.dossierList() }), useDossierContractMetrics: () => ({ data: {} }) }));
 vi.mock("../settings/settingsApi", async importOriginal => ({ ...await importOriginal<typeof import("../settings/settingsApi")>(), getStoredFiscalYear: () => "2025-2026" }));
 vi.mock("../../data/local/suggestionsDb", () => ({
@@ -410,13 +412,20 @@ describe("spreadsheet editing", () => {
     expect(cell(0, 1)).toHaveValue("");
     expect(cell(0, 0)).not.toHaveAttribute("aria-invalid");
     // Saving a pasted duplicate runs the same duplicate check without overwriting the paste.
-    mocks.lookup.mockResolvedValue({ identification: null, contracts: [{ annee_fiscale: "2025-2026" }] });
+    mocks.lookup.mockResolvedValue({ identification: null, contracts: [{
+      annee_fiscale: "2025-2026", contract: { ...existing, nif: "123-456-789-0" }
+    }] });
     paste(cell(0, 0), validRow());
     fireEvent.click(screen.getByRole("button", { name: /Enregistrer les lignes collées \(1\)/ }));
-    await screen.findByText("Un contrat existe déjà pour 2025-2026.");
+    await screen.findByText("Contrat existant");
+    expect(screen.queryByText("Modifier l’existant")).not.toBeInTheDocument();
+    expect(screen.queryByText("Imprimer")).not.toBeInTheDocument();
+    expect(cell(0, 1)).toHaveValue("Pierre");
+    expect(cell(0, 1)).toBeDisabled();
     expect(cell(0, 0)).not.toBeDisabled();
     fireEvent.change(cell(0, 0), { target: { value: "9876543210" } });
     expect(cell(0, 0)).toHaveValue("987-654-321-0");
+    expect(cell(0, 1)).toHaveValue("Marie");
     expect(mocks.create).not.toHaveBeenCalled();
   });
 

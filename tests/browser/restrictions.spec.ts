@@ -93,7 +93,7 @@ test("applies one category to a three-column import offline and shares the batch
   await expect(contracts.getByText(/Ligne 2 · NIF sur la liste de restriction/)).toContainText("Bannissement");
   await contracts.getByLabel("Durée par défaut (mois)").selectOption("7");
   await expect(contracts.getByRole("button", { name: "Importer 1 contrat(s)" })).toBeEnabled();
-  const other = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const other = await browser.newContext({ viewport: { width: 768, height: 844 } });
   try {
     await fixture(other, "reader", rows);
     const reader = await other.newPage();

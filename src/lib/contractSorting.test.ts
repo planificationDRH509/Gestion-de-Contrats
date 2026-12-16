@@ -25,6 +25,17 @@ function contract(id: string, nif: string, lastName = id): Contract {
 }
 
 describe("contract sorting", () => {
+  it("orders by edit time before upload time, falling back to legacy dates and breaking ties by id", () => {
+    const contracts = [
+      { ...contract("c", "3"), modifiedAt: "2026-01-02T10:00:00Z", updatedAt: "2026-01-05T00:00:00Z" },
+      { ...contract("b", "2"), modifiedAt: null, updatedAt: "2026-01-02T10:00:00Z" },
+      { ...contract("d", "4"), modifiedAt: "2026-01-02T06:00:00-05:00" },
+      { ...contract("a", "1"), updatedAt: "" }
+    ];
+
+    expect(sortContracts(contracts, "modifiedAt_desc").map(({ id }) => id)).toEqual(["d", "b", "c", "a"]);
+  });
+
   it("compares surnames first, then given names, with French case and accent handling", () => {
     const contracts = [
       { ...contract("c", "3", "Jean Baptiste"), firstName: "Anne" },

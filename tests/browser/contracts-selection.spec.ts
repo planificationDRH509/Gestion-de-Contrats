@@ -34,6 +34,31 @@ test.beforeEach(async ({ page }) => {
   await page.goto('http://127.0.0.1:5179/app/contrats');
 });
 
+test('le tri par dernières modifications remonte un contrat corrigé sur la deuxième page', async ({ page }) => {
+  const first = page.locator('.contracts-row').first();
+  const position = first.locator('.contracts-top-meta [data-contract-field="position"]');
+  const pagination = page.getByRole('navigation', { name: 'Pagination des contrats' });
+  const sort = page.getByRole('button', { name: 'Trier', exact: true });
+  await page.getByRole('button', { name: 'Suivant', exact: true }).click();
+  await expect(pagination).toContainText('Page 2 /');
+  await expect(first.locator('.contracts-name')).toHaveText('Camille Exemple-25');
+  await first.scrollIntoViewIfNeeded();
+  await expect(first).toBeInViewport({ ratio: 1 });
+  await position.dblclick();
+  await first.getByRole('textbox', { name: 'Poste' }).fill('Analyste principal');
+  await first.getByRole('button', { name: 'Valider' }).click();
+  await expect(position).toHaveText('Analyste principal');
+
+  await sort.click();
+  await page.getByRole('menu').getByText('Dernières modifications').click();
+  await expect(pagination).toContainText('Page 1 /');
+  await expect(first.locator('.contracts-name')).toHaveText('Camille Exemple-25');
+  await expect(position).toHaveText('Analyste principal');
+  await sort.click();
+  await page.getByRole('menu').getByText('Plus récents').click();
+  await expect(first.locator('.contracts-name')).toHaveText('Marie Jean');
+});
+
 test('expands the search without covering the new contract button', async ({ page }) => {
   const search = page.getByRole('searchbox', { name: 'Rechercher par nom, NIF ou NINU' });
   const toolbar = page.locator('.contracts-controls-row');
@@ -43,8 +68,17 @@ test('expands the search without covering the new contract button', async ({ pag
   await page.evaluate(() => document.fonts.ready);
   for (const width of [1440, 1024, 680, 390, 320]) {
     await page.setViewportSize({ width, height: 844 });
+    if (width <= 760) {
+      await expect(toolbar.locator('.contracts-new-button')).toHaveCount(0);
+      await search.fill('Jean');
+      await expect(page.locator('.mobile-contract').first()).toContainText('Jean');
+      await expect(toolbar.locator('.contracts-reset-button')).toBeInViewport();
+      await search.clear();
+      continue;
+    }
     await expect(toolbar.locator('.contracts-new-label')).toBeVisible();
     await expect(invert).toHaveCount(0);
+    await search.scrollIntoViewIfNeeded();
     const initialWidth = await widthOfSearch();
     await search.focus();
     await expect.poll(widthOfSearch).toBeGreaterThan(initialWidth);
@@ -52,9 +86,11 @@ test('expands the search without covering the new contract button', async ({ pag
     await search.blur();
     await expect(invert).toBeVisible();
     await expect.poll(() => toolbar.evaluate(bar => {
+      const sort = bar.querySelector('.contracts-sort-button')!.getBoundingClientRect();
       const input = bar.querySelector('input[type="search"]')!.getBoundingClientRect();
       const create = bar.querySelector('.contracts-new-button')!.getBoundingClientRect();
-      return (input.right <= create.left || input.bottom <= create.top) &&
+      return sort.right <= input.left && Math.abs(sort.top - input.top) < 1 &&
+        (input.right <= create.left || input.bottom <= create.top) &&
         [...bar.querySelectorAll('[role="group"]')].every(group => group.scrollWidth <= group.clientWidth + 1);
     })).toBe(true);
     await search.clear();
@@ -74,30 +110,31 @@ test('keeps row actions aligned and navigation and filters within the viewport',
       return rect.top + rect.height / 2;
     };
     return {
-      name: Math.abs(center('.contracts-cell') - center('.contracts-name')),
-      step: Math.abs(center('.contract-step') - center('.contracts-name')),
+      identity: Math.abs(center('.contracts-cell') - center('.contracts-top')),
+      step: Math.abs(center('.contract-step') - center('.dossier-badge')),
       footer: Math.abs(center('.dossier-badge') - center('.icon-actions')),
-      actionsBelowData: center('.contracts-actions') > center('.contracts-ids')
+      actionsBelowData: center('.contracts-actions') > center('.contract-numbers')
     };
   });
-  expect(alignment.name).toBeLessThan(1);
+  expect(alignment.identity).toBeLessThan(1);
   expect(alignment.step).toBeLessThan(1);
   expect(alignment.footer).toBeLessThan(1);
   expect(alignment.actionsBelowData).toBe(true);
 
   await page.getByRole('searchbox', { name: 'Rechercher par nom, NIF ou NINU' }).fill('Jean');
   await expect(page.locator('.contracts-reset-button')).toBeVisible();
-  const links = page.locator('.sidebar-nav a');
+  const links = page.locator('.sidebar-nav a, .mobile-navigation a');
   await expect(links).toHaveCount(8);
   await expect(page.getByRole('link', { name: 'Dossiers', exact: true })).toHaveAttribute('href', '/app/dossiers');
   for (const width of [1370, 960, 390, 320]) {
     await page.setViewportSize({ width, height: 844 });
     await expect.poll(() => row.evaluate(card =>
-      [card, ...card.querySelectorAll('.contracts-main, .contracts-ids, .contracts-actions, .icon-actions')]
+      [card, ...card.querySelectorAll('.contracts-main, .contracts-ids, .contract-numbers, .contracts-actions, .icon-actions')]
         .every(element => element.scrollWidth <= element.clientWidth + 1)
     )).toBe(true);
     await expect(row.getByLabel('Imprimer le contrat')).toHaveCount(width <= 760 ? 0 : 1);
     await expect(row.getByLabel('Voir le contrat')).toHaveCount(width <= 760 ? 0 : 1);
+    await expect(links).toHaveCount(width <= 760 ? 4 : 8);
     await expect.poll(() => links.evaluateAll(items => items.every(item => {
       const rect = item.getBoundingClientRect();
       return rect.top >= 0 && rect.bottom <= innerHeight && rect.left >= 0 && rect.right <= innerWidth;
@@ -147,8 +184,8 @@ test('selects the current page first and optionally all results in its scope', a
   });
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(selectPage).toBeInViewport();
-  await expect(selectResults).toBeInViewport();
+  await expect(selectPage).toHaveCount(0);
+  await expect(selectResults).toHaveCount(0);
   await page.setViewportSize({ width: 1280, height: 800 });
 
   await page.getByRole('button', { name: 'Suivant', exact: true }).click();
@@ -285,7 +322,7 @@ test('the selection counter has its own pages and contract navigation', async ({
 test.describe('touch selection counter', () => {
   test.use({ hasTouch: true });
   test('returns to empty results after unchecking the last contract', async ({ page }, testInfo) => {
-    await page.setViewportSize({ width: 360, height: 780 });
+    await page.setViewportSize({ width: 1024, height: 780 });
     const search = page.getByRole('searchbox', { name: /Rechercher par nom/ });
     const total = page.getByRole('status', { name: 'Nombre de contrats' });
     const counter = page.getByRole('button', { name: '1 sélectionné', exact: true });
@@ -299,7 +336,7 @@ test.describe('touch selection counter', () => {
     await expect(counter).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByRole('button', { name: 'Tout désélectionner' })).toBeInViewport();
     const remove = page.locator('.selection-actions-row').getByRole('button', { name: 'Supprimer la sélection', exact: true });
-    for (const width of [320, 390, 360]) {
+    for (const width of [761, 820, 960]) {
       await page.setViewportSize({ width, height: 780 });
       const toolbar = page.locator('.contracts-controls-row');
       await expect.poll(() => toolbar.evaluate(node => node.scrollWidth <= node.clientWidth + 1
@@ -307,7 +344,7 @@ test.describe('touch selection counter', () => {
       await expect(page.locator('.selection-actions-head')).toBeInViewport({ ratio: 1 });
       await expect(remove).toBeInViewport({ ratio: 1 });
     }
-    await page.screenshot({ path: testInfo.outputPath('selected-mobile.png') });
+    await page.screenshot({ path: testInfo.outputPath('selected-tablet.png') });
     await page.getByRole('button', { name: 'Exporter la sélection' }).scrollIntoViewIfNeeded();
     await expect(remove).toBeInViewport({ ratio: 1 });
     await marie.tap();
@@ -340,6 +377,8 @@ test('moves only the confirmed selection across pages to the trash', async ({ pa
   await expect(page.getByRole('status', { name: 'Nombre de contrats' })).toHaveText('246');
 
   await page.setViewportSize({ width: 390, height: 844 });
+  await expect(remove).toHaveCount(0);
+  await page.setViewportSize({ width: 1024, height: 844 });
   await expect(remove).toBeInViewport();
   page.once('dialog', async dialog => {
     expect(dialog.message()).toBe(confirmMessage);

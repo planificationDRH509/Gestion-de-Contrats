@@ -6,12 +6,13 @@ import { RestrictionWarning } from "../restrictions/RestrictionRegistry";
 import { EditorMandateAlert } from "./ContractMandateAlert";
 import { useSalaryGrid } from "../salary-grid/salaryGridApi";
 import { approvedSalaries, genderedTitle, gridPositions, salaryOutsideGrid } from "../salary-grid/salaryGrid";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useForm, Watch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { useSpreadsheetSidebar } from "../../app/layouts/useSpreadsheetSidebar";
 import { contractFormSchema, ContractFormSchema } from "./contractSchema";
-import { useApplicantUpsert, useContractsList, useCreateContract, useNifLookupQuery } from "./contractsApi";
+import { useApplicantUpsert, useContractsList, useCreateContract, useNifLookupQuery, useUpdateContract } from "./contractsApi";
 import {
   clearUnsavedDraft,
   contractFormDraftKey,
@@ -27,6 +28,10 @@ import { useFiscalYear } from "../settings/settingsApi";
 import { useDossiersList } from "../dossiers/dossiersApi";
 import { DossierForm } from "../dossiers/DossierForm";
 import { DossierSelectOptions } from "../dossiers/DossierSelectOptions";
+import type { Contract } from "../../data/types";
+import { ExistingContractActions } from "./ExistingContractActions";
+import { existingContractUpdate, existingContractValues } from "./existingContractEdit";
+import { ContractDossierBanner } from "./ContractDossierBanner";
 import { AutocompleteField, type AutocompleteItem } from "../../app/ui/AutocompleteField";
 
 import {
@@ -42,7 +47,7 @@ import {
 } from "../../data/local/suggestionsDb";
 import { ContractsSpreadsheetView, type SpreadsheetZoomMode } from "./ContractsSpreadsheetView";
 import { TagSelector } from "./TagSelector";
-import { Tag, useAssignTagToContract } from "./tagsApi";
+import { Tag, useAssignTagToContract, useRemoveTagFromContract } from "./tagsApi";
 import {
   buildPositionSalaryItems,
   findFeaturedPositionSalaryItem,
@@ -60,10 +65,18 @@ function readStoredPageSize(key: string, fallback = 25) {
 }
 
 export function ContractNewPage() {
+  const [searchParams] = useSearchParams();
+  const { user } = useAuth();
+  const preselectedDossierId = searchParams.get("dossierId") ?? "";
+  const draftKey = contractFormDraftKey("new", user?.workspaceId ?? "", user?.id ?? "", preselectedDossierId);
+  return <ContractEntry key={draftKey} unsavedDraftKey={draftKey} preselectedDossierId={preselectedDossierId} />;
+}
+
+function ContractEntry({ preselectedDossierId, unsavedDraftKey }: { preselectedDossierId: string; unsavedDraftKey: string }) {
   const { user, can } = useAuth();
   const navigate = useNavigate();
+  const { state } = useLocation();
   const isMobile = useIsMobileViewport();
-  const [searchParams] = useSearchParams();
   const createContract = useCreateContract();
   const upsertApplicant = useApplicantUpsert();
   const [creatingDossier, setCreatingDossier] = useState(false);
@@ -72,6 +85,11 @@ export function ContractNewPage() {
   const [alertsOpen, setAlertsOpen] = useState(false);
   const [selectedTags, setSelectedTags] = useState<Tag[]>([]);
   const assignTagToContract = useAssignTagToContract();
+  const removeTag = useRemoveTagFromContract();
+  const updateContract = useUpdateContract();
+  const [editing, setEditing] = useState<Contract | null>(null);
+  const [editTags, setEditTags] = useState<Tag[]>([]);
+  const [editingSheet, setEditingSheet] = useState(false);
   const genderFocusRef = useRef<HTMLButtonElement | null>(null);
   const addressContainerRef = useRef<HTMLDivElement | null>(null);
   const positionContainerRef = useRef<HTMLDivElement | null>(null);
@@ -80,7 +98,6 @@ export function ContractNewPage() {
   const dossierSelectRef = useRef<HTMLSelectElement | null>(null);
   const durationInputRef = useRef<HTMLInputElement | null>(null);
   const saveButtonRef = useRef<HTMLButtonElement | null>(null);
-  const preselectedDossierId = searchParams.get("dossierId") ?? "";
   const workspaceId = user?.workspaceId ?? "";
   const userId = user?.id ?? "";
   const { data: dossiers = [] } = useDossiersList(workspaceId);
@@ -94,22 +111,11 @@ export function ContractNewPage() {
   const [spreadsheetPageSize, setSpreadsheetPageSize] = useState(() =>
     readStoredPageSize("new_contract_sheet_page_size", 25)
   );
-  const spreadsheetQueryParams = useMemo(
-    () => ({
-      workspaceId,
-      sort: "createdAt_desc" as const,
-      page: 1,
-      pageSize: spreadsheetPageSize,
-      onlyMine: true,
-      userId
-    }),
-    [workspaceId, userId, spreadsheetPageSize]
-  );
-  const { data: spreadsheetData, isLoading: spreadsheetLoading } = useContractsList(spreadsheetQueryParams);
   const [entryMode, setEntryMode] = useState<"form" | "sheet">(
     () => (preselectedDossierId || localStorage.getItem("new_contract_entry_mode") === "form" ? "form" : "sheet")
   );
   const isSheetMode = entryMode === "sheet";
+  useSpreadsheetSidebar(isSheetMode);
   const [isSheetFullscreen, setIsSheetFullscreen] = useState(false);
 
   const [msppModalOpen, setMsppModalOpen] = useState(false);
@@ -145,27 +151,80 @@ export function ContractNewPage() {
     [preselectedDossierId, defaultDuration]
   );
 
-  const {
-    control,
-    register,
-    handleSubmit,
-    setValue,
-    watch,
-    subscribe,
-    getValues,
-    reset,
-    setFocus,
-    formState: { errors, isSubmitting, isDirty }
-  } = useForm<ContractFormSchema>({
-    resolver: zodResolver(contractFormSchema),
-    defaultValues
+  // Opening a folder selects it even if the previous visit ended elsewhere.
+  // Returning from preview resumes the user's last explicit selection instead.
+  const [savedDraft] = useState(() => loadDraftValue<ContractFormSchema>(unsavedDraftKey));
+  const initialValues = savedDraft ? {
+    ...defaultValues, ...savedDraft,
+    dossierId: preselectedDossierId && !state?.resumeDraft ? preselectedDossierId : savedDraft.dossierId ?? ""
+  } : defaultValues;
+  const appliedDossierId = useRef(savedDraft?.durationMonths ? savedDraft.dossierId : "");
+  const creationForm = useForm<ContractFormSchema>({
+    resolver: zodResolver(contractFormSchema), defaultValues: initialValues
   });
-  const dossierField = register("dossierId");
+  const draftNif = creationForm.watch("nif");
+  // ── NIF Lookup State ────────────────────────────────────────────────────────
+  const [nifAlert, setNifAlert] = useState<{
+    type: "renewal" | "not_found" | null;
+    message: string;
+    renewalContract?: { annee_fiscale: string };
+  }>({ type: null, message: "" });
+  const { fiscalYear } = useFiscalYear();
+  const fiscalYearIsPast = isPastFiscalYear(fiscalYear);
+
+  // Track which NIF was last processed to avoid double-processing
+  const lastProcessedNif = useRef<string | null>(null);
+
+  const nifDigits = (draftNif ?? "").replace(/\D/g, "");
+  const nifIsComplete = nifDigits.length === 10;
+
+  const {
+    data: nifLookup,
+    isFetching: nifFetching,
+    refetch: recheckNif,
+    error: nifError,
+  } = useNifLookupQuery(nifIsComplete ? draftNif : null, workspaceId);
+  // Only the creation buffer is persisted as the new-contract draft.
+  const match = nifLookup?.contracts.find(item => item.annee_fiscale === fiscalYear);
+  const existing = isSheetMode ? undefined : editing ?? match?.contract;
+  const existingForm = useForm<ContractFormSchema>({
+    resolver: zodResolver(contractFormSchema), defaultValues
+  });
+  const resetExisting = existingForm.reset;
+  useLayoutEffect(() => {
+    if (existing) resetExisting(existingContractValues(existing));
+  }, [existing, resetExisting]);
+  const fieldsLockedByNif = Boolean(existing && !editing);
+  const {
+    control, register, handleSubmit, setValue, watch, setFocus,
+    formState: { errors, isSubmitting, isDirty }
+  } = existing ? existingForm : creationForm;
+  const canEdit = can("contracts.edit");
+  const changeTags = editing ? setEditTags : setSelectedTags;
+  const [dossierChosen, setDossierChosen] = useState(Boolean(preselectedDossierId));
+  const dossierField = register("dossierId", { onChange: () => { if (!existing) setDossierChosen(true); } });
   const durationField = register("durationMonths", { valueAsNumber: true });
-  const unsavedDraftKey = useMemo(
-    () => contractFormDraftKey("new", workspaceId, userId),
-    [workspaceId, userId]
+  const dossierIdValue = watch("dossierId") ?? "";
+  const selectedDossier = dossiers.find(d => d.id === dossierIdValue);
+  const recentDossierId = preselectedDossierId && dossierIdValue ? dossierIdValue : undefined;
+  const spreadsheetQueryParams = useMemo(
+    () => ({
+      workspaceId,
+      sort: "createdAt_desc" as const,
+      page: 1,
+      pageSize: spreadsheetPageSize,
+      onlyMine: true,
+      dossierId: recentDossierId,
+      userId
+    }),
+    [workspaceId, userId, spreadsheetPageSize, recentDossierId]
   );
+  const { data: spreadsheetData, isLoading: spreadsheetLoading } = useContractsList(spreadsheetQueryParams);
+
+  function selectDossier(id: string) {
+    if (!existing) setDossierChosen(true);
+    setValue("dossierId", id, { shouldDirty: true });
+  }
 
   const salaryNumber = watch("salaryNumber");
   const documentAlerts = watch("documentAlerts");
@@ -179,43 +238,15 @@ export function ContractNewPage() {
   const salaryMismatch = salaryGridData !== undefined && salaryOutsideGrid(salaryGrid, positionValue || "", parseMoney(salaryNumber || ""), availableSalaries);
   const salaryItems = useMemo(() => availableSalaries.map(salary => ({ id: String(salary), label: String(salary) })), [availableSalaries]);
   useEffect(() => {
+    if (existing && (!editing || (positionValue === editing.position && genderValue === editing.gender))) return;
     const title = genderedTitle(salaryGrid, positionValue || "", genderValue);
     if (title !== positionValue) setValue("position", title, { shouldDirty: true });
-  }, [salaryGrid, positionValue, genderValue, setValue]);
+  }, [salaryGrid, positionValue, genderValue, setValue, existing, editing]);
   const nifValue = watch("nif");
-
-  // ── NIF Lookup State ────────────────────────────────────────────────────────
-  const [nifAlert, setNifAlert] = useState<{
-    type: "renewal" | "blocked" | "not_found" | null;
-    message: string;
-    renewalContract?: { annee_fiscale: string };
-  }>({ type: null, message: "" });
-  const [fieldsLockedByNif, setFieldsLockedByNif] = useState(false);
-  const { fiscalYear } = useFiscalYear();
-  const fiscalYearIsPast = isPastFiscalYear(fiscalYear);
-
-  // Track which NIF was last processed to avoid double-processing
-  const lastProcessedNif = useRef<string | null>(null);
-
-  const nifDigits = (nifValue ?? "").replace(/\D/g, "");
-  const nifIsComplete = nifDigits.length === 10;
-
-  const {
-    data: nifLookup,
-    isFetching: nifFetching,
-    error: nifError,
-  } = useNifLookupQuery(nifIsComplete ? nifValue : null, workspaceId);
 
   const isMedical = /infirmi|medecin|médecin|pharmacien|sage-femme|laboratoire/i.test(positionValue || "");
 
-  useEffect(() => {
-    if (!workspaceId || !userId) return;
-
-    const savedDraft = loadDraftValue<ContractFormSchema>(unsavedDraftKey);
-    reset(savedDraft ? { ...defaultValues, ...savedDraft } : defaultValues);
-  }, [defaultValues, reset, unsavedDraftKey, userId, workspaceId]);
-
-  useContractFormDraft(workspaceId && userId ? unsavedDraftKey : null, getValues, subscribe);
+  useContractFormDraft(workspaceId && userId ? unsavedDraftKey : null, creationForm.getValues, creationForm.subscribe);
 
   function handleVerifyMspp() {
     const rawNif = (nifValue || "").replace(/\D/g, "");
@@ -264,10 +295,10 @@ export function ContractNewPage() {
   }, []);
 
   useEffect(() => {
-    if (durationValue) {
+    if (!existing && durationValue) {
       localStorage.setItem("last_contract_duration", durationValue.toString());
     }
-  }, [durationValue]);
+  }, [durationValue, existing]);
 
   useEffect(() => {
     const numeric = parseMoney(salaryNumber || "0");
@@ -276,28 +307,21 @@ export function ContractNewPage() {
   }, [salaryNumber, setValue]);
 
   useEffect(() => {
-    if (!preselectedDossierId) return;
-    setValue("dossierId", preselectedDossierId, { shouldDirty: false });
-  }, [preselectedDossierId, setValue]);
-
-  const dossierIdValue = watch("dossierId");
-
-  useEffect(() => {
-    if (dossierIdValue) {
-      const selectedDossier = dossiers.find(d => d.id === dossierIdValue);
-      if (selectedDossier?.defaultDurationMonths) {
-        setValue("durationMonths", selectedDossier.defaultDurationMonths, { shouldDirty: true, shouldValidate: true });
-      }
+    if (existing || (dossierIdValue && !selectedDossier)) return;
+    if (appliedDossierId.current === selectedDossier?.id) return;
+    appliedDossierId.current = selectedDossier?.id;
+    if (selectedDossier?.defaultDurationMonths) {
+      setValue("durationMonths", selectedDossier.defaultDurationMonths, { shouldDirty: true, shouldValidate: true });
     }
-  }, [dossierIdValue, dossiers, setValue]);
+  }, [dossierIdValue, selectedDossier, setValue, existing]);
 
   // ── NIF Lookup Effect ────────────────────────────────────────────────────────
   useEffect(() => {
+    if (editing || match) return;
     if (!nifIsComplete) {
       // Reset NIF-related state when NIF is cleared/incomplete
       if (nifAlert.type !== null) {
         setNifAlert({ type: null, message: "" });
-        setFieldsLockedByNif(false);
       }
       return;
     }
@@ -318,37 +342,23 @@ export function ContractNewPage() {
         type: "not_found",
         message: "NIF introuvable dans la base d'identification. Saisie manuelle requise."
       });
-      setFieldsLockedByNif(false);
       return;
     }
 
     // ── Auto-fill personal info ─────────────────────────────────────────────
-    setValue("firstName", identification.prenom, { shouldDirty: true });
-    setValue("lastName", identification.nom, { shouldDirty: true });
-    setValue("address", identification.adresse, { shouldDirty: true });
-    if (identification.ninu) {
-      setValue("ninu", identification.ninu, { shouldDirty: true });
-    }
+    const fillIdentity = (field: "firstName" | "lastName" | "address" | "ninu" | "gender", value: string) => {
+      setValue(field, value, { shouldDirty: true, shouldValidate: field === "gender" });
+    };
+    fillIdentity("firstName", identification.prenom);
+    fillIdentity("lastName", identification.nom);
+    fillIdentity("address", identification.adresse);
+    if (identification.ninu) fillIdentity("ninu", identification.ninu);
     if (identification.sexe === "Homme" || identification.sexe === "Femme") {
-      setValue("gender", identification.sexe, { shouldValidate: true, shouldDirty: true });
+      fillIdentity("gender", identification.sexe);
     }
 
-    // ── Contract existence checks ───────────────────────────────────────────
     if (contracts.length === 0) {
-      // No existing contract → normal creation
       setNifAlert({ type: null, message: "" });
-      setFieldsLockedByNif(false);
-      return;
-    }
-
-    // Check if a contract exists for the CURRENT fiscal year
-    const currentYearContract = contracts.find(c => c.annee_fiscale === fiscalYear);
-    if (currentYearContract) {
-      setNifAlert({
-        type: "blocked",
-        message: `Un contrat existe déjà pour ce NIF dans l'année fiscale sélectionnée (${fiscalYear}). La création est bloquée.`
-      });
-      setFieldsLockedByNif(true);
       return;
     }
 
@@ -363,9 +373,8 @@ export function ContractNewPage() {
       message: `Renouvellement détecté — données du contrat ${latestContract.annee_fiscale} pré-remplies. Vérifiez et ajustez si nécessaire.`,
       renewalContract: { annee_fiscale: latestContract.annee_fiscale }
     });
-    setFieldsLockedByNif(false);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fiscalYear, nifLookup, nifFetching, nifIsComplete]);
+  }, [fiscalYear, nifLookup, nifFetching, nifIsComplete, editing, match]);
 
   useEffect(() => {
     if (!preselectedDossierId) localStorage.setItem("new_contract_entry_mode", entryMode);
@@ -392,7 +401,7 @@ export function ContractNewPage() {
   useEffect(() => {
     if (!(isSheetMode && isSheetFullscreen)) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+      if (event.key === "Escape" && !document.querySelector("dialog[open]")) {
         setIsSheetFullscreen(false);
       }
     };
@@ -436,10 +445,19 @@ export function ContractNewPage() {
   }
 
   async function persistContract(values: ContractFormSchema, mode: "save" | "print" | "preview") {
-    if (!user) return;
+    if (!user || editing || match || nifFetching) return;
     if (isMobile && mode !== "save") return;
+    if (values.dossierId && !dossiers.some(d => d.id === values.dossierId)) {
+      setServerError("Ce dossier n’est plus disponible.");
+      return;
+    }
     setServerError(null);
     setSuccessMessage(null);
+
+    // A colleague can create the contract while this form stays open.
+    // Recheck before writing even the applicant's details.
+    const latest = await recheckNif({ throwOnError: true });
+    if (latest.data?.contracts.some(item => item.annee_fiscale === fiscalYear)) return;
 
     // Save choices for next time
     saveLastChoice("address", values.address);
@@ -494,7 +512,7 @@ export function ContractNewPage() {
         applicantId: applicant.id
       });
       const revision = loadUnsavedDraft<{ updatedAt: string }>(unsavedDraftKey)?.updatedAt;
-      navigate("/app/contrats/preview", { replace: true, state: { revision } });
+      navigate("/app/contrats/preview", { replace: true, state: { revision, preselectedDossierId } });
       return;
     }
 
@@ -520,13 +538,43 @@ export function ContractNewPage() {
         ? "Contrat enregistré. Prêt pour une nouvelle saisie."
         : "Contrat enregistré sur cet appareil, disponible pour impression. Synchronisation au retour de la connexion.");
       setSelectedTags([]);
-      reset(defaultValues);
-      requestAnimationFrame(() => setFocus("nif"));
+      resetForNextContract();
+      requestAnimationFrame(() => creationForm.setFocus("nif"));
       return;
     }
 
     navigate(`/app/contrats/${contract.id}`);
   }
+
+  function cancelExistingEdit() {
+    setEditing(null);
+    setServerError(null);
+    if (match) resetExisting(existingContractValues(match.contract));
+  }
+
+  const saveExisting = existingForm.handleSubmit(async values => {
+    if (!editing || !canEdit || editing.workspaceId !== workspaceId || isSubmitting) return;
+    setServerError(null);
+    try {
+      const update = await existingContractUpdate(editing, values);
+      if (update) await updateContract.mutateAsync(update);
+      const previous = editing.tags ?? [];
+      const added = editTags.filter(tag => !previous.some(item => item.id === tag.id));
+      const removed = previous.filter(tag => !editTags.some(item => item.id === tag.id));
+      const params = { workspaceId, contractId: editing.id };
+      await Promise.all([
+        ...added.map(tag => assignTagToContract.mutateAsync({ ...params, tagId: tag.id })),
+        ...removed.map(tag => removeTag.mutateAsync({ ...params, tagId: tag.id }))
+      ]);
+      creationForm.setValue("nif", "", { shouldDirty: true });
+      lastProcessedNif.current = null;
+      setEditing(null);
+      setSuccessMessage("Contrat mis à jour.");
+      requestAnimationFrame(() => creationForm.setFocus("nif"));
+    } catch (error) {
+      setServerError(error instanceof Error ? error.message : "Impossible de modifier le contrat.");
+    }
+  });
 
   const onSubmit = (mode: "save" | "print" | "preview") =>
     handleSubmit(async (values) => {
@@ -622,21 +670,29 @@ export function ContractNewPage() {
     focusFormField(nextField);
   }
 
+  function resetForNextContract() {
+    const currentDossier = creationForm.getValues("dossierId");
+    creationForm.reset({
+      ...defaultValues,
+      dossierId: currentDossier,
+      durationMonths: dossiers.find(item => item.id === currentDossier)?.defaultDurationMonths ?? defaultDuration
+    });
+  }
+
   function handleClearForm() {
     if (isSubmitting) return;
 
-    reset(defaultValues);
+    resetForNextContract();
     clearUnsavedDraft(unsavedDraftKey);
     setSelectedTags([]);
     setNifAlert({ type: null, message: "" });
-    setFieldsLockedByNif(false);
     setMsppModalOpen(false);
     setMsppHtml("");
     setMsppLoading(false);
     setServerError(null);
     setSuccessMessage(null);
     lastProcessedNif.current = null;
-    requestAnimationFrame(() => setFocus("nif"));
+    requestAnimationFrame(() => creationForm.setFocus("nif"));
   }
 
   const sheetControls = isSheetMode ? (
@@ -694,9 +750,9 @@ export function ContractNewPage() {
           <span className="page-eyebrow">Contrats</span>
           <div className="contract-title-line">
             <h1 className="section-title">Nouveau contrat</h1>
-            {!isSheetMode && <SpreadsheetRowMenu rowKey="new-contract-form" label="Actions du nouveau contrat"
+            {!isSheetMode && !fieldsLockedByNif && <SpreadsheetRowMenu rowKey="new-contract-form" label="Actions du nouveau contrat"
               actions={[{ icon: "warning", label: alertsMenuLabel(contractAlertCount({ documentAlerts, identifierAlerts })), onClick: () => setAlertsOpen(true) }]} />}
-            {!isSheetMode ? (
+            {!isSheetMode && !existing ? (
               <button
                 type="button"
                 className="icon-btn contract-clear-form-btn"
@@ -716,11 +772,11 @@ export function ContractNewPage() {
         </div>
         <div className="new-contract-header-actions">
           <div className="entry-mode-switch" role="group" aria-label="Mode de saisie">
-            <button type="button" className={!isSheetMode ? "active" : ""} onClick={() => setEntryMode("form")}>
+            <button type="button" className={!isSheetMode ? "active" : ""} disabled={editingSheet} onClick={() => setEntryMode("form")}>
               <span className="material-symbols-rounded">description</span>
               Formulaire
             </button>
-            <button type="button" className={isSheetMode ? "active" : ""} onClick={() => setEntryMode("sheet")}>
+            <button type="button" className={isSheetMode ? "active" : ""} disabled={!!editing} onClick={() => setEntryMode("sheet")}>
               <span className="material-symbols-rounded">table_view</span>
               Tableur
             </button>
@@ -732,8 +788,8 @@ export function ContractNewPage() {
       {creatingDossier && can("dossiers.manage") && <DossierForm workspaceId={workspaceId} dossiers={dossiers}
         onClose={() => setCreatingDossier(false)}
         onSaved={dossier => {
-          setValue("dossierId", dossier.id, { shouldDirty: true });
-          setSuccessMessage(`Dossier "${dossier.name}" sélectionné pour ce contrat.`);
+          selectDossier(dossier.id);
+          setSuccessMessage(null);
           setServerError(null);
           setCreatingDossier(false);
         }} />}
@@ -743,9 +799,20 @@ export function ContractNewPage() {
           setValue("identifierAlerts", identifiers, { shouldDirty: true });
         }} />}
       {!isSheetMode ? (
-      <form className={`card form-compact contract-quick-form ${fiscalYearIsPast ? "fiscal-year-past-outline" : ""}`} onSubmit={onSubmit("save")} onKeyDown={handleFormKeyDown}>
+      <form key={existing?.id ?? "new"}
+        className={`card form-compact contract-quick-form ${existing ? "is-existing-entry" : ""} ${editing ? "is-entry-editing" : ""} ${fiscalYearIsPast ? "fiscal-year-past-outline" : ""}`}
+        onSubmit={existing ? event => event.preventDefault() : onSubmit("save")} onKeyDown={handleFormKeyDown}>
+        {existing && <ExistingContractActions contract={existing} editing={!!editing} busy={isSubmitting}
+          onEdit={canEdit ? () => {
+            setServerError(null);
+            setSuccessMessage(null);
+            setEditTags(existing.tags ?? []);
+            setEditing(existing);
+          } : undefined}
+          onCancel={cancelExistingEdit} onSave={() => void saveExisting()} />}
+        {selectedDossier && <ContractDossierBanner dossier={selectedDossier} dossiers={dossiers} />}
         <RestrictionWarning nif={nifValue} />
-        <EditorMandateAlert current contract={{ workspaceId, durationMonths: durationValue, annee_fiscale: fiscalYear }} />
+        <EditorMandateAlert current={!existing} contract={{ ...existing, workspaceId, durationMonths: durationValue, annee_fiscale: fiscalYear }} />
         {fiscalYearIsPast ? (
           <div className="fiscal-year-contract-warning" role="alert">
             <span className="material-symbols-rounded">warning</span>
@@ -756,18 +823,7 @@ export function ContractNewPage() {
           </div>
         ) : null}
         {/* ── NIF Alert Banner ──────────────────────────────────────────────── */}
-        {nifAlert.type === "blocked" && (
-          <div style={{
-            display: "flex", alignItems: "flex-start", gap: "10px",
-            padding: "10px 14px", borderRadius: "8px", marginBottom: "12px",
-            background: "rgba(239,68,68,0.10)", border: "1px solid rgba(239,68,68,0.35)",
-            color: "var(--error, #dc2626)"
-          }}>
-            <span className="material-symbols-rounded" style={{ fontSize: "18px", flexShrink: 0, marginTop: "1px" }}>block</span>
-            <span style={{ fontSize: "13px", lineHeight: 1.45 }}>{nifAlert.message}</span>
-          </div>
-        )}
-        {nifAlert.type === "renewal" && (
+        {!existing && nifAlert.type === "renewal" && (
           <div style={{
             display: "flex", alignItems: "flex-start", gap: "10px",
             padding: "10px 14px", borderRadius: "8px", marginBottom: "12px",
@@ -794,11 +850,13 @@ export function ContractNewPage() {
                     setMsppModalOpen(false);
                     lastProcessedNif.current = null;
                     setNifAlert({ type: null, message: "" });
-                    setFieldsLockedByNif(false);
-                    setValue("nif", formatNifInputElement(e.target), { shouldDirty: true, shouldValidate: true });
+                    const nif = formatNifInputElement(e.target);
+                    const target = editing ? existingForm : creationForm;
+                    target.setValue("nif", nif, { shouldDirty: true, shouldValidate: true });
                   }
                 })}
                 style={errors.nif ? { borderColor: "red" } : undefined}
+                disabled={isSubmitting}
                 autoFocus
               />
               {nifFetching ? (
@@ -806,7 +864,7 @@ export function ContractNewPage() {
                   <span className="material-symbols-rounded is-spinning">sync</span>
                 </span>
               ) : null}
-              {!nifFetching && nifLookup?.identification && nifAlert.type !== "blocked" ? (
+              {!nifFetching && nifLookup?.identification && !existing ? (
                 <span className="contract-input-status is-success" role="status" aria-label="NIF identifié" title="NIF identifié">
                   <span className="material-symbols-rounded">check_circle</span>
                 </span>
@@ -821,8 +879,7 @@ export function ContractNewPage() {
               placeholder="Prénom *"
               aria-label="Prénom"
               {...register("firstName")}
-              readOnly={fieldsLockedByNif}
-              style={fieldsLockedByNif ? { background: "var(--surface-muted, #f3f4f6)", cursor: "not-allowed" } : undefined}
+              readOnly={fieldsLockedByNif || isSubmitting}
             />
             {errors.firstName ? <span className="form-error">{errors.firstName.message}</span> : null}
           </label>
@@ -833,8 +890,7 @@ export function ContractNewPage() {
               placeholder="Nom *"
               aria-label="Nom"
               {...register("lastName")}
-              readOnly={fieldsLockedByNif}
-              style={fieldsLockedByNif ? { background: "var(--surface-muted, #f3f4f6)", cursor: "not-allowed" } : undefined}
+              readOnly={fieldsLockedByNif || isSubmitting}
             />
             {errors.lastName ? <span className="form-error">{errors.lastName.message}</span> : null}
           </label>
@@ -852,6 +908,7 @@ export function ContractNewPage() {
                 ref={genderFocusRef}
                 className={`gender-option ${genderValue === "Femme" ? "active" : ""}`}
                 role="radio"
+                disabled={fieldsLockedByNif || isSubmitting}
                 aria-checked={genderValue === "Femme"}
                 tabIndex={genderValue === "Femme" || genderValue === "" ? 0 : -1}
                 onClick={() => handleGenderSelect("Femme")}
@@ -862,6 +919,7 @@ export function ContractNewPage() {
                 type="button"
                 className={`gender-option ${genderValue === "Homme" ? "active" : ""}`}
                 role="radio"
+                disabled={fieldsLockedByNif || isSubmitting}
                 aria-checked={genderValue === "Homme"}
                 tabIndex={genderValue === "Homme" ? 0 : -1}
                 onClick={() => handleGenderSelect("Homme")}
@@ -877,6 +935,7 @@ export function ContractNewPage() {
               className="input"
               placeholder="NINU facultatif — 0000000000"
               aria-label="NINU facultatif"
+              readOnly={fieldsLockedByNif || isSubmitting}
               {...register("ninu", {
                 onChange: (e) => {
                   let val = e.target.value.replace(/\D/g, "");
@@ -894,6 +953,7 @@ export function ContractNewPage() {
 
           <div className="field contract-compact-field" ref={addressContainerRef}>
             <AutocompleteField
+              disabled={fieldsLockedByNif || isSubmitting}
               value={addressValue}
               onChange={(val) => setValue("address", val, { shouldValidate: true, shouldDirty: true })}
               onAfterSelect={() => positionContainerRef.current?.querySelector("input")?.focus()}
@@ -910,6 +970,7 @@ export function ContractNewPage() {
 
           <div className="field contract-compact-field contract-position-field" ref={positionContainerRef}>
             <AutocompleteField
+              disabled={fieldsLockedByNif || isSubmitting}
               value={positionValue}
               onChange={(val) => setValue("position", val, { shouldValidate: true, shouldDirty: true })}
               onSelect={handlePositionSelect}
@@ -940,6 +1001,7 @@ export function ContractNewPage() {
           <div className="field contract-compact-field" ref={assignmentContainerRef}>
             <Watch control={control} name="assignment" render={value => (
               <AutocompleteField
+                disabled={fieldsLockedByNif || isSubmitting}
                 value={value}
                 onChange={(val) => setValue("assignment", val, { shouldValidate: true, shouldDirty: true })}
                 onAfterSelect={() => focusFormField("salaryNumber")}
@@ -957,6 +1019,7 @@ export function ContractNewPage() {
 
           <div className="field contract-compact-field" ref={salaryContainerRef}>
             <AutocompleteField
+              disabled={fieldsLockedByNif || isSubmitting}
               value={salaryNumber}
               onChange={(val) => {
                 setValue("salaryNumber", val, { shouldValidate: true, shouldDirty: true });
@@ -989,7 +1052,8 @@ export function ContractNewPage() {
                 className="select"
                 aria-label="Dossier facultatif"
                 {...dossierField}
-                value={dossierIdValue ?? ""}
+                disabled={isSubmitting || fieldsLockedByNif}
+                value={dossierIdValue}
                 ref={(element) => {
                   dossierField.ref(element);
                   dossierSelectRef.current = element;
@@ -997,7 +1061,7 @@ export function ContractNewPage() {
               >
                 <DossierSelectOptions dossiers={dossiers} emptyLabel="Dossier facultatif" />
               </select>
-              {can("dossiers.manage") && <button
+              {!fieldsLockedByNif && can("dossiers.manage") && <button
                 type="button"
                 className="icon-btn"
                 title="Créer un dossier"
@@ -1020,6 +1084,7 @@ export function ContractNewPage() {
                 placeholder="Durée *"
                 aria-label="Durée du contrat en mois"
                 {...durationField}
+                readOnly={fieldsLockedByNif || isSubmitting}
                 ref={(element) => {
                   durationField.ref(element);
                   durationInputRef.current = element;
@@ -1033,12 +1098,12 @@ export function ContractNewPage() {
           <div className="field contract-compact-field span-2">
             <TagSelector
               workspaceId={workspaceId}
-              selectedTags={selectedTags}
+              selectedTags={editing ? editTags : existing ? existing.tags ?? [] : selectedTags}
               onAssignTag={(tag) =>
-                setSelectedTags(prev => prev.some((item) => item.id === tag.id) ? prev : [...prev, tag])
+                changeTags(prev => prev.some((item) => item.id === tag.id) ? prev : [...prev, tag])
               }
-              onRemoveTag={(tagId) => setSelectedTags(prev => prev.filter(t => t.id !== tagId))}
-              disabled={assignTagToContract.isPending || isSubmitting}
+              onRemoveTag={(tagId) => changeTags(prev => prev.filter(t => t.id !== tagId))}
+              disabled={fieldsLockedByNif || assignTagToContract.isPending || isSubmitting}
             />
           </div>
         </div>
@@ -1046,7 +1111,7 @@ export function ContractNewPage() {
         {serverError ? <div className="app-toast app-toast-error" role="alert"><span className="material-symbols-rounded">error</span><span>{serverError}</span><button type="button" onClick={() => setServerError(null)} aria-label="Fermer"><span className="material-symbols-rounded">close</span></button></div> : null}
         {successMessage ? <div className="app-toast app-toast-success" role="status"><span className="material-symbols-rounded">check_circle</span><span>{successMessage}</span><button type="button" onClick={() => setSuccessMessage(null)} aria-label="Fermer"><span className="material-symbols-rounded">close</span></button></div> : null}
 
-        <div className="form-actions form-actions-sticky">
+        {!existing && <div className="form-actions form-actions-sticky">
           <div className="form-save-status" aria-live="polite">
             <span className="material-symbols-rounded">{isSubmitting ? "sync" : isDirty ? "cloud_done" : "check_circle"}</span>
             <span>{isSubmitting ? "Enregistrement…" : isDirty ? "Brouillon enregistré automatiquement" : "Aucune modification en attente"}</span>
@@ -1055,8 +1120,7 @@ export function ContractNewPage() {
             ref={saveButtonRef}
             className="btn btn-primary"
             type="submit"
-            disabled={isSubmitting || fieldsLockedByNif || nifFetching}
-            title={fieldsLockedByNif ? "Création bloquée : un contrat existe déjà pour cette année fiscale" : undefined}
+            disabled={isSubmitting || nifFetching}
           >
             <span className="material-symbols-rounded icon">save</span>
             Enregistrer
@@ -1067,7 +1131,7 @@ export function ContractNewPage() {
                 className="btn btn-outline"
                 type="button"
                 onClick={onSubmit("preview")}
-                disabled={isSubmitting || fieldsLockedByNif || nifFetching}
+                disabled={isSubmitting || nifFetching}
               >
                 <span className="material-symbols-rounded icon">visibility</span>
                 Aperçu
@@ -1076,14 +1140,14 @@ export function ContractNewPage() {
                 className="btn btn-outline"
                 type="button"
                 onClick={onSubmit("print")}
-                disabled={isSubmitting || fieldsLockedByNif || nifFetching}
+                disabled={isSubmitting || nifFetching}
               >
                 <span className="material-symbols-rounded icon">print</span>
                 Imprimer
               </button>
             </>
           ) : null}
-        </div>
+        </div>}
       </form>
       ) : (
         <div className={`${isSheetFullscreen ? "contracts-sheet-fullscreen" : "card contract-sheet-card"} ${fiscalYearIsPast ? "fiscal-year-past-outline" : ""}`}>
@@ -1098,9 +1162,13 @@ export function ContractNewPage() {
               key={`${workspaceId}:${userId}`}
               workspaceId={workspaceId}
               userId={userId}
+              dossierScope={preselectedDossierId}
+              initialDossierId={dossierChosen || dossierIdValue ? dossierIdValue : undefined}
+              onDossierChange={selectDossier}
               contracts={spreadsheetData?.items ?? []}
               isLoading={spreadsheetLoading}
-              canEdit={can("contracts.edit")}
+              canEdit={canEdit}
+              onEditingChange={setEditingSheet}
               canDelete={can("contracts.delete")}
               onPrintContract={can("contracts.print") ? contractId => navigate(`/app/contrats/print?ids=${encodeURIComponent(contractId)}`) : undefined}
               zoomMode={sheetZoomMode}

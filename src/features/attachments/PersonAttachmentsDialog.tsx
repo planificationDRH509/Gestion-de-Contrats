@@ -5,8 +5,9 @@ import { Attachment, AttachmentDraft, AttachmentPerson, downloadAttachment, mana
 import './attachments.css';
 import { personAttachmentsQuery } from './attachmentsQuery';
 
-export function PersonAttachmentsDialog({person, onClose}: {person: AttachmentPerson; onClose: () => void}) {
+export function PersonAttachmentsDialog({person, onClose, readOnly = false}: {person: AttachmentPerson; onClose: () => void; readOnly?: boolean}) {
   const {user, can} = useAuth();
+  const editable = !readOnly && can('contracts.edit');
   const queryClient = useQueryClient();
   const dialog = useRef<HTMLDialogElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -35,7 +36,7 @@ export function PersonAttachmentsDialog({person, onClose}: {person: AttachmentPe
   }
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (!user) return;
+    if (!user || !editable) return;
     void run(async () => {
       if (kind === 'file' && !file) throw new Error('Choisissez un fichier.');
       const fingerprint = JSON.stringify([person.nif,kind,name,location,file?.name,file?.size,file?.lastModified]);
@@ -74,16 +75,16 @@ export function PersonAttachmentsDialog({person, onClose}: {person: AttachmentPe
                   downloadAttachment(data.name,data.content);
                 } else { await navigator.clipboard.writeText(item.location ?? ''); setCopied(item.id); }
               })}><span className="material-symbols-rounded">{item.kind === 'file' ? 'download' : copied === item.id ? 'check' : 'content_copy'}</span></button>}
-            {can('contracts.edit') && <button type="button" className="icon-btn" disabled={busy} aria-label={`Supprimer ${item.name}`} title="Supprimer" onClick={() => setDeleting(item.id)}><span className="material-symbols-rounded">delete</span></button>}
+            {editable && <button type="button" className="icon-btn" disabled={busy} aria-label={`Supprimer ${item.name}`} title="Supprimer" onClick={() => setDeleting(item.id)}><span className="material-symbols-rounded">delete</span></button>}
           </div>
-          {deleting === item.id && <div className="attachment-delete"><span>Supprimer cette pièce jointe ?</span><button className="btn btn-outline" disabled={busy} onClick={() => setDeleting(null)}>Annuler</button><button className="btn btn-primary" disabled={busy} onClick={() => void run(async () => {
+          {editable && deleting === item.id && <div className="attachment-delete"><span>Supprimer cette pièce jointe ?</span><button className="btn btn-outline" disabled={busy} onClick={() => setDeleting(null)}>Annuler</button><button className="btn btn-primary" disabled={busy} onClick={() => void run(async () => {
             const items = await manageAttachments(user!,person,'delete',{id:item.id});
             await queryClient.cancelQueries({queryKey: key});
             queryClient.setQueryData(key,items); setDeleting(null);
           })}>Supprimer</button></div>}
         </div>)}
       </div>
-      {can('contracts.edit') && <form className="attachments-form" onSubmit={submit}>
+      {editable && <form className="attachments-form" onSubmit={submit}>
         <div className="attachments-tabs" role="group" aria-label="Type de pièce jointe">
           {([['file','Fichier','upload_file'],['link','Lien','link'],['path','Chemin externe','folder_open']] as const).map(([value,label,icon]) => <button key={value} type="button" disabled={busy} aria-pressed={kind===value} onClick={() => {setKind(value);setError('');}}><span className="material-symbols-rounded" aria-hidden="true">{icon}</span>{label}</button>)}
         </div>

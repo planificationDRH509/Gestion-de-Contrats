@@ -96,7 +96,7 @@ test('statistics uses the same filtered contracts for the summary, daily activit
   await page.getByRole('button', { name: "Aujourd'hui" }).click();
   await expect(metric('Total Contrats')).toHaveText('10');
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole('button', { name: 'Personnalisé' }).click();
+  await page.getByRole('combobox', { name: 'Période' }).selectOption('custom');
   await expect(page.locator('.statistics-advanced-panel')).toHaveCount(0);
   await expect(page.getByLabel('Date de début')).toHaveValue('2026-12-11');
   await expect(page.getByLabel('Date de fin')).toHaveValue('2026-12-11');

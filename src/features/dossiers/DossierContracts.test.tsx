@@ -67,10 +67,10 @@ describe("DossierContracts", () => {
     await userEvent.click(screen.getByRole("button", { name: "Page suivante" }));
     expect(screen.getByText("Marie Jean12")).toBeVisible();
     await userEvent.selectOptions(screen.getByRole("combobox"), "remaining");
-    expect(screen.getAllByRole("link")).toHaveLength(6);
+    expect(screen.getAllByRole("link", { name: /^Ouvrir le contrat/ })).toHaveLength(6);
     await userEvent.type(screen.getByRole("searchbox"), "Jean11");
     expect(await screen.findByText("Marie Jean11")).toBeVisible();
-    expect(screen.getAllByRole("link")).toHaveLength(1);
+    expect(screen.getAllByRole("link", { name: /^Ouvrir le contrat/ })).toHaveLength(1);
     expect(mock.assign).not.toHaveBeenCalled();
   });
 
@@ -100,6 +100,7 @@ describe("DossierContracts", () => {
 
   it("shows the original path, excludes existing members, and validates before adding", async () => {
     render(panel());
+    expect(screen.getByRole("link", { name: "Nouveau contrat" })).toHaveAttribute("href", "/app/contrats/nouveau?dossierId=north");
     await userEvent.click(screen.getByRole("button", { name: "Ajouter des contrats" }));
     const dialog = within(screen.getByRole("dialog"));
     expect(dialog.getByText("Nord / Cap")).toBeVisible();
@@ -124,7 +125,7 @@ describe("DossierContracts", () => {
     expect(mock.assign).not.toHaveBeenCalled();
   });
 
-  it("respects read-only access, classified folders and mobile route restrictions", () => {
+  it("lets readers and managers open details without editing on mobile", async () => {
     mock.mobile = true;
     mock.allowed = false;
     const view = render(panel());
@@ -133,9 +134,15 @@ describe("DossierContracts", () => {
     expect(screen.queryByRole("checkbox")).toBeNull();
     expect(screen.queryByRole("button", { name: "Ajouter des contrats" })).toBeNull();
     mock.allowed = true;
+    view.rerender(panel());
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.queryByRole("link")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: /Marie Jean0/ }));
+    expect(screen.getByText("Affectation")).toBeVisible();
     view.rerender(panel({ ...folder, status: "classified" }));
     expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.queryByRole("link", { name: "Nouveau contrat" })).toBeNull();
     expect(screen.getByRole("button", { name: "Voir dans Contrats" })).toBeVisible();
-    expect(screen.getByRole("link", { name: "Modifier le contrat de Marie Jean0" })).toHaveAttribute("href", "/app/contrats/0/modifier");
+    expect(screen.queryByRole("link", { name: /Modifier/ })).toBeNull();
   });
 });

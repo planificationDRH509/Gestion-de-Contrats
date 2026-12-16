@@ -145,8 +145,12 @@ test.describe('sur écran tactile', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 360, height: 800 } });
   test('le toucher filtre par hashtag, la croix retire seulement le hashtag visé', async ({ page }) => {
     const { card } = await openContracts(page);
-    await card(0).getByText('Archives', { exact: true }).tap();
+    const first = page.locator('.mobile-contract').first();
+    await first.locator('.mobile-contract-toggle').tap();
+    await expect(first.getByRole('button', { name: 'Retirer Urgent' })).toHaveCount(0);
+    await first.getByRole('button', { name: 'Filtrer par hashtag Archives' }).tap();
     await expect(page.locator('.contracts-row')).toHaveCount(1);
+    await page.setViewportSize({ width: 1280, height: 1000 });
     const remove = card(0).getByRole('button', { name: 'Retirer Urgent' });
     await expect(remove).toHaveCSS('opacity', '1');
     await remove.tap();
@@ -175,7 +179,7 @@ test('removes a shared tag across pages only from selected contracts that carry 
   await expect(checkbox(25)).toBeChecked();
   await expect(card(25)).not.toContainText('Urgent');
 
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 1024, height: 844 });
   await manageTags.click();
   await expect(menu.getByRole('button', { name: 'Retirer Urgent' })).toHaveCount(0);
   await expect(menu.getByRole('button', { name: 'Ajouter Urgent' })).toBeEnabled();

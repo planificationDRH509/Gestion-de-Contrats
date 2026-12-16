@@ -107,11 +107,11 @@ test('resolves individual synchronization errors and continues dependent uploads
   await expect(dialog.getByText(/En attente de la résolution d’une action liée/)).toHaveCount(2);
   await expect(dialog.getByRole('button', { name: 'Synchroniser', exact: true })).toBeEnabled();
   await page.screenshot({ path: '/tmp/contribution-sync-issues-errors.png' });
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 768, height: 844 });
   const bounds = await dialog.boundingBox();
   expect(bounds!.x).toBeGreaterThanOrEqual(0);
-  expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(390);
-  await page.screenshot({ path: '/tmp/contribution-sync-issues-mobile.png' });
+  expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(768);
+  await page.screenshot({ path: '/tmp/contribution-sync-issues-tablet.png' });
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.emulateMedia({ media: 'print' });
   await expect(dialog).toBeHidden();

@@ -12,6 +12,7 @@ export function ContractPreviewPage() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const { state } = useLocation();
+  const preselectedDossierId = state?.preselectedDossierId ?? "";
   const draft = user ? loadDraftContract(user.workspaceId, user.id) : null;
   const createContract = useCreateContract();
   const fiscalYear = draft?.annee_fiscale || getStoredFiscalYear();
@@ -43,7 +44,7 @@ export function ContractPreviewPage() {
       annee_fiscale: fiscalYear
     });
     clearDraftContract(user.workspaceId, user.id);
-    const key = contractFormDraftKey("new", user.workspaceId, user.id);
+    const key = contractFormDraftKey("new", user.workspaceId, user.id, preselectedDossierId);
     if (state?.revision && state.revision === loadUnsavedDraft<{ updatedAt: string }>(key)?.updatedAt) {
       clearUnsavedDraft(key);
     }
@@ -75,7 +76,9 @@ export function ContractPreviewPage() {
           </div>
         </div>
         <div className="toolbar">
-          <button className="btn btn-outline" onClick={() => navigate("/app/contrats/nouveau", { replace: true })}>
+          <button className="btn btn-outline" onClick={() => navigate("/app/contrats/nouveau" +
+            (preselectedDossierId ? `?dossierId=${encodeURIComponent(preselectedDossierId)}` : ""),
+            { replace: true, state: { resumeDraft: true } })}>
             <span className="material-symbols-rounded">arrow_back</span>
             Modifier
           </button>

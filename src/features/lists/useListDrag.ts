@@ -11,7 +11,8 @@ export function useListDrag(onMove: (source: string, target: string) => void) {
     // On touchscreens only the grip interrupts normal scrolling.
     if (event.pointerType !== "mouse" && !(event.target as Element).closest(".lists-grip")) return;
 
-    const card: HTMLButtonElement = event.currentTarget;
+    const trigger: HTMLButtonElement = event.currentTarget;
+    const card = trigger.closest<HTMLElement>("[data-lot-block]")!;
     const panel = card.closest<HTMLElement>(".lists-browser-items")!;
     const { pointerId, clientY: startY } = event;
     const listeners = new AbortController();
@@ -33,9 +34,9 @@ export function useListDrag(onMove: (source: string, target: string) => void) {
       const bounds = panel.getBoundingClientRect();
       const origin = card.getBoundingClientRect();
       const initialScroll = panel.scrollTop;
-      const rows = Array.from(panel.querySelectorAll<HTMLElement>("[data-lot-id]"), node => {
+      const rows = Array.from(panel.querySelectorAll<HTMLElement>("[data-lot-block]:not([inert])"), node => {
         const rect = node.getBoundingClientRect();
-        return { node, middle: rect.top + rect.height / 2 };
+        return { node, top: rect.top, bottom: rect.bottom };
       });
       const minOffset = bounds.top - initialScroll - origin.top;
       const maxOffset = minOffset + panel.scrollHeight - origin.height;
@@ -57,9 +58,10 @@ export function useListDrag(onMove: (source: string, target: string) => void) {
         const pointer = y + panel.scrollTop - initialScroll;
         const offset = Math.max(minOffset, Math.min(maxOffset, pointer - startY));
         card.style.transform = `translateY(${offset}px)`;
-        const closest = inside ? rows.reduce((best, row) =>
-          Math.abs(row.middle - pointer) < Math.abs(best.middle - pointer) ? row : best
-        ).node : undefined;
+        // A grouped block can be much taller than its neighbors.
+        const closest = inside ? rows.find((row, i) =>
+          i === rows.length - 1 || pointer < (row.bottom + rows[i + 1].top) / 2
+        )?.node : undefined;
         if (target === closest) return;
         if (target) delete target.dataset.drop;
         target = closest;
@@ -71,19 +73,19 @@ export function useListDrag(onMove: (source: string, target: string) => void) {
     }
 
     cancel.current = stop;
-    card.setPointerCapture(pointerId);
-    card.addEventListener("pointermove", e => {
+    trigger.setPointerCapture(pointerId);
+    trigger.addEventListener("pointermove", e => {
       if (e.pointerId !== pointerId) return;
       if (!draw && Math.abs(e.clientY - startY) >= 5) draw = beginDrag();
       draw?.(e.clientX, e.clientY);
     }, options);
-    card.addEventListener("pointerup", e => {
+    trigger.addEventListener("pointerup", e => {
       if (e.pointerId !== pointerId) return;
       draw?.(e.clientX, e.clientY);
       stop();
-      if (target && target !== card) onMove(card.dataset.lotId!, target.dataset.lotId!);
+      if (target && target !== card) onMove(card.dataset.lotBlock!, target.dataset.lotBlock!);
     }, options);
-    card.addEventListener("lostpointercapture", stop, options);
+    trigger.addEventListener("lostpointercapture", stop, options);
     window.addEventListener("keydown", e => { if (e.key === "Escape") stop(); }, options);
     window.addEventListener("blur", stop, options);
   }
