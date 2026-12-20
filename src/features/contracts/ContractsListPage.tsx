@@ -7,7 +7,7 @@ import { useContractCardEdit } from "./ContractCardEdit";
 import { NavigationScope, useSessionState } from "../../lib/navigationState";
 import { AnimatedCount, ResultRows, useSearchSnapshot } from "../../app/ui/resultMotion";
 import {
-  ArrowDownWideNarrow, ArrowLeftRight, BriefcaseBusiness, CalendarDays, Check, Clock3, EllipsisVertical,
+  ArrowDownWideNarrow, ArrowLeftRight, Camera, X, BriefcaseBusiness, CalendarDays, Check, Clock3, EllipsisVertical,
   Eye, Folder, FolderPlus, Hash, Landmark, Layers, ListFilter, ListPlus, Map as MapIcon, MapPin,
   MessageSquare, Pencil, Pin, Printer, Search, SlidersHorizontal
 } from "lucide-react";
@@ -40,7 +40,9 @@ import { Contract, ContractDateFilterMode, ContractSort, ContractStatus, Tag } f
 import { Pagination } from "../../app/components/Pagination";
 import { formatCurrency } from "../../lib/format";
 import { getDataProvider } from "../../data/dataProvider";
-import { useDossiersList } from "../dossiers/dossiersApi";
+import { DossierRoadmap, RoadmapButton } from "../dossiers/DossierRoadmap";
+import type { RoadmapPage } from "../dossiers/roadmapPages";
+import { useDossiersList, useRoadmapPages } from "../dossiers/dossiersApi";
 import { DossierPicker } from "../dossiers/DossierPicker";
 import { useChangeContractTagAssignments, useCreateTag, useTags } from "./tagsApi";
 import { useAddresses, useInstitutions } from "../settings/suggestionsApi";
@@ -552,6 +554,38 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
     Boolean(result.data && !result.isPlaceholderData && !isFetching),
     Math.max(result.dataUpdatedAt ?? 0, yearResult?.dataUpdatedAt ?? 0));
   const hasSelection = selected.length > 0;
+  const roadmaps = useRoadmapPages(true, true);
+  const pagesByContract = useMemo(() => {
+    const groups = new Map<string, RoadmapPage[]>();
+    for (const page of roadmaps.pages ?? []) {
+      if (!("contract_ids" in page)) continue;
+      for (const id of page.contract_ids) {
+        if (!groups.has(id)) groups.set(id, []);
+        groups.get(id)!.push(page);
+      }
+    }
+    return groups;
+  }, [roadmaps.pages]);
+  const [roadmap, setRoadmap] = useState<{ ids: string[]; name: string; single?: boolean } | null>(null);
+  const [phoneSelection, setPhoneSelection] = useState<string[]>([]);
+  const selectingPages = isMobile && can("contracts.edit") && phoneSelection.length > 0;
+  function roadmapControl(contract: Contract) {
+    const { id } = contract;
+    const name = (contract.firstName + " " + contract.lastName).trim();
+    const pages = pagesByContract.get(id) ?? [];
+    if (selectingPages) return <label className="check-hit">
+      <input type="checkbox" className="checkbox" aria-label={"Sélectionner " + name}
+        checked={phoneSelection.includes(id)} onChange={() => setPhoneSelection(previous =>
+          previous.includes(id) ? previous.filter(value => value !== id) : [...previous, id])} />
+    </label>;
+    if (!can("contracts.edit") && !pages.length) return null;
+    return <RoadmapButton name={name} pages={pages} canAdd={can("contracts.edit")}
+      onClick={() => setRoadmap({ ids: [id], name, single: true })} />;
+  }
+  function openSharedRoadmap(ids: string[]) {
+    setContextMenu(null);
+    setRoadmap({ ids: [...ids], name: ids.length + (ids.length === 1 ? " contrat" : " contrats") });
+  }
   const isBulkTagContext = contextMenu?.scope === "selection";
   const selectionTagsOpen = isBulkTagContext && menuView === "tags";
   const showingSelection = Boolean(selectionView);
@@ -1365,6 +1399,24 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
 
   return (
     <div ref={pageRef} className="page-container contracts-page">
+      {roadmap && <DossierRoadmap contractIds={roadmap.ids} name={roadmap.name} workspaceId={workspaceId}
+        pages={roadmap.ids.length === 1 ? pagesByContract.get(roadmap.ids[0]) ?? [] : []}
+        onSelect={isMobile && roadmap.single ? () => {
+          setPhoneSelection(roadmap.ids);
+          setRoadmap(null);
+        } : undefined}
+        onClose={() => setRoadmap(null)} onSaved={ids => {
+          roadmaps.saved(roadmap.ids, ids);
+          setRoadmap(null);
+          setPhoneSelection([]);
+          setActionMessage("Feuille de route enregistrée.");
+        }} />}
+      {selectingPages && <div className="phone-roadmap-selection">
+        <button type="button" className="btn btn-primary" onClick={() => openSharedRoadmap(phoneSelection)}>
+          <Camera size={18} />Feuille de route ({phoneSelection.length})
+        </button>
+        <button type="button" className="dossiers-icon-button" aria-label="Annuler la sélection" onClick={() => setPhoneSelection([])}><X size={18} /></button>
+      </div>}
       {cardEdit.guard}
       {listsQuery.isError && <p className="list-notice" role="status">Lots non actualisés : {listError(listsQuery.error)} <button className="btn btn-outline" onClick={() => void listsQuery.refetch()}>Réessayer</button></p>}
       <header className="section-header contracts-page-header">
@@ -1763,7 +1815,7 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
                     const edit = cardEdit.activeId === contract.id ? cardEdit : null;
                     const lot = listsByContract.get(contract.id);
                     const lotName = lot && listName(lot);
-                    if (isMobile) return <MobileContract key={contract.id} contract={contract} list={{
+                    if (isMobile) return <MobileContract key={contract.id} contract={contract} roadmap={roadmapControl(contract)} list={{
                       grid: salaryGridData, ministers: ministerRegistry, restrictions: restrictions.byNif,
                       creator: contract.createdBy ? userMap[contract.createdBy] : undefined,
                       year: fiscalYearFilter, lot: lotName,
@@ -1840,6 +1892,7 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
                                 cloudEnabled={(import.meta.env.VITE_DATA_PROVIDER ?? "local") === "supabase"}
                                 showTooltip={false} onRetry={retryContractSync} />
                               {step}
+                              {roadmapControl(contract)}
                               {contract.dossierId ? (
                                 <button
                                   type="button"
@@ -2431,6 +2484,10 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
             </div>
             <div className="selection-actions-row">
               <div className="selection-actions-scroll">
+                {can("contracts.edit") && <button className="btn btn-outline selection-bar-button" type="button" aria-haspopup="dialog"
+                  aria-label="Feuille de route de la sélection" onClick={() => openSharedRoadmap(selected)}>
+                  <Camera size={17} />Feuille de route
+                </button>}
                 {can("contracts.edit") && <button className="btn btn-outline selection-bar-button" type="button" aria-label="Attribuer la sélection à un lot" aria-haspopup="dialog" onClick={() => { setContextMenu(null); setListAssignmentMode("assign"); setListAssignmentIds([...selected]); }}>
                   <span className="material-symbols-rounded" aria-hidden="true">inventory_2</span>Lots
                 </button>}

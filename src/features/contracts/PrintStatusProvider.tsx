@@ -1,66 +1,76 @@
-import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Printer, Undo2, X } from "lucide-react";
+import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from "react";
+import { Printer, X } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/auth";
 import type { ContractPageSelection } from "./ContractDocument";
 import { useChangeContractsStatus } from "./contractsApi";
 import "./printStatus.css";
 
-const DELAY_SECONDS = 9;
-type PrintChange = {
-  workspaceId: string;
-  contractIds: string[];
-  status: "imprime" | "impression_partiel";
-};
 export type PrintOptions = { pageSelection: ContractPageSelection; forceLegacyDraft: boolean };
-type PendingPrint = { id: number; change: PrintChange; options: PrintOptions };
+type PrintedBatch = { contractIds: string[]; options: PrintOptions };
+type PrintStatus = "imprime" | "impression_partiel";
 
-const SchedulePrintStatus = createContext<((change: PrintChange, options: PrintOptions) => void) | null>(null);
+const OfferPrintResume = createContext<((batch: PrintedBatch) => void) | null>(null);
 
-export function useSchedulePrintStatus() {
-  const schedule = useContext(SchedulePrintStatus);
-  if (!schedule) throw new Error("PrintStatusProvider manquant");
-  return schedule;
-}
-
-// Keep the cancellation window open across navigation within the same session.
+// Only the resume shortcut survives navigation within the session.
 export function PrintStatusProvider({ children }: { children: ReactNode }) {
-  const [pending, setPending] = useState<PendingPrint[]>([]);
-  const [cancelled, setCancelled] = useState<PendingPrint | null>(null);
-  const nextId = useRef(0);
-  const schedule = useCallback((change: PrintChange, options: PrintOptions) => {
-    const item = { id: nextId.current++, change, options };
-    setPending(items => [...items, item]);
-  }, []);
-  const dismiss = useCallback((item: PendingPrint) => {
-    setPending(items => items.filter(other => other !== item));
-  }, []);
-  function cancel(item: PendingPrint) {
-    dismiss(item);
-    setCancelled(item);
-  }
-
+  const [cancelled, setCancelled] = useState<PrintedBatch | null>(null);
   return (
-    <SchedulePrintStatus.Provider value={schedule}>
+    <OfferPrintResume.Provider value={setCancelled}>
       {children}
-      {pending.length > 0 && (
-        <div className="print-status-notices no-print">
-          {pending.map(item => <PrintStatusNotice key={item.id} item={item} dismiss={dismiss} cancel={cancel} />)}
-        </div>
-      )}
       {cancelled && <ResumePrintButton item={cancelled} close={() => setCancelled(null)} />}
-    </SchedulePrintStatus.Provider>
+    </OfferPrintResume.Provider>
   );
 }
 
-function ResumePrintButton({ item, close }: { item: PendingPrint; close: () => void }) {
+export function usePrintStatus() {
+  const offerResume = useContext(OfferPrintResume);
+  const { user, can } = useAuth();
+  const { mutate } = useChangeContractsStatus();
+  const pending = useRef<{ latest: PrintedBatch; statuses: Map<string, PrintStatus> } | null>(null);
+  if (!offerResume) throw new Error("PrintStatusProvider manquant");
+
+  const trackPrint = useCallback((batch: PrintedBatch, status: PrintStatus) => {
+    // A contract may be printed more than once before leaving the preview.
+    const statuses = pending.current?.statuses ?? new Map<string, PrintStatus>();
+    for (const id of batch.contractIds) statuses.set(id, status);
+    pending.current = { latest: batch, statuses };
+  }, []);
+
+  const confirmPrintStatus = useCallback(() => {
+    const print = pending.current;
+    pending.current = null;
+    if (!print || !user?.workspaceId || !can("contracts.change_status")) return;
+
+    const full: string[] = [];
+    const partial: string[] = [];
+    for (const [id, status] of print.statuses) {
+      (status === "imprime" ? full : partial).push(id);
+    }
+    const count = print.statuses.size;
+    const question = full.length && partial.length
+      ? `Changer l’étape des ${count} contrats ?\n\nImprimé (${full.length})\nImpression partielle (${partial.length})`
+      : `Passer ${count === 1 ? "ce contrat" : `ces ${count} contrats`} à l’étape « ${full.length ? "Imprimé" : "Impression partielle"} » ?`;
+    if (!window.confirm(question)) {
+      offerResume(print.latest);
+      return;
+    }
+    const workspaceId = user.workspaceId;
+    if (full.length) mutate({ workspaceId, contractIds: full, status: "imprime" });
+    if (partial.length) mutate({ workspaceId, contractIds: partial, status: "impression_partiel" });
+  }, [user, can, mutate, offerResume]);
+
+  return { trackPrint, hasPendingPrint: () => pending.current !== null, confirmPrintStatus };
+}
+
+function ResumePrintButton({ item, close }: { item: PrintedBatch; close: () => void }) {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const { can } = useAuth();
   if (!can("contracts.print")) return null;
 
   function resume() {
-    navigate(`/app/contrats/print?ids=${item.change.contractIds.join(",")}`, {
+    navigate(`/app/contrats/print?ids=${item.contractIds.join(",")}`, {
       replace: pathname.endsWith("/contrats/print"),
       state: { resumePrint: item.options }
     });
@@ -74,49 +84,6 @@ function ResumePrintButton({ item, close }: { item: PendingPrint; close: () => v
       </button>
       <button type="button" aria-label="Retirer le raccourci d’impression" onClick={close}>
         <X size={16} aria-hidden="true" />
-      </button>
-    </div>
-  );
-}
-
-function PrintStatusNotice({ item, dismiss, cancel }: {
-  item: PendingPrint;
-  dismiss: (item: PendingPrint) => void;
-  cancel: (item: PendingPrint) => void;
-}) {
-  const { can } = useAuth();
-  const allowed = can("contracts.change_status");
-  const { mutate } = useChangeContractsStatus();
-  const [seconds, setSeconds] = useState(DELAY_SECONDS);
-  const count = item.change.contractIds.length;
-
-  useLayoutEffect(() => {
-    if (!allowed) {
-      dismiss(item);
-      return;
-    }
-    const deadline = Date.now() + DELAY_SECONDS * 1000;
-    const countdown = window.setInterval(() => {
-      setSeconds(Math.max(1, Math.ceil((deadline - Date.now()) / 1000)));
-    }, 1000);
-    const commit = window.setTimeout(() => {
-      dismiss(item);
-      mutate(item.change);
-    }, DELAY_SECONDS * 1000);
-    return () => {
-      window.clearInterval(countdown);
-      window.clearTimeout(commit);
-    };
-  }, [allowed, dismiss, item, mutate]);
-
-  return (
-    <div className="print-status-notice">
-      <span className="print-status-time" role="timer">{seconds} s</span>
-      <span role="status">
-        {count} {count === 1 ? "contrat" : "contrats"} → <strong>{item.change.status === "imprime" ? "Imprimé" : "Impression partielle"}</strong>
-      </span>
-      <button type="button" className="btn btn-primary" onClick={() => cancel(item)}>
-        <Undo2 size={19} aria-hidden="true" /> Annuler
       </button>
     </div>
   );

@@ -54,6 +54,78 @@ async function readContracts(page: Page) {
   });
 }
 
+for (const mode of ['form', 'sheet'] as const) {
+  test(`${mode} flags a possible NIF/NINU swap only for complete new entries`, async ({ page }) => {
+    const actions = await openEntry(page, mode);
+    const field = (name: string, col: number) => mode === 'form'
+      ? page.locator(`.contract-quick-form [name="${name}"]`)
+      : page.locator(`.contracts-sheet-row-new [data-sheet-col="${col}"]`).first();
+    const warning = page.getByText(/commence généralement par 0/);
+    await field('nif', 0).fill('912345678');
+    await expect(warning).toHaveCount(0);
+    await field('nif', 0).fill('9123456789');
+    await expect(warning).toContainText('Vérifiez le NIF');
+    const swap = page.getByRole('button', { name: 'Intervertir', exact: true });
+    await expect(swap).toHaveCount(0);
+    await field('firstName', 1).fill('Lucie');
+    await field('ninu', 4).fill('0123456789');
+    await expect(warning).toContainText('NIF et NINU peut-être inversés');
+    await expect(field('nif', 0)).toHaveValue('912-345-678-9');
+    await expect(field('ninu', 4)).toHaveValue('0123456789');
+    await swap.click();
+    await expect(field('nif', 0)).toHaveValue('012-345-678-9');
+    await expect(field('ninu', 4)).toHaveValue('9123456789');
+    await expect(field('firstName', 1)).toHaveValue('Lucie');
+    await expect(warning).toHaveCount(0);
+    if (mode === 'sheet') {
+      await page.getByRole('button', { name: 'Annuler la saisie', exact: true }).click();
+      await expect(field('nif', 0)).toHaveValue('912-345-678-9');
+      await expect(field('ninu', 4)).toHaveValue('0123456789');
+    }
+    await field('nif', 0).fill(nif);
+    await expect(actions).toBeVisible();
+    await expect(warning).toHaveCount(0);
+  });
+}
+
+async function openSwapPreview(page: Page) {
+  await page.addInitScript(() => {
+    localStorage.setItem('contract_unsaved_draft:form:workspace_default:editor:new:default', JSON.stringify({
+      updatedAt: new Date().toISOString(),
+      value: { nif: '912-345-678-9', ninu: '0123456789', firstName: 'Lucie', lastName: 'Pierre',
+        gender: 'Femme', address: 'Delmas', position: 'Agent', assignment: 'MSPP',
+        salaryNumber: '30000', salaryText: 'Trente mille', durationMonths: 9 }
+    }));
+  });
+  await openEntry(page, 'form');
+  await page.getByRole('button', { name: /Aperçu/ }).click();
+  await expect(page).toHaveURL(/contrats\/preview/);
+}
+
+test('a preview can still save a confirmed exception without swapping', async ({ page }) => {
+  await openSwapPreview(page);
+  await page.getByRole('button', { name: /Enregistrer/ }).click();
+  await expect(page).not.toHaveURL(/contrats\/preview/);
+  expect(await page.evaluate(async () => {
+    const { loadDb } = await import('/src/data/local/localDb.ts');
+    const db = loadDb();
+    const contract = db.contracts.find(item => item.nif === '912-345-678-9');
+    return db.applicants.find(person => person.id === contract?.applicantId);
+  })).toMatchObject({ nif: '912-345-678-9', ninu: '0123456789' });
+});
+
+test('a preview swaps both identifiers without registering the reversed identity', async ({ page }) => {
+  await openSwapPreview(page);
+  await page.getByRole('button', { name: 'Intervertir' }).click();
+  await expect(page.locator('.contract-quick-form [name="nif"]')).toHaveValue('012-345-678-9');
+  await expect(page.locator('.contract-quick-form [name="ninu"]')).toHaveValue('9123456789');
+  await expect(page.locator('.contract-quick-form [name="firstName"]')).toHaveValue('Lucie');
+  expect(await page.evaluate(async () => {
+    const { loadDb } = await import('/src/data/local/localDb.ts');
+    return loadDb().applicants.map(person => person.nif);
+  })).toEqual([nif]);
+});
+
 test('the form shows the correct year, protects the draft and saves only on confirmation', async ({ page }) => {
   const actions = await openEntry(page, 'form');
   const form = page.locator('.contract-quick-form');
@@ -145,6 +217,42 @@ test('a spreadsheet row can be edited in place without autosave or losing either
   });
 });
 
+test('a new contract moves below without flashing the existing contract actions', async ({ page }) => {
+  await openEntry(page, 'sheet');
+  const sheet = page.locator('.contracts-data-sheet');
+  const cell = (row: number, col: number) => sheet.locator(`.contracts-sheet-row-new [data-sheet-col="${col}"]`).nth(row);
+  await cell(0, 0).fill('0123456789');
+  await cell(0, 1).fill('Lucie');
+  await cell(0, 2).fill('TEST');
+  await cell(0, 3).fill('F');
+  await cell(0, 5).fill('Delmas');
+  await cell(0, 6).fill('Comptable');
+  await cell(0, 7).fill('Direction');
+  await cell(0, 8).fill('50000');
+  await cell(0, 9).fill('6');
+  await sheet.evaluate(root => {
+    // A final visibility assertion alone would miss a warning lasting just one render.
+    new MutationObserver(records => {
+      for (const record of records) {
+        for (const node of record.addedNodes) {
+          if (!(node instanceof Element)) continue;
+          if (node.matches('.existing-entry-actions') || node.querySelector('.existing-entry-actions')) root.setAttribute('data-flashed', 'yes');
+          if (node.matches('[aria-busy="true"]') && node.closest('#sheet-recent-contracts')) root.setAttribute('data-saving-below', 'yes');
+        }
+      }
+    }).observe(root, { childList: true, subtree: true });
+  });
+  await cell(0, 9).press('Enter');
+  await expect(cell(1, 0)).toBeFocused();
+  await page.keyboard.type('0456');
+  await expect(sheet).toHaveAttribute('data-saving-below', 'yes');
+  await expect(sheet.locator('#sheet-recent-contracts [aria-busy="true"]')).toHaveCount(0);
+  await expect(cell(0, 0)).toHaveValue('');
+  await expect(cell(1, 0)).toHaveValue('045-6');
+  await expect(sheet).not.toHaveAttribute('data-flashed', 'yes');
+  expect((await readContracts(page)).rows.filter(row => row.nif === '012-345-678-9')).toHaveLength(1);
+});
+
 test('a pasted duplicate stays blocked across modes and follows the fiscal year', async ({ page }) => {
   const actions = await openEntry(page, 'sheet');
   const row = page.locator('.contracts-sheet-row-new').first();
@@ -231,6 +339,11 @@ for (const mode of ['form', 'sheet'] as const) {
     await expect(print).toHaveCount(0);
     await actions.getByText('Annuler').click();
     const before = await readContracts(page);
+    const questions: string[] = [];
+    page.on('dialog', async dialog => {
+      questions.push(dialog.type() + ' ' + dialog.message());
+      await dialog.dismiss();
+    });
     await page.evaluate(() => {
       window.print = () => {
         window.dispatchEvent(new Event('beforeprint'));
@@ -251,7 +364,9 @@ for (const mode of ['form', 'sheet'] as const) {
     await page.emulateMedia({ media: 'screen' });
     await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
     await expect(page.locator('.contract-document')).toHaveCount(0);
-    await page.locator('.print-status-notice').getByRole('button', { name: 'Annuler' }).click();
+    expect(questions).toEqual(['confirm Passer ce contrat à l’étape « Imprimé » ?']);
+    await expect(page.getByRole('button', { name: 'Revenir à l’impression' })).toBeVisible();
+    await expect(page.locator('.print-status-notice')).toHaveCount(0);
     await expect(print).toBeEnabled();
     await expect(field('nif', 0)).toHaveValue(nif);
     await field('nif', 0).fill('123');

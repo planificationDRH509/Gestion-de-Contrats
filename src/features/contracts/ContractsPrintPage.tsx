@@ -3,7 +3,7 @@ import { usesSalaryGridDraft } from "./contractDraftSelection";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { PanelLeftClose, PanelLeftOpen, Plus } from "lucide-react";
 import { printContractList } from "./printContractList";
-import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { useBlocker, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth/auth";
 import { useContractsByIds } from "./contractsApi";
 import { useContractPrint } from "./useContractPrint";
@@ -53,7 +53,16 @@ export function ContractsPrintPage() {
   const orderedContracts = useMemo(() => sortContracts(data ?? [], "name_asc"), [data]);
 
   const printableContracts = useMemo(() => orderedContracts.filter(contract => !excludedIds.has(contract.id)), [orderedContracts, excludedIds]);
-  const { documentsReady, recordPrint } = useContractPrint(printableContracts, pageSelection, forceLegacyDraft);
+  const { documentsReady, recordPrint, hasPendingPrint, confirmPrintStatus } = useContractPrint(printableContracts, pageSelection, forceLegacyDraft);
+  const blocker = useBlocker(({ currentLocation, nextLocation }) =>
+    currentLocation.pathname !== nextLocation.pathname && hasPendingPrint()
+  );
+
+  useEffect(() => {
+    if (blocker.state !== "blocked") return;
+    confirmPrintStatus();
+    blocker.proceed();
+  }, [blocker, confirmPrintStatus]);
 
   useEffect(() => {
     if (addedBatchRef.current !== `${workspaceId}:${idsParam}`) setExcludedIds(new Set());

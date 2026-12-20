@@ -8,7 +8,7 @@ import { useDrafts } from "../settings/draftsApi";
 import { useMinisters } from "../settings/ministersApi";
 import { CONTRACT_PAGES, type ContractPageSelection } from "./ContractDocument";
 import { resolveContractDraft, salaryGridForDocuments } from "./contractDraftSelection";
-import { useSchedulePrintStatus } from "./PrintStatusProvider";
+import { usePrintStatus } from "./PrintStatusProvider";
 
 export function useContractPrint(
   contracts: Contract[], pageSelection: ContractPageSelection = CONTRACT_PAGES, forceLegacyDraft = false
@@ -17,7 +17,7 @@ export function useContractPrint(
   const { registry: drafts } = useDrafts();
   const { registry: ministers } = useMinisters();
   const { data: grid, error: salaryError, fetchStatus } = useSalaryGrid();
-  const schedulePrintStatus = useSchedulePrintStatus();
+  const { trackPrint, hasPendingPrint, confirmPrintStatus } = usePrintStatus();
   const salaryGrid = salaryGridForDocuments(contracts, grid, Boolean(salaryError) || fetchStatus === "paused", forceLegacyDraft);
   const documentsReady = Boolean(salaryGrid) && contracts.every(contract => findContractMinister(contract, ministers) &&
     resolveContractDraft(contract, drafts, salaryGrid, forceLegacyDraft));
@@ -26,14 +26,13 @@ export function useContractPrint(
     if (!documentsReady || !user?.workspaceId || !contracts.length || !pageSelection.length) return;
     const partial = pageSelection.length !== CONTRACT_PAGES.length;
     if (can("contracts.change_status")) {
-      schedulePrintStatus({
-        workspaceId: user.workspaceId,
+      trackPrint({
         contractIds: contracts.map(contract => contract.id),
-        status: partial ? "impression_partiel" : "imprime"
-      }, { pageSelection, forceLegacyDraft });
+        options: { pageSelection, forceLegacyDraft }
+      }, partial ? "impression_partiel" : "imprime");
     }
     appendPrintHistory(user.id, user.workspaceId, contracts, { partial });
-  }, [documentsReady, user, contracts, pageSelection, forceLegacyDraft, can, schedulePrintStatus]);
+  }, [documentsReady, user, contracts, pageSelection, forceLegacyDraft, can, trackPrint]);
 
-  return { documentsReady, recordPrint };
+  return { documentsReady, recordPrint, hasPendingPrint, confirmPrintStatus };
 }

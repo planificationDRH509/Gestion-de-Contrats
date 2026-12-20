@@ -358,6 +358,117 @@ describe("spreadsheet editing", () => {
     expect(screen.getByRole("button", { name: "Annuler la saisie" })).toBeDisabled();
   });
 
+  it("releases the next NIF before lookup and never flags the submitted row when the cache updates early", async () => {
+    const view = setup();
+    await act(() => new Promise(resolve => setTimeout(resolve, 0)));
+    let finishLookup!: () => void;
+    let finishWrite!: () => void;
+    mocks.lookup.mockImplementationOnce(() => new Promise(resolve => {
+      finishLookup = () => resolve({ identification: null, contracts: [] });
+    }));
+    mocks.create.mockImplementationOnce(payload => new Promise(resolve => {
+      const saved = { ...existing, ...payload };
+      cacheContracts([saved]);
+      view.rerender(<ContractsSpreadsheetView workspaceId="w" userId="me" contracts={[saved]} isLoading={false} canDelete />);
+      finishWrite = () => resolve(saved);
+    }));
+    paste(cell(0, 0), validRow());
+    fireEvent.keyDown(cell(0, 9), { key: "Enter" });
+    const recent = document.querySelector("#sheet-recent-contracts")!;
+    expect(recent.querySelector('[aria-busy="true"] input')).toHaveValue("123-456-789-0");
+    expect(cell(0, 0)).toHaveValue("");
+    expect(cell(1, 0)).toHaveFocus();
+    paste(cell(1, 0), validRow("9876543210", "Anne"));
+    await act(async () => finishLookup());
+    expect(screen.queryByText("Contrat existant")).not.toBeInTheDocument();
+    expect(recent.querySelectorAll(".contracts-sheet-row")).toHaveLength(1);
+    expect(cell(1, 1)).toHaveValue("Anne");
+    const draftKey = "contract_unsaved_draft:spreadsheet:w:me";
+    await waitFor(() => expect(localStorage.getItem(draftKey)).toContain("Marie"));
+    expect(localStorage.getItem(draftKey)).toContain("Anne");
+    fireEvent.keyDown(cell(1, 9), { key: "Enter" });
+    await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(2));
+    expect(cell(2, 0)).toHaveFocus();
+    fireEvent.change(cell(2, 0), { target: { value: "0398" } });
+    await act(async () => finishWrite());
+    expect(cell(2, 0)).toHaveFocus();
+    expect(cell(2, 0)).toHaveValue("039-8");
+    expect(recent.querySelector('[aria-busy="true"]')).toBeNull();
+    expect(recent.querySelectorAll(".contracts-sheet-row")).toHaveLength(1);
+    expect(localStorage.getItem(draftKey)).not.toContain("Marie");
+  });
+
+  it("keeps writes below across remounts and removes only committed drafts while the sheet is closed", async () => {
+    const first = setup();
+    await act(() => new Promise(resolve => setTimeout(resolve, 0)));
+    let finish!: () => void;
+    mocks.create.mockImplementationOnce(payload => new Promise(resolve => {
+      finish = () => resolve({ ...existing, ...payload });
+    }));
+    paste(cell(0, 0), validRow());
+    fireEvent.keyDown(cell(0, 9), { key: "Enter" });
+    await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(1));
+    first.unmount();
+    const second = setup();
+    await act(() => new Promise(resolve => setTimeout(resolve, 0)));
+    expect(cell(0, 0)).toHaveValue("");
+    expect(document.querySelector('#sheet-recent-contracts [aria-busy="true"] input')).toHaveValue("123-456-789-0");
+    fireEvent.change(cell(1, 1), { target: { value: "Brouillon suivant" } });
+    second.unmount();
+    await act(async () => finish());
+    setup();
+    expect(cell(0, 0)).toHaveValue("");
+    expect(cell(1, 1)).toHaveValue("Brouillon suivant");
+    expect(document.querySelector('#sheet-recent-contracts [aria-busy="true"]')).toBeNull();
+    expect(mocks.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("moves the whole paste down, protects pending NIFs and recovers a failed batch without erasing reused cells", async () => {
+    setup();
+    let fail!: () => void;
+    mocks.create.mockImplementationOnce(() => new Promise((_, reject) => {
+      fail = () => reject(new Error("Écriture impossible"));
+    }));
+    paste(cell(0, 0), validRow() + "\n" + validRow("9876543210", "Anne"));
+    fireEvent.click(screen.getByRole("button", { name: /Enregistrer les lignes collées/ }));
+    expect(document.querySelectorAll('#sheet-recent-contracts [aria-busy="true"]')).toHaveLength(2);
+    expect(cell(0, 0)).toHaveFocus();
+    expect(cell(1, 1)).toHaveValue("");
+    paste(cell(0, 0), validRow("9876543210", "Test"));
+    fireEvent.keyDown(cell(0, 9), { key: "Enter" });
+    expect(cell(0, 0)).toHaveAttribute("aria-invalid", "true");
+    fireEvent.change(cell(0, 0), { target: { value: "0312" } });
+    await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(1));
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    await act(async () => fail());
+    log.mockRestore();
+    expect(cell(0, 0)).toHaveFocus();
+    expect(cell(0, 1)).toHaveValue("Test");
+    expect(screen.getByText("Écriture impossible").closest(".contracts-sheet-row-shell")).toContainElement(screen.getByDisplayValue("Marie"));
+    expect(screen.getByDisplayValue("Anne")).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Enregistrer les lignes collées (3)" })).toBeEnabled();
+    expect(document.querySelector('#sheet-recent-contracts [aria-busy="true"]')).toBeNull();
+    expect(mocks.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("retries only the failed and unprocessed rows of a paste larger than the input area", async () => {
+    setup();
+    const names = ["Marie", "Anne", "Paul", "Jean", "Alice"];
+    paste(cell(0, 0), names.map((name, i) => validRow(String(1234567890 + i), name)).join("\n"));
+    mocks.create.mockResolvedValueOnce({ id: "first" }).mockRejectedValueOnce(new Error("Échec ligne 2"));
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    fireEvent.click(screen.getByRole("button", { name: "Enregistrer les lignes collées (5)" }));
+    expect(document.querySelectorAll(".contracts-sheet-row-new")).toHaveLength(3);
+    expect(document.querySelectorAll('#sheet-recent-contracts [aria-busy="true"]')).toHaveLength(5);
+    await screen.findByText("Échec ligne 2");
+    log.mockRestore();
+    expect(cell(0, 0)).toHaveFocus();
+    expect([1, 2, 3, 4].map(i => cell(i, 1).value)).toEqual(names.slice(1));
+    fireEvent.click(screen.getByRole("button", { name: "Enregistrer les lignes collées (4)" }));
+    await waitFor(() => expect(document.querySelector('#sheet-recent-contracts [aria-busy="true"]')).toBeNull());
+    expect(mocks.create.mock.calls.map(([payload]) => payload.firstName)).toEqual(["Marie", "Anne", "Anne", "Paul", "Jean", "Alice"]);
+  });
+
   it("shows the locally saved row below immediately while suggestions never finish", async () => {
     const { learnSuggestions } = await import("../../data/local/suggestionsDb");
     vi.mocked(learnSuggestions).mockImplementationOnce(() => new Promise(() => {}));
@@ -369,7 +480,8 @@ describe("spreadsheet editing", () => {
     });
     paste(cell(0, 0), validRow());
     fireEvent.click(screen.getByRole("button", { name: /Enregistrer les lignes collées \(1\)/ }));
-    await waitFor(() => expect(cell(0, 0)).toHaveValue(""));
+    await waitFor(() => expect(document.querySelector('#sheet-recent-contracts [data-sheet-row="existingRow_queued-new"]')).toBeInTheDocument());
+    expect(cell(0, 0)).toHaveValue("");
     expect(mocks.applicant).toHaveBeenCalledWith(expect.objectContaining({ queueLocally: true }));
     expect(Array.from(document.querySelectorAll<HTMLTextAreaElement>("#sheet-recent-contracts textarea")).some(field => field.value === "Marie")).toBe(true);
   });
@@ -429,7 +541,7 @@ describe("spreadsheet editing", () => {
     expect(mocks.create).not.toHaveBeenCalled();
   });
 
-  it("keeps failed drafts and moves focus to the next NIF only after a successful creation", async () => {
+  it("keeps failed drafts and allows a retry from the same row", async () => {
     setup();
     paste(cell(0, 0), validRow());
     mocks.create.mockRejectedValueOnce(new Error("Connexion indisponible"));
@@ -438,9 +550,9 @@ describe("spreadsheet editing", () => {
     await screen.findByText("Connexion indisponible");
     expect(cell(0, 1)).toHaveValue("Marie");
     fireEvent.keyDown(cell(0, 9), { key: "Enter" });
-    await waitFor(() => expect(cell(1, 0)).toHaveFocus());
+    expect(cell(1, 0)).toHaveFocus();
     expect(cell(0, 0)).toHaveValue("");
-    expect(mocks.create).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(2));
     log.mockRestore();
   });
 

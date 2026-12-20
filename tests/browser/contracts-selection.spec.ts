@@ -551,3 +551,47 @@ test('revalidates checks after a contract leaves the search and isolates tabs', 
   await expect(rows.first().getByRole('checkbox')).toBeChecked();
   await expect(search).toHaveValue('Camille');
 });
+
+for (const phone of [false, true]) {
+  test('feuille de route sans dossier sur deux pages · ' + (phone ? 'mobile' : 'ordinateur'), async ({ page }, info) => {
+    if (phone) await page.setViewportSize({width:390,height:844});
+    const row = page.locator('.contracts-row');
+    const camera = (index: number) => row.nth(index).getByRole('button', {name:/^Feuille de route ·/});
+    const dialog = page.getByRole('dialog');
+    await expect(camera(0)).toBeVisible();
+    await page.screenshot({path:info.outputPath('cards.png')});
+    if (phone) {
+      await camera(0).click();
+      await dialog.getByText('Sélectionner plusieurs contrats').click();
+    } else await row.first().getByRole('checkbox').check();
+    await page.getByRole('button', {name:'Suivant',exact:true}).click();
+    await expect(row.first()).toContainText('Exemple-25');
+    await row.first().getByRole('checkbox').check();
+    await page.screenshot({path:info.outputPath('multiple.png')});
+    await page.getByRole('button', {name:phone ? 'Feuille de route (2)' : 'Feuille de route de la sélection'}).click();
+    await expect(dialog).toContainText('2 contrats');
+    const upload = async () => {
+      await dialog.locator('input[multiple]').setInputFiles('public/icons/icon-192.png');
+      await dialog.getByText('Enregistrer (1)').click();
+      await expect(dialog).toBeHidden();
+    };
+    await upload();
+    await expect(camera(0)).toHaveText('1');
+    await expect(camera(1)).toHaveText('');
+    await page.reload();
+    await expect(camera(0)).toHaveText('1');
+    await camera(0).click();
+    const image = dialog.getByRole('img');
+    await expect(image).toHaveAttribute('src', /^data:image\/jpeg/);
+    const original = await image.getAttribute('src');
+    await upload();
+    await expect(camera(0)).toHaveText('2');
+    await page.getByRole('button', {name:'Précédent', exact:true}).click();
+    await expect(row.first()).toContainText('Marie');
+    await expect(camera(0)).toHaveText('1');
+    await camera(0).click();
+    await expect(image).toHaveAttribute('src', original!);
+    await dialog.getByLabel('Fermer').click();
+    await expect(camera(1)).toHaveText('');
+  });
+}

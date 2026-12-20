@@ -25,6 +25,7 @@ vi.mock("../settings/suggestionsApi", () => ({ useInstitutions: () => ({ data: [
   { id: "b", label: "Hôpital du Cap", department: "Nord", commune: "Cap-Haïtien" }
 ] }), useAddresses: () => ({ data: [] }) }));
 vi.mock("../dossiers/dossiersApi", () => ({
+  useRoadmapPages: () => ({}),
   useDossiersList: () => ({ data: [{ id: "dossier-test", workspaceId: "w", name: "Campagne", status: "active", priority: "normal", isEphemeral: false, contractTargetCount: 0, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }] }),
   useDossierContractMetrics: () => ({ data: {} }), useUpdateDossier: () => ({}), useDeleteDossier: () => ({})
 }));

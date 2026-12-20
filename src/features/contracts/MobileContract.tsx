@@ -17,6 +17,7 @@ import { TagBadge } from "./TagBadge";
 
 type Props = {
   contract: Contract;
+  roadmap?: React.ReactNode;
   list?: {
     grid?: SalaryGridEntry[];
     ministers?: MinisterRegistry;
@@ -31,7 +32,7 @@ type Props = {
   };
 };
 
-export function MobileContract({ contract, list }: Props) {
+export function MobileContract({ contract, list, roadmap }: Props) {
   const { can, isLocked } = useAuth();
   const [expanded, setExpanded] = useState(false);
   const [attachments, setAttachments] = useState(false);
@@ -65,6 +66,7 @@ export function MobileContract({ contract, list }: Props) {
       </span>}
       <ChevronDown className="mobile-contract-chevron" size={17} aria-hidden />
     </button>
+    {roadmap && <div className="mobile-roadmap-control">{roadmap}</div>}
     {expanded && <div className="mobile-contract-detail" id={detailId}>
       <dl>
         {contract.assignment && <><dt>Affectation</dt><dd>{contract.assignment}</dd></>}

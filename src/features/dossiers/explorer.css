@@ -255,3 +255,21 @@
   .dx-roadmap-body [role=status], .dx-roadmap-viewer > [role=status] { animation: dx-spin 1s linear infinite; }
   @keyframes dx-spin { to { transform: rotate(360deg); } }
 }
+
+.contracts-page .dx-roadmap { position: relative; width: 34px; height: 34px; }
+.contracts-page .dx-roadmap svg { width: 18px; }
+.contracts-page .mobile-contract:has(.mobile-roadmap-control) { position: relative; }
+.mobile-roadmap-control { position: absolute; right: 0; top: 26px; }
+.mobile-roadmap-control :is(.dx-roadmap,.check-hit) {
+  display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; background: var(--panel-muted);
+}
+.mobile-contract:has(.mobile-roadmap-control) .mobile-contract-toggle { padding-right: 69px; }
+.mobile-contract:has(.mobile-roadmap-control) .mobile-contract-chevron { right: 48px; }
+.phone-roadmap-selection {
+  display: flex; align-items: center; gap: 8px; position: sticky; z-index: 20;
+  top: 0; margin-bottom: 10px;
+  padding: 6px; background: var(--panel); border: 1px solid var(--border); border-radius: 15px;
+  box-shadow: var(--shadow-premium);
+}
+.phone-roadmap-selection .btn { display: flex; align-items: center; justify-content: center; gap: 8px; flex: 1; min-height: 44px; }
+.mobile-reader .main:has(.phone-roadmap-selection) { scroll-padding-top: 68px; }

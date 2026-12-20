@@ -3,6 +3,8 @@ import { ContractAlertsDialog, alertsMenuLabel } from "./ContractAlertsDialog";
 import { SpreadsheetRowMenu } from "./SpreadsheetRowMenu";
 import { useContractFormDraft } from "./useContractFormDraft";
 import { RestrictionWarning } from "../restrictions/RestrictionRegistry";
+import { NifPrefixWarning } from "./NifPrefixWarning";
+import { nifPrefixWarning } from "./contractImport";
 import { EditorMandateAlert } from "./ContractMandateAlert";
 import { useSalaryGrid } from "../salary-grid/salaryGridApi";
 import { approvedSalaries, genderedTitle, gridPositions, salaryOutsideGrid } from "../salary-grid/salaryGrid";
@@ -174,6 +176,7 @@ function ContractEntry({ preselectedDossierId, unsavedDraftKey }: { preselectedD
 
   // Track which NIF was last processed to avoid double-processing
   const lastProcessedNif = useRef<string | null>(null);
+  const swappedNif = useRef<string | null>(state?.swappedNif ?? null);
 
   const nifDigits = (draftNif ?? "").replace(/\D/g, "");
   const nifIsComplete = nifDigits.length === 10;
@@ -333,6 +336,8 @@ function ContractEntry({ preselectedDossierId, unsavedDraftKey }: { preselectedD
     const lookupKey = `${formattedNif}:${fiscalYear}:${nifLookup.contracts.map((contract) => `${contract.id_contrat}:${contract.annee_fiscale}`).join(",")}`;
     if (lastProcessedNif.current === lookupKey) return;
     lastProcessedNif.current = lookupKey;
+    // A deliberate swap must not replace the entered data with lookup suggestions.
+    if (swappedNif.current === formattedNif) return;
 
     const { identification, contracts } = nifLookup;
 
@@ -474,7 +479,9 @@ function ContractEntry({ preselectedDossierId, unsavedDraftKey }: { preselectedD
     const formattedFirstName = formatFirstName(values.firstName);
     const formattedLastName = formatLastName(values.lastName);
 
-    const applicant = await upsertApplicant.mutateAsync({
+    // Keep a possible inversion out of the identity registry while previewing.
+    const deferApplicant = mode === "preview" && nifPrefixWarning(values.nif, values.ninu)?.swap;
+    const applicant = deferApplicant ? null : await upsertApplicant.mutateAsync({
       queueLocally: true,
       workspaceId: user.workspaceId,
       gender: values.gender as "Homme" | "Femme",
@@ -487,7 +494,7 @@ function ContractEntry({ preselectedDossierId, unsavedDraftKey }: { preselectedD
 
     const contractPayload = {
       workspaceId: user.workspaceId,
-      applicantId: applicant.id,
+      applicantId: applicant?.id ?? null,
       dossierId: values.dossierId?.trim() ? values.dossierId : null,
       status: mode === "preview" ? "draft" : "saisie",
       gender: values.gender as "Homme" | "Femme",
@@ -507,10 +514,7 @@ function ContractEntry({ preselectedDossierId, unsavedDraftKey }: { preselectedD
     } as const;
 
     if (mode === "preview") {
-      saveDraftContract(userId, {
-        ...contractPayload,
-        applicantId: applicant.id
-      });
+      saveDraftContract(userId, contractPayload);
       const revision = loadUnsavedDraft<{ updatedAt: string }>(unsavedDraftKey)?.updatedAt;
       navigate("/app/contrats/preview", { replace: true, state: { revision, preselectedDossierId } });
       return;
@@ -671,6 +675,7 @@ function ContractEntry({ preselectedDossierId, unsavedDraftKey }: { preselectedD
   }
 
   function resetForNextContract() {
+    swappedNif.current = null;
     const currentDossier = creationForm.getValues("dossierId");
     creationForm.reset({
       ...defaultValues,
@@ -811,6 +816,16 @@ function ContractEntry({ preselectedDossierId, unsavedDraftKey }: { preselectedD
           } : undefined}
           onCancel={cancelExistingEdit} onSave={() => void saveExisting()} />}
         {selectedDossier && <ContractDossierBanner dossier={selectedDossier} dossiers={dossiers} />}
+        {!existing && <NifPrefixWarning nif={nifValue} ninu={watch("ninu")} disabled={isSubmitting}
+          onSwap={swap => {
+            swappedNif.current = swap.nif;
+            lastProcessedNif.current = null;
+            setNifAlert({ type: null, message: "" });
+            setMsppModalOpen(false);
+            setServerError(null);
+            setValue("nif", swap.nif, { shouldDirty: true, shouldValidate: true });
+            setValue("ninu", swap.ninu, { shouldDirty: true, shouldValidate: true });
+          }} />}
         <RestrictionWarning nif={nifValue} />
         <EditorMandateAlert current={!existing} contract={{ ...existing, workspaceId, durationMonths: durationValue, annee_fiscale: fiscalYear }} />
         {fiscalYearIsPast ? (
@@ -848,6 +863,7 @@ function ContractEntry({ preselectedDossierId, unsavedDraftKey }: { preselectedD
                 {...register("nif", {
                   onChange: (e) => {
                     setMsppModalOpen(false);
+                    swappedNif.current = null;
                     lastProcessedNif.current = null;
                     setNifAlert({ type: null, message: "" });
                     const nif = formatNifInputElement(e.target);

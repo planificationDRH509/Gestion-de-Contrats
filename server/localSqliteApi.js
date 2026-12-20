@@ -644,7 +644,7 @@ function getDb() {
     var db = new DatabaseSync(filePath);
     db.exec("PRAGMA foreign_keys = ON;");
     db.exec("PRAGMA journal_mode = WAL;");
-    db.exec("\n    CREATE TABLE IF NOT EXISTS workspaces (\n      id TEXT PRIMARY KEY,\n      name TEXT NOT NULL,\n      created_at TEXT NOT NULL,\n      updated_at TEXT NOT NULL,\n      deleted_at TEXT\n    );\n\n    CREATE TABLE IF NOT EXISTS restriction_operations (\n      actor_id TEXT NOT NULL,\n      operation_id TEXT NOT NULL,\n      result TEXT NOT NULL,\n      PRIMARY KEY (actor_id, operation_id)\n    );\n\n    CREATE TABLE IF NOT EXISTS restriction_entries (\n      nif TEXT NOT NULL CHECK (nif GLOB '[0-9][0-9][0-9]-[0-9][0-9][0-9]-[0-9][0-9][0-9]-[0-9]'),\n      nom TEXT NOT NULL CHECK (trim(nom) <> ''),\n      prenom TEXT NOT NULL CHECK (trim(prenom) <> ''),\n      categorie TEXT NOT NULL CHECK (trim(categorie) <> ''),\n      category_key TEXT NOT NULL,\n      PRIMARY KEY (nif, category_key)\n    );\n\n    CREATE TABLE IF NOT EXISTS identification (\n      nif TEXT PRIMARY KEY,\n      nom TEXT NOT NULL,\n      prenom TEXT NOT NULL,\n      sexe TEXT NOT NULL CHECK (sexe IN ('Homme','Femme')),\n      ninu TEXT UNIQUE,\n      telephone TEXT,\n      adresse TEXT NOT NULL,\n      workspace_id TEXT NOT NULL DEFAULT 'workspace_default',\n      created_at TEXT NOT NULL,\n      updated_at TEXT NOT NULL,\n      deleted_at TEXT,\n      FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE\n    );\n\n    CREATE INDEX IF NOT EXISTS identification_workspace_idx\n      ON identification (workspace_id);\n\n    CREATE INDEX IF NOT EXISTS identification_name_idx\n      ON identification (workspace_id, nom, prenom);\n\n    CREATE INDEX IF NOT EXISTS identification_ninu_idx\n      ON identification (workspace_id, ninu);\n\n    CREATE TABLE IF NOT EXISTS dossiers (\n      id TEXT PRIMARY KEY,\n      workspace_id TEXT NOT NULL,\n      id_contrat TEXT,\n      name TEXT NOT NULL,\n      status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','classified')),\n      is_ephemeral INTEGER NOT NULL DEFAULT 0,\n      priority TEXT NOT NULL DEFAULT 'normal' CHECK (priority IN ('normal','urgence')),\n      contract_target_count INTEGER NOT NULL DEFAULT 0 CHECK (contract_target_count >= 0),\n      comment TEXT,\n      deadline_date TEXT,\n      focal_point TEXT,\n      roadmap_sheet_number TEXT,\n      default_duration_months INTEGER,\n      created_at TEXT NOT NULL,\n      updated_at TEXT NOT NULL,\n      deleted_at TEXT,\n      created_by TEXT,\n      FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE\n    );\n\n    CREATE UNIQUE INDEX IF NOT EXISTS dossiers_workspace_name_unique_idx\n      ON dossiers (workspace_id, name COLLATE NOCASE)\n      WHERE deleted_at IS NULL;\n\n    CREATE INDEX IF NOT EXISTS dossiers_workspace_idx\n      ON dossiers (workspace_id);\n\n    CREATE TABLE IF NOT EXISTS dossier_roadmaps (\n      dossier_id TEXT NOT NULL REFERENCES dossiers(id) ON DELETE CASCADE,\n      id TEXT NOT NULL,\n      image TEXT NOT NULL,\n      PRIMARY KEY (dossier_id, id)\n    );\n\n    CREATE TABLE IF NOT EXISTS contrat (\n      id_contrat TEXT PRIMARY KEY,\n      nif TEXT NOT NULL,\n      duree_contrat INTEGER NOT NULL DEFAULT 12,\n      annee_fiscale TEXT NOT NULL,\n      salaire_en_chiffre REAL NOT NULL,\n      titre TEXT NOT NULL,\n      lieu_affectation TEXT NOT NULL,\n      historique_saisie TEXT NOT NULL,\n      commentaire TEXT,\n      created_by TEXT,\n      workspace_id TEXT NOT NULL,\n      dossier_id TEXT,\n      status TEXT NOT NULL DEFAULT 'draft'\n        CHECK (status IN ('draft','final','saisie','liste','correction','impression_partiel','imprime','signe','transfere','classe')),\n      created_at TEXT NOT NULL,\n      updated_at TEXT NOT NULL,\n      deleted_at TEXT,\n      FOREIGN KEY (nif) REFERENCES identification(nif) ON DELETE RESTRICT ON UPDATE CASCADE,\n      FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE,\n      FOREIGN KEY (dossier_id) REFERENCES dossiers(id) ON DELETE SET NULL\n    );\n\n    CREATE INDEX IF NOT EXISTS contrat_workspace_idx\n      ON contrat (workspace_id);\n\n    CREATE INDEX IF NOT EXISTS contrat_nif_idx\n      ON contrat (workspace_id, nif);\n\n    CREATE INDEX IF NOT EXISTS contrat_dossier_idx\n      ON contrat (workspace_id, dossier_id);\n\n    CREATE TABLE IF NOT EXISTS tags (\n      id TEXT PRIMARY KEY,\n      workspace_id TEXT NOT NULL,\n      name TEXT NOT NULL,\n      color TEXT NOT NULL DEFAULT '#64748b',\n      created_at TEXT NOT NULL,\n      updated_at TEXT NOT NULL,\n      deleted_at TEXT,\n      created_by TEXT,\n      FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE\n    );\n\n    CREATE UNIQUE INDEX IF NOT EXISTS tags_workspace_name_unique_idx\n      ON tags (workspace_id, name COLLATE NOCASE)\n      WHERE deleted_at IS NULL;\n\n    CREATE INDEX IF NOT EXISTS tags_workspace_idx\n      ON tags (workspace_id);\n\n    CREATE TABLE IF NOT EXISTS contract_tags (\n      contract_id TEXT NOT NULL,\n      tag_id TEXT NOT NULL,\n      created_at TEXT NOT NULL,\n      PRIMARY KEY (contract_id, tag_id),\n      FOREIGN KEY (contract_id) REFERENCES contrat(id_contrat) ON DELETE CASCADE,\n      FOREIGN KEY (tag_id) REFERENCES tags(id) ON DELETE CASCADE\n    );\n\n    CREATE INDEX IF NOT EXISTS contract_tags_contract_id_idx\n      ON contract_tags (contract_id);\n\n    CREATE INDEX IF NOT EXISTS contract_tags_tag_id_idx\n      ON contract_tags (tag_id);\n\n    CREATE TABLE IF NOT EXISTS contract_print_jobs (\n      id TEXT PRIMARY KEY,\n      workspace_id TEXT NOT NULL,\n      contract_ids_json TEXT NOT NULL,\n      created_at TEXT NOT NULL,\n      printed_at TEXT,\n      FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE\n    );\n\n    CREATE TABLE IF NOT EXISTS autocompletion (\n      id TEXT PRIMARY KEY,\n      type TEXT NOT NULL CHECK (type IN ('address','position','institution')),\n      label TEXT NOT NULL,\n      salaries TEXT,\n      address_keywords TEXT,\n      department TEXT,\n      commune TEXT,\n      order_index INTEGER NOT NULL DEFAULT 0,\n      workspace_id TEXT NOT NULL,\n      created_at TEXT NOT NULL,\n      updated_at TEXT NOT NULL,\n      FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE\n    );\n\n    CREATE INDEX IF NOT EXISTS autocompletion_workspace_type_idx\n      ON autocompletion (workspace_id, type);\n  ");
+    db.exec("\n    CREATE TABLE IF NOT EXISTS workspaces (\n      id TEXT PRIMARY KEY,\n      name TEXT NOT NULL,\n      created_at TEXT NOT NULL,\n      updated_at TEXT NOT NULL,\n      deleted_at TEXT\n    );\n\n    CREATE TABLE IF NOT EXISTS restriction_operations (\n      actor_id TEXT NOT NULL,\n      operation_id TEXT NOT NULL,\n      result TEXT NOT NULL,\n      PRIMARY KEY (actor_id, operation_id)\n    );\n\n    CREATE TABLE IF NOT EXISTS restriction_entries (\n      nif TEXT NOT NULL CHECK (nif GLOB '[0-9][0-9][0-9]-[0-9][0-9][0-9]-[0-9][0-9][0-9]-[0-9]'),\n      nom TEXT NOT NULL CHECK (trim(nom) <> ''),\n      prenom TEXT NOT NULL CHECK (trim(prenom) <> ''),\n      categorie TEXT NOT NULL CHECK (trim(categorie) <> ''),\n      category_key TEXT NOT NULL,\n      PRIMARY KEY (nif, category_key)\n    );\n\n    CREATE TABLE IF NOT EXISTS identification (\n      nif TEXT PRIMARY KEY,\n      nom TEXT NOT NULL,\n      prenom TEXT NOT NULL,\n      sexe TEXT NOT NULL CHECK (sexe IN ('Homme','Femme')),\n      ninu TEXT UNIQUE,\n      telephone TEXT,\n      adresse TEXT NOT NULL,\n      workspace_id TEXT NOT NULL DEFAULT 'workspace_default',\n      created_at TEXT NOT NULL,\n      updated_at TEXT NOT NULL,\n      deleted_at TEXT,\n      FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE\n    );\n\n    CREATE INDEX IF NOT EXISTS identification_workspace_idx\n      ON identification (workspace_id);\n\n    CREATE INDEX IF NOT EXISTS identification_name_idx\n      ON identification (workspace_id, nom, prenom);\n\n    CREATE INDEX IF NOT EXISTS identification_ninu_idx\n      ON identification (workspace_id, ninu);\n\n    CREATE TABLE IF NOT EXISTS dossiers (\n      id TEXT PRIMARY KEY,\n      workspace_id TEXT NOT NULL,\n      id_contrat TEXT,\n      name TEXT NOT NULL,\n      status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','classified')),\n      is_ephemeral INTEGER NOT NULL DEFAULT 0,\n      priority TEXT NOT NULL DEFAULT 'normal' CHECK (priority IN ('normal','urgence')),\n      contract_target_count INTEGER NOT NULL DEFAULT 0 CHECK (contract_target_count >= 0),\n      comment TEXT,\n      deadline_date TEXT,\n      focal_point TEXT,\n      roadmap_sheet_number TEXT,\n      default_duration_months INTEGER,\n      created_at TEXT NOT NULL,\n      updated_at TEXT NOT NULL,\n      deleted_at TEXT,\n      created_by TEXT,\n      FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE\n    );\n\n    CREATE UNIQUE INDEX IF NOT EXISTS dossiers_workspace_name_unique_idx\n      ON dossiers (workspace_id, name COLLATE NOCASE)\n      WHERE deleted_at IS NULL;\n\n    CREATE INDEX IF NOT EXISTS dossiers_workspace_idx\n      ON dossiers (workspace_id);\n\n    CREATE TABLE IF NOT EXISTS contract_roadmaps (\n      workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,\n      id TEXT NOT NULL,\n      contract_ids TEXT NOT NULL,\n      image TEXT NOT NULL,\n      PRIMARY KEY (workspace_id, id)\n    );\n\n    CREATE TABLE IF NOT EXISTS dossier_roadmaps (\n      dossier_id TEXT NOT NULL REFERENCES dossiers(id) ON DELETE CASCADE,\n      id TEXT NOT NULL,\n      image TEXT NOT NULL,\n      PRIMARY KEY (dossier_id, id)\n    );\n\n    CREATE TABLE IF NOT EXISTS contrat (\n      id_contrat TEXT PRIMARY KEY,\n      nif TEXT NOT NULL,\n      duree_contrat INTEGER NOT NULL DEFAULT 12,\n      annee_fiscale TEXT NOT NULL,\n      salaire_en_chiffre REAL NOT NULL,\n      titre TEXT NOT NULL,\n      lieu_affectation TEXT NOT NULL,\n      historique_saisie TEXT NOT NULL,\n      commentaire TEXT,\n      created_by TEXT,\n      workspace_id TEXT NOT NULL,\n      dossier_id TEXT,\n      status TEXT NOT NULL DEFAULT 'draft'\n        CHECK (status IN ('draft','final','saisie','liste','correction','impression_partiel','imprime','signe','transfere','classe')),\n      created_at TEXT NOT NULL,\n      updated_at TEXT NOT NULL,\n      deleted_at TEXT,\n      FOREIGN KEY (nif) REFERENCES identification(nif) ON DELETE RESTRICT ON UPDATE CASCADE,\n      FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE,\n      FOREIGN KEY (dossier_id) REFERENCES dossiers(id) ON DELETE SET NULL\n    );\n\n    CREATE INDEX IF NOT EXISTS contrat_workspace_idx\n      ON contrat (workspace_id);\n\n    CREATE INDEX IF NOT EXISTS contrat_nif_idx\n      ON contrat (workspace_id, nif);\n\n    CREATE INDEX IF NOT EXISTS contrat_dossier_idx\n      ON contrat (workspace_id, dossier_id);\n\n    CREATE TABLE IF NOT EXISTS tags (\n      id TEXT PRIMARY KEY,\n      workspace_id TEXT NOT NULL,\n      name TEXT NOT NULL,\n      color TEXT NOT NULL DEFAULT '#64748b',\n      created_at TEXT NOT NULL,\n      updated_at TEXT NOT NULL,\n      deleted_at TEXT,\n      created_by TEXT,\n      FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE\n    );\n\n    CREATE UNIQUE INDEX IF NOT EXISTS tags_workspace_name_unique_idx\n      ON tags (workspace_id, name COLLATE NOCASE)\n      WHERE deleted_at IS NULL;\n\n    CREATE INDEX IF NOT EXISTS tags_workspace_idx\n      ON tags (workspace_id);\n\n    CREATE TABLE IF NOT EXISTS contract_tags (\n      contract_id TEXT NOT NULL,\n      tag_id TEXT NOT NULL,\n      created_at TEXT NOT NULL,\n      PRIMARY KEY (contract_id, tag_id),\n      FOREIGN KEY (contract_id) REFERENCES contrat(id_contrat) ON DELETE CASCADE,\n      FOREIGN KEY (tag_id) REFERENCES tags(id) ON DELETE CASCADE\n    );\n\n    CREATE INDEX IF NOT EXISTS contract_tags_contract_id_idx\n      ON contract_tags (contract_id);\n\n    CREATE INDEX IF NOT EXISTS contract_tags_tag_id_idx\n      ON contract_tags (tag_id);\n\n    CREATE TABLE IF NOT EXISTS contract_print_jobs (\n      id TEXT PRIMARY KEY,\n      workspace_id TEXT NOT NULL,\n      contract_ids_json TEXT NOT NULL,\n      created_at TEXT NOT NULL,\n      printed_at TEXT,\n      FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE\n    );\n\n    CREATE TABLE IF NOT EXISTS autocompletion (\n      id TEXT PRIMARY KEY,\n      type TEXT NOT NULL CHECK (type IN ('address','position','institution')),\n      label TEXT NOT NULL,\n      salaries TEXT,\n      address_keywords TEXT,\n      department TEXT,\n      commune TEXT,\n      order_index INTEGER NOT NULL DEFAULT 0,\n      workspace_id TEXT NOT NULL,\n      created_at TEXT NOT NULL,\n      updated_at TEXT NOT NULL,\n      FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE\n    );\n\n    CREATE INDEX IF NOT EXISTS autocompletion_workspace_type_idx\n      ON autocompletion (workspace_id, type);\n  ");
     var ensureColumns = function (table, columns) {
         var info = db.prepare("PRAGMA table_info(".concat(table, ")")).all();
         var _loop_1 = function (column) {
@@ -918,19 +918,34 @@ function operatorFromRequest(req) {
 }
 function handleRoadmapPages(req, res, db, url, method) {
     return __awaiter(this, void 0, void 0, function () {
-        var actor, workspace, dossier, id, scope, row, pages, insert, _i, pages_1, page, image;
-        var _a;
-        return __generator(this, function (_b) {
-            switch (_b.label) {
+        var actor, workspace, contracts, dossier, id, where, row, rows, scope, row, _a, pages, contractIds, insert, _i, pages_1, page, image;
+        var _b, _c;
+        return __generator(this, function (_d) {
+            switch (_d.label) {
                 case 0:
                     actor = operatorFromRequest(req);
                     workspace = url.searchParams.get("workspaceId");
+                    contracts = url.pathname === "".concat(API_PREFIX, "/contracts/roadmaps/pages");
                     dossier = url.searchParams.get("dossierId");
                     id = url.searchParams.get("id");
-                    if (!workspace || !actor.id || !["admin", "agent", "controller", "reader"].includes((_a = actor.role) !== null && _a !== void 0 ? _a : "")) {
+                    if (!workspace || !actor.id || !["admin", "agent", "controller", "reader"].includes((_b = actor.role) !== null && _b !== void 0 ? _b : "")) {
                         throw new HttpError(403, "Connexion requise.");
                     }
                     if (method === "GET") {
+                        if (contracts) {
+                            where = "FROM contract_roadmaps p WHERE workspace_id = ? AND EXISTS (\n        SELECT 1 FROM contrat c JOIN json_each(p.contract_ids) j ON c.id_contrat = j.value\n        WHERE c.workspace_id = p.workspace_id AND c.deleted_at IS NULL)";
+                            if (id) {
+                                row = db.prepare("SELECT image ".concat(where, " AND id = ?")).get(workspace, id);
+                                if (!row)
+                                    throw new HttpError(404, "Image introuvable.");
+                                sendJson(res, 200, row.image);
+                            }
+                            else {
+                                rows = db.prepare("SELECT id, contract_ids ".concat(where, " ORDER BY id")).all(workspace);
+                                sendJson(res, 200, rows.map(function (row) { return ({ id: row.id, contract_ids: JSON.parse(asString(row.contract_ids)) }); }));
+                            }
+                            return [2 /*return*/];
+                        }
                         scope = "FROM dossier_roadmaps p JOIN dossiers d ON d.id = p.dossier_id\n      WHERE d.workspace_id = ? AND d.deleted_at IS NULL";
                         if (id) {
                             row = db.prepare("SELECT p.image ".concat(scope, " AND p.dossier_id = ? AND p.id = ?")).get(workspace, dossier, id);
@@ -945,17 +960,26 @@ function handleRoadmapPages(req, res, db, url, method) {
                     }
                     if (method !== "POST")
                         throw new HttpError(405, "Méthode non autorisée.");
-                    if (actor.role !== "agent" && actor.role !== "admin")
+                    if (actor.role !== "agent" && actor.role !== "admin" && !(contracts && actor.role === "controller")) {
                         throw new HttpError(403, "Modification non autorisée.");
+                    }
                     return [4 /*yield*/, parseBody(req)];
                 case 1:
-                    pages = (_b.sent()).pages;
-                    if (!db.prepare("SELECT 1 FROM dossiers WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL").get(dossier, workspace)) {
+                    _a = _d.sent(), pages = _a.pages, contractIds = _a.contractIds;
+                    if (contracts) {
+                        if (!Array.isArray(contractIds) || !contractIds.length || contractIds.some(function (id) { return typeof id !== "string"; }) ||
+                            ((_c = db.prepare("SELECT count(*) AS n FROM contrat WHERE workspace_id=? AND deleted_at IS NULL\n          AND id_contrat IN (SELECT value FROM json_each(?))").get(workspace, JSON.stringify(contractIds))) === null || _c === void 0 ? void 0 : _c.n) !== contractIds.length) {
+                            throw new HttpError(400, "Sélection de contrats invalide.");
+                        }
+                    }
+                    else if (!db.prepare("SELECT 1 FROM dossiers WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL").get(dossier, workspace)) {
                         throw new HttpError(404, "Dossier introuvable.");
                     }
                     if (!Array.isArray(pages) || !pages.length)
                         throw new HttpError(400, "Image requise.");
-                    insert = db.prepare("INSERT INTO dossier_roadmaps (dossier_id, id, image) VALUES (?, ?, ?) ON CONFLICT DO NOTHING");
+                    insert = db.prepare(contracts
+                        ? "INSERT INTO contract_roadmaps (workspace_id, id, contract_ids, image) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING"
+                        : "INSERT INTO dossier_roadmaps (dossier_id, id, image) VALUES (?, ?, ?) ON CONFLICT DO NOTHING");
                     db.exec("BEGIN");
                     try {
                         for (_i = 0, pages_1 = pages; _i < pages_1.length; _i++) {
@@ -965,7 +989,10 @@ function handleRoadmapPages(req, res, db, url, method) {
                                 image.length > 8388608 || !image.startsWith("/9j/") || Buffer.from(image, "base64").subarray(-2).toString("hex") !== "ffd9") {
                                 throw new HttpError(400, "Image invalide.");
                             }
-                            insert.run(dossier, page.id, image);
+                            if (contracts)
+                                insert.run(workspace, page.id, JSON.stringify(contractIds), image);
+                            else
+                                insert.run(dossier, page.id, image);
                         }
                         db.exec("COMMIT");
                     }
@@ -1470,7 +1497,7 @@ function handleApiRequest(req, res) {
                         sendJson(res, 200, row ? mapApplicant(row) : null);
                         return [2 /*return*/];
                     }
-                    if (pathname === "".concat(API_PREFIX, "/dossiers/roadmaps/pages")) {
+                    if (pathname === "".concat(API_PREFIX, "/dossiers/roadmaps/pages") || pathname === "".concat(API_PREFIX, "/contracts/roadmaps/pages")) {
                         return [2 /*return*/, handleRoadmapPages(req, res, db, url, method)];
                     }
                     if (pathname === "".concat(API_PREFIX, "/dossiers") && method === "GET") {

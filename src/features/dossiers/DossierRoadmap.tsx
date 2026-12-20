@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Camera, ChevronLeft, ChevronRight, Images, LoaderCircle, Trash2 } from "lucide-react";
 import type { Dossier } from "../../data/types";
+import "./explorer.css";
 import { createId } from "../../lib/uuid";
 import { useAuth, type AuthUser } from "../auth/auth";
 import { DossierDialog } from "./DossierDialog";
@@ -55,10 +56,17 @@ export function RoadmapViewer({ pages, remove, start = 0 }: {
   </div>;
 }
 
-export function DossierRoadmap({ dossier, pages, onClose, onSaved }: {
-  dossier: Dossier; pages: RoadmapPage[]; onClose: () => void; onSaved: (ids: string[]) => void;
-}) {
+type RoadmapProps = ({ dossier: Dossier } | {
+  contractIds: string[]; workspaceId: string; name: string; onSelect?: () => void;
+}) & { pages: RoadmapPage[]; onClose: () => void; onSaved: (ids: string[]) => void;
+};
+
+export function DossierRoadmap(props: RoadmapProps) {
+  const { pages, onClose, onSaved } = props;
+  const contracts = "contractIds" in props;
+  const { name, workspaceId } = contracts ? props : props.dossier;
   const { user, can } = useAuth();
+  const canAdd = can(contracts ? "contracts.edit" : "dossiers.manage");
   const photo = useRef<HTMLInputElement>(null);
   const gallery = useRef<HTMLInputElement>(null);
   const [drafts, setDrafts] = useState<DraftPage[]>([]);
@@ -87,11 +95,11 @@ export function DossierRoadmap({ dossier, pages, onClose, onSaved }: {
   }
 
   async function save() {
-    if (!user || busy || !drafts.length || user.workspaceId !== dossier.workspaceId) return;
+    if (!user || busy || !drafts.length || user.workspaceId !== workspaceId) return;
     setBusy(true);
     setError("");
     try {
-      await saveRoadmapPages(user, dossier.id, drafts);
+      await saveRoadmapPages(user, contracts ? props.contractIds : props.dossier.id, drafts);
       onSaved(drafts.map(page => page.id));
     } catch {
       setError("Enregistrement impossible. Réessayez.");
@@ -101,8 +109,10 @@ export function DossierRoadmap({ dossier, pages, onClose, onSaved }: {
 
   return <DossierDialog title="Feuille de route" busy={busy} onClose={onClose}>
     <div className="dx-roadmap-body">
-      <strong>{dossier.name}</strong>
-      {can("dossiers.manage") && <div className="dx-roadmap-sources">
+      <strong>{name}</strong>
+      {canAdd && contracts && props.onSelect && !drafts.length && <button type="button" className="btn btn-outline"
+        disabled={busy} onClick={props.onSelect}>Sélectionner plusieurs contrats</button>}
+      {canAdd && <div className="dx-roadmap-sources">
         <input ref={photo} type="file" accept="image/*" capture="environment" hidden onChange={e => void add(e.currentTarget)} />
         <input ref={gallery} type="file" accept="image/*" multiple hidden onChange={e => void add(e.currentTarget)} />
         <button type="button" className="btn btn-outline" disabled={busy} onClick={() => photo.current?.click()}><Camera size={18} />Photo</button>
@@ -115,7 +125,7 @@ export function DossierRoadmap({ dossier, pages, onClose, onSaved }: {
             remove={busy ? undefined : id => setDrafts(items => items.filter(item => item.id !== id))} />
         : <RoadmapViewer pages={pages} />}
     </div>
-    {drafts.length > 0 && <footer className="dossiers-dialog-footer">
+    {canAdd && drafts.length > 0 && <footer className="dossiers-dialog-footer">
       <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void save()}>Enregistrer ({drafts.length})</button>
     </footer>}
   </DossierDialog>;

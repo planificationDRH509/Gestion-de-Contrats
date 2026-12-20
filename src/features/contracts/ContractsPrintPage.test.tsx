@@ -1,4 +1,5 @@
 import { StrictMode, type ReactElement } from "react";
+import { createMemoryRouter, Outlet, RouterProvider } from "react-router-dom";
 import { act, cleanup, fireEvent, render as renderView, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../settings/draftsApi", () => ({ useDrafts: () => ({ registry: undefined }) }));
@@ -18,14 +19,7 @@ const mocks = vi.hoisted(() => ({
   ] as { id: string; workspaceId: string; status: string; firstName?: string; lastName?: string; ministerId?: string; draftId?: string }[],
   canChangeStatus: true,
   mutate: vi.fn(),
-  navigate: vi.fn(),
   searchParams: "ids=contract-1"
-}));
-
-vi.mock("react-router-dom", () => ({
-  useNavigate: () => mocks.navigate,
-  useLocation: () => ({ pathname: "/app/contrats/print" }),
-  useSearchParams: () => [new URLSearchParams(mocks.searchParams)]
 }));
 
 vi.mock("../auth/auth", () => ({
@@ -57,11 +51,18 @@ import { ContractsPrintPage } from "./ContractsPrintPage";
 import { PrintStatusProvider } from "./PrintStatusProvider";
 
 function render(page: ReactElement) {
-  return renderView(page, { wrapper: PrintStatusProvider });
+  const router = createMemoryRouter([{
+    element: <PrintStatusProvider><Outlet /></PrintStatusProvider>,
+    children: [
+      { path: "/app/contrats/print", element: page },
+      { path: "/app/contrats", element: <div>Liste</div> }
+    ]
+  }], { initialEntries: [`/app/contrats/print?${mocks.searchParams}`] });
+  return { ...renderView(<RouterProvider router={router} />), router };
 }
 
 describe("ContractsPrintPage", () => {
-  it("waits for grade preferences and allows a legacy-only print after a grid failure", () => {
+  it("waits for grade preferences and allows a legacy-only print after a grid failure", async () => {
     Object.assign(mocks.contracts[0], { annee_fiscale: "2026-2027" });
     mocks.salaryGrid = { data: undefined };
     const view = render(<ContractsPrintPage />);
@@ -70,7 +71,7 @@ describe("ContractsPrintPage", () => {
     fireEvent.click(legacy);
     expect(print).toBeDisabled();
     mocks.salaryGrid = { data: undefined, error: new Error("offline") };
-    view.rerender(<ContractsPrintPage />);
+    await act(() => view.router.navigate(0));
     expect(print).toBeEnabled();
     fireEvent.click(legacy);
     expect(print).toBeDisabled();
@@ -105,7 +106,6 @@ describe("ContractsPrintPage", () => {
     mocks.appendPrintHistory.mockReset();
     mocks.printList.mockClear();
     mocks.mutate.mockReset();
-    mocks.navigate.mockReset();
     mocks.canChangeStatus = true;
     mocks.searchParams = "ids=contract-1";
     vi.spyOn(window, "print").mockImplementation(() => undefined);
@@ -118,7 +118,7 @@ describe("ContractsPrintPage", () => {
     vi.useRealTimers();
   });
 
-  it("shows the single-contract preview without automatically printing, including after refresh", () => {
+  it("shows the single-contract preview without automatically printing, including after refresh", async () => {
     const view = render(
       <StrictMode>
         <ContractsPrintPage />
@@ -132,11 +132,7 @@ describe("ContractsPrintPage", () => {
       ...contract,
       status: "imprime"
     }));
-    view.rerender(
-      <StrictMode>
-        <ContractsPrintPage />
-      </StrictMode>
-    );
+    await act(() => view.router.navigate(0));
 
     act(() => vi.advanceTimersByTime(300));
     expect(window.print).not.toHaveBeenCalled();
@@ -212,10 +208,11 @@ describe("ContractsPrintPage", () => {
     for (const page of [2, 3, 4]) fireEvent.click(screen.getByRole("button", { name: `Page ${page}` }));
     act(() => window.dispatchEvent(new Event("afterprint")));
 
-    expect(screen.getByRole("status")).toHaveTextContent("2 contrats → Impression partielle");
+    expect(window.confirm).not.toHaveBeenCalled();
     expect(mocks.mutate).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Page 2" }));
-    act(() => vi.advanceTimersByTime(9000));
+    for (const page of [2, 3, 4]) fireEvent.click(screen.getByRole("button", { name: `Page ${page}` }));
+    fireEvent.click(screen.getByRole("button", { name: "Retour" }));
+    expect(window.confirm).toHaveBeenCalledWith("Passer ces 2 contrats à l’étape « Impression partielle » ?");
     expect(mocks.mutate).toHaveBeenCalledWith({
       workspaceId: "workspace-1",
       contractIds: ["contract-1", "contract-2"],
@@ -240,9 +237,9 @@ describe("ContractsPrintPage", () => {
     act(() => window.dispatchEvent(new Event("afterprint")));
     expect(mocks.appendPrintHistory).toHaveBeenCalledWith("user-1", "workspace-1", [mocks.contracts[0]], { partial: false });
     fireEvent.click(screen.getByRole("button", { name: "Réintégrer contract-2" }));
-    act(() => vi.advanceTimersByTime(9000));
-    expect(mocks.mutate).toHaveBeenCalledWith({ workspaceId: "workspace-1", contractIds: ["contract-1"], status: "imprime" });
     expect(screen.getAllByTestId("contract-document").map(element => element.getAttribute("data-contract-id"))).toEqual(["contract-1", "contract-2"]);
+    fireEvent.click(screen.getByRole("button", { name: "Retour" }));
+    expect(mocks.mutate).toHaveBeenCalledWith({ workspaceId: "workspace-1", contractIds: ["contract-1"], status: "imprime" });
   });
 
   it("keeps an excluded last contract available for restoration without printing or changing its status", () => {
@@ -302,23 +299,23 @@ describe("ContractsPrintPage", () => {
     expect(screen.getByRole("button", { name: "Imprimer la Liste" })).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: "Retirer contract-1 de l’impression" }));
     expect(screen.getByRole("button", { name: "Imprimer la Liste" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Retour" }));
+    expect(window.confirm).not.toHaveBeenCalled();
   });
 
-  it("changes the step once after nine seconds, even after returning to the list", () => {
-    const view = render(<ContractsPrintPage />);
-
+  it("asks once when leaving and never changes the step on a timer", () => {
+    render(<ContractsPrintPage />);
     act(() => window.dispatchEvent(new Event("afterprint")));
     act(() => window.dispatchEvent(new Event("afterprint")));
-    expect(window.confirm).not.toHaveBeenCalled();
-    expect(screen.getByRole("status")).toHaveTextContent("1 contrat → Imprimé");
-    expect(screen.getByRole("timer")).toHaveTextContent("9 s");
-    act(() => vi.advanceTimersByTime(2000));
-    view.rerender(<div>Liste</div>);
-    act(() => vi.advanceTimersByTime(6999));
-    expect(screen.getByRole("timer")).toHaveTextContent("1 s");
-    expect(mocks.mutate).not.toHaveBeenCalled();
-    act(() => vi.advanceTimersByTime(1));
+    act(() => vi.advanceTimersByTime(60_000));
     expect(screen.queryByRole("timer")).not.toBeInTheDocument();
+    expect(window.confirm).not.toHaveBeenCalled();
+    expect(mocks.mutate).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retour" }));
+    expect(window.confirm).toHaveBeenCalledOnce();
+    expect(window.confirm).toHaveBeenCalledWith("Passer ce contrat à l’étape « Imprimé » ?");
+    expect(screen.getByText("Liste")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Revenir à l’impression" })).not.toBeInTheDocument();
     expect(mocks.mutate).toHaveBeenCalledOnce();
     expect(mocks.mutate).toHaveBeenCalledWith({
@@ -329,35 +326,47 @@ describe("ContractsPrintPage", () => {
     expect(mocks.appendPrintHistory).toHaveBeenCalledOnce();
   });
 
-  it("cancels at the last millisecond without any status write or rollback", () => {
+  it("leaves without writing on refusal and keeps a removable shortcut", () => {
+    vi.mocked(window.confirm).mockReturnValue(false);
     render(<ContractsPrintPage />);
-
     act(() => window.dispatchEvent(new Event("afterprint")));
-    act(() => vi.advanceTimersByTime(8999));
-    fireEvent.click(screen.getByRole("button", { name: "Annuler" }));
-    expect(screen.queryByRole("timer")).not.toBeInTheDocument();
-    act(() => vi.advanceTimersByTime(10000));
+    fireEvent.click(screen.getByRole("button", { name: "Retour" }));
+    expect(window.confirm).toHaveBeenCalledOnce();
+    expect(screen.getByText("Liste")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Revenir à l’impression" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Retirer le raccourci d’impression" }));
     expect(screen.queryByRole("button", { name: "Revenir à l’impression" })).not.toBeInTheDocument();
-    expect(mocks.navigate).not.toHaveBeenCalled();
-
+    act(() => vi.advanceTimersByTime(60_000));
     expect(mocks.mutate).not.toHaveBeenCalled();
     expect(mocks.appendPrintHistory).toHaveBeenCalledOnce();
   });
 
-  it("keeps successive print deadlines and cancellation independent", () => {
-    render(<ContractsPrintPage />);
+  it("asks once for successive prints using each contract’s last printed pages", async () => {
+    mocks.contracts.push({ id: "contract-2", workspaceId: "workspace-1", status: "saisie" });
+    mocks.searchParams = "ids=contract-1,contract-2";
+    const { router } = render(<ContractsPrintPage />);
     act(() => window.dispatchEvent(new Event("afterprint")));
     act(() => vi.advanceTimersByTime(2000));
+    await act(() => router.navigate("/app/contrats/print?ids=contract-2,contract-1", { replace: true }));
+    expect(window.confirm).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Retirer contract-2 de l’impression" }));
     fireEvent.click(screen.getByRole("button", { name: "Page 1" }));
     act(() => window.dispatchEvent(new Event("afterprint")));
-    fireEvent.click(screen.getAllByRole("button", { name: "Annuler" })[0]);
-    act(() => vi.advanceTimersByTime(8999));
     expect(mocks.mutate).not.toHaveBeenCalled();
-    act(() => vi.advanceTimersByTime(1));
-    expect(mocks.mutate).toHaveBeenCalledOnce();
-    expect(mocks.mutate).toHaveBeenCalledWith(expect.objectContaining({ status: "impression_partiel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Retour" }));
+    expect(window.confirm).toHaveBeenCalledOnce();
+    expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining("Imprimé (1)\nImpression partielle (1)"));
+    expect(mocks.mutate).toHaveBeenCalledTimes(2);
+    expect(mocks.mutate).toHaveBeenCalledWith({ workspaceId: "workspace-1", contractIds: ["contract-1"], status: "impression_partiel" });
+    expect(mocks.mutate).toHaveBeenCalledWith({ workspaceId: "workspace-1", contractIds: ["contract-2"], status: "imprime" });
+  });
+
+  it("leaves a preview without asking when no contract was printed", () => {
+    render(<ContractsPrintPage />);
+    fireEvent.click(screen.getByRole("button", { name: "Retour" }));
+    expect(screen.getByText("Liste")).toBeInTheDocument();
+    expect(window.confirm).not.toHaveBeenCalled();
+    expect(mocks.mutate).not.toHaveBeenCalled();
   });
 
   it("discards pending changes when the session ends", () => {
@@ -373,9 +382,8 @@ describe("ContractsPrintPage", () => {
     render(<ContractsPrintPage />);
 
     act(() => window.dispatchEvent(new Event("afterprint")));
-    expect(screen.queryByRole("timer")).not.toBeInTheDocument();
-    act(() => vi.advanceTimersByTime(9000));
-
+    fireEvent.click(screen.getByRole("button", { name: "Retour" }));
+    expect(screen.getByText("Liste")).toBeInTheDocument();
     expect(window.confirm).not.toHaveBeenCalled();
     expect(mocks.mutate).not.toHaveBeenCalled();
     expect(mocks.appendPrintHistory).toHaveBeenCalledOnce();

@@ -14,6 +14,12 @@ export type Database = {
   }
   public: {
     Tables: {
+      contract_roadmaps: {
+        Row: { workspace_id: string; contract_ids: string[]; id: string; image: string }
+        Insert: { workspace_id: string; contract_ids: string[]; id: string; image: string }
+        Update: never
+        Relationships: []
+      }
       dossier_roadmaps: {
         Row: { dossier_id: string; workspace_id: string; id: string; image: string }
         Insert: { dossier_id: string; workspace_id: string; id: string; image: string }

@@ -64,7 +64,7 @@
 .import-workspace .contracts-import-mapping { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 0; }
 .import-workspace .contracts-import-mapping-row { min-width: 0; }
 .import-workspace .contracts-import-source { min-width: 0; }
-.import-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 24px; flex: 0 0 auto; }
+.import-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 24px; flex: 0 0 auto; }
 .import-filters { display: flex; gap: 4px; align-items: center; }
 .import-filters button {
   display: flex;

@@ -371,6 +371,19 @@ function normalizeNinu(value: string) {
   return { value: digits, error: null };
 }
 
+export function nifPrefixWarning(nif: string, ninu?: string | null) {
+  const normalized = normalizeNif(nif);
+  if (!normalized || normalized.startsWith("0")) return null;
+  const newNif = normalizeNif(ninu ?? "");
+  if (newNif?.startsWith("0")) {
+    return {
+      message: "NIF et NINU peut-être inversés. Le NIF commence généralement par 0.",
+      swap: { nif: newNif, ninu: normalized.replace(/-/g, "") }
+    };
+  }
+  return { message: "Vérifiez le NIF. Il commence généralement par 0." };
+}
+
 function normalizeGender(value: string): Gender | null {
   const normalized = normalizeHeader(value);
   if (["h", "homme", "masculin", "m", "male", "monsieur"].includes(normalized)) return "Homme";

@@ -155,6 +155,7 @@ export function DossiersPage() {
   const pagesByFolder = useMemo(() => {
     const groups = new Map<string, RoadmapPage[]>();
     for (const page of roadmaps.pages ?? []) {
+      if (!("dossier_id" in page)) continue;
       if (!groups.has(page.dossier_id)) groups.set(page.dossier_id, []);
       groups.get(page.dossier_id)!.push(page);
     }

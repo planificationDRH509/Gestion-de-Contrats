@@ -13,17 +13,18 @@ import "./duplicateContract.css";
 function QuickPrintButton({ contract, busy }: { contract: Contract; busy: boolean }) {
   const [printing, setPrinting] = useState<Contract | null>(null);
   const stack = useRef<HTMLDivElement>(null);
-  const { documentsReady, recordPrint } = useContractPrint([printing ?? contract]);
+  const { documentsReady, recordPrint, confirmPrintStatus } = useContractPrint([printing ?? contract]);
 
   useLayoutEffect(() => {
     if (!printing) return;
     const finish = () => {
       setPrinting(null);
       recordPrint();
+      confirmPrintStatus();
     };
     window.addEventListener("afterprint", finish, { once: true });
     return () => window.removeEventListener("afterprint", finish);
-  }, [printing, recordPrint]);
+  }, [printing, recordPrint, confirmPrintStatus]);
 
   function print() {
     // Mount only this saved contract outside the form and the scrollable sheet.

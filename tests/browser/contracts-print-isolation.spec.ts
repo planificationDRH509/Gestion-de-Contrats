@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { CONTRACT_DRAFT_IDS_2026 } from '../../src/lib/contractDrafts2026';
 import { LEGACY_DRAFT } from '../../src/lib/drafts';
 
@@ -59,7 +59,15 @@ for (const selection of [{ name: 'complete', pages: [1, 2, 3, 4] }, { name: 'par
 
     await page.emulateMedia({ media: 'screen' });
     await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
-    await expect(page.locator('.print-status-notice').first()).toBeVisible();
+    await expect(page.locator('.print-status-notice, .print-resume-fab')).toHaveCount(0);
+    // Return via browser history to keep the real shortcut beside the documents.
+    page.once('dialog', dialog => dialog.dismiss());
+    await page.locator('.sidebar-nav a[href$="/app/contrats"]').click();
+    await expect(page).toHaveURL(/\/app\/contrats$/);
+    await page.goBack();
+    await expect(page.locator('.contract-document')).toHaveCount(2);
+    await expect(page.locator('.print-resume-fab')).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
     // These controls intentionally have no .no-print class or known UI class.
     await page.evaluate(() => {
       for (const selector of ['body', '#root', '.app-shell', '.main', '.app-content', '.print-stack', '.print-preview-layout', '.print-preview-documents']) {
@@ -86,7 +94,7 @@ for (const selection of [{ name: 'complete', pages: [1, 2, 3, 4] }, { name: 'par
     // Browser print (Ctrl/Cmd+P) must be safe without any click handler cleanup.
     await page.emulateMedia({ media: 'print' });
     await expect(skip).toBeHidden();
-    await expect(page.locator('.print-status-notice:visible')).toHaveCount(0);
+    await expect(page.locator('.print-resume-fab:visible')).toHaveCount(0);
     for (const probe of await probes.all()) await expect(probe).toBeHidden();
     await expect(page.locator('button:visible, [role="tooltip"]:visible')).toHaveCount(0);
     await expect(sheets).toHaveCount(selection.pages.length * 2);
@@ -101,21 +109,33 @@ for (const selection of [{ name: 'complete', pages: [1, 2, 3, 4] }, { name: 'par
   });
 }
 
-test('cancelling on the list offers a shortcut back to the printed pages and model', async ({ page }) => {
+async function printSteps(page: Page) {
+  return page.evaluate(async () => {
+    const { readCachedContractsByIds } = await import('/src/data/local/localContractRepository.ts');
+    const contracts = readCachedContractsByIds(['print-0', 'print-1'], 'workspace_default');
+    return Object.fromEntries(contracts.map(contract => [contract.id, contract.status]));
+  });
+}
+
+test('Retour asks only on departure and a refusal preserves the printed pages and model', async ({ page }) => {
+  const questions: string[] = [];
+  page.on('dialog', async dialog => {
+    questions.push(dialog.type() + ' ' + dialog.message());
+    await dialog.dismiss();
+  });
   const legacy = page.getByRole('button', { name: 'Ancien modèle', exact: true });
   await legacy.click();
   await page.getByRole('button', { name: 'Page 1', exact: true }).click();
   await page.getByRole('button', { name: 'Imprimer', exact: true }).click();
   await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
-  const notice = page.locator('.print-status-notice');
-  await expect(notice).toContainText('2 contrats → Impression partielle');
-  await expect(notice).toBeInViewport();
+  await expect(page.locator('.print-status-notice, .print-resume-fab')).toHaveCount(0);
   await legacy.click();
   await page.getByRole('button', { name: 'Page 1', exact: true }).click();
+  expect(questions).toEqual([]);
   await page.getByRole('button', { name: 'Retour', exact: true }).click();
   await expect(page).toHaveURL(/\/app\/contrats$/);
-  await notice.getByRole('button', { name: 'Annuler' }).click();
-  await expect(notice).toHaveCount(0);
+  expect(questions).toEqual(['confirm Passer ces 2 contrats à l’étape « Impression partielle » ?']);
+  expect(await printSteps(page)).toEqual({ 'print-0': 'saisie', 'print-1': 'saisie' });
   const resume = page.getByRole('button', { name: 'Revenir à l’impression' });
   await expect(resume).toBeInViewport();
   await page.evaluate(() => delete document.documentElement.dataset.printRequested);
@@ -125,32 +145,61 @@ test('cancelling on the list offers a shortcut back to the printed pages and mod
   await expect(page.locator('.contract-document')).toHaveCount(2);
   await expect(page.locator('#print-contract-print-1')).toHaveAttribute('data-contract-page-selection', '2 3 4');
   await expect(page.locator('html')).not.toHaveAttribute('data-print-requested', 'true');
-  await expect(notice).toHaveCount(0);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/app\/contrats$/);
+  expect(questions).toHaveLength(1);
 });
 
-test('the shortcut only reopens printed contracts and can be removed without printing', async ({ page }) => {
+test('sidebar and browser back keep a removable shortcut for only the printed contracts', async ({ page }) => {
+  const questions: string[] = [];
+  page.on('dialog', async dialog => {
+    questions.push(dialog.message());
+    await dialog.dismiss();
+  });
   await page.getByRole('link', { name: 'Marie JEAN', exact: true }).hover();
   await page.getByRole('button', { name: 'Retirer Marie JEAN de l’impression' }).click();
   await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
-  const cancel = page.locator('.print-status-notice').getByRole('button', { name: 'Annuler' });
-  await cancel.click();
+  await page.getByRole('button', { name: 'Réintégrer Marie JEAN' }).click();
+  expect(questions).toEqual([]);
+  await page.locator('.sidebar-nav a[href$="/app/contrats"]').click();
+  await expect(page).toHaveURL(/\/app\/contrats$/);
+  expect(questions).toEqual(['Passer ce contrat à l’étape « Imprimé » ?']);
   const fab = page.locator('.print-resume-fab');
   await expect(fab).toBeVisible();
   await page.emulateMedia({ media: 'print' });
   await expect(fab).toBeHidden();
   await page.emulateMedia({ media: 'screen' });
-  await page.getByRole('button', { name: 'Réintégrer Marie JEAN' }).click();
   await fab.getByRole('button', { name: 'Revenir à l’impression' }).click();
   await expect(page).toHaveURL(/print\?ids=print-1$/);
   await expect(page.locator('.contract-document')).toHaveCount(1);
   await expect(page.locator('#print-contract-print-1')).toBeVisible();
-  await page.waitForTimeout(1050);
   await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
-  await cancel.click();
+  await page.goBack();
+  await expect(fab).toBeVisible();
+  await expect(page).toHaveURL(/\/app\/contrats$/);
+  expect(questions).toEqual(Array(2).fill('Passer ce contrat à l’étape « Imprimé » ?'));
   await fab.getByRole('button', { name: 'Retirer le raccourci d’impression' }).click();
   await expect(fab).toHaveCount(0);
-  await expect(page).toHaveURL(/print\?ids=print-1$/);
   await expect(page.locator('html')).not.toHaveAttribute('data-print-requested', 'true');
+});
+
+test('accepting changes only the contracts included at print time', async ({ page }) => {
+  const questions: string[] = [];
+  page.on('dialog', async dialog => {
+    questions.push(dialog.message());
+    await dialog.accept();
+  });
+  await page.getByRole('link', { name: 'Marie JEAN', exact: true }).hover();
+  await page.getByRole('button', { name: 'Retirer Marie JEAN de l’impression' }).click();
+  await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+  await page.getByRole('button', { name: 'Réintégrer Marie JEAN' }).click();
+  expect(await printSteps(page)).toEqual({ 'print-0': 'saisie', 'print-1': 'saisie' });
+  expect(questions).toEqual([]);
+  await page.getByRole('button', { name: 'Retour', exact: true }).click();
+  await expect(page).toHaveURL(/\/app\/contrats$/);
+  expect(questions).toEqual(['Passer ce contrat à l’étape « Imprimé » ?']);
+  await expect.poll(() => printSteps(page)).toEqual({ 'print-0': 'saisie', 'print-1': 'imprime' });
+  await expect(page.locator('.print-resume-fab')).toHaveCount(0);
 });
 
 test('the old model toggle also controls the printed pages in a mixed batch', async ({ page }) => {

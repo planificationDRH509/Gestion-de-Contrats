@@ -1,6 +1,7 @@
 import { useAuth } from "../auth/auth";
 import { useUpdateIdentification } from "../identification/identificationApi";
 import { restrictionWarning, useRestrictions } from "../restrictions/RestrictionRegistry";
+import { NifSwapButton } from "./NifPrefixWarning";
 import { loadImportBatches, type ImportBatch } from "./contractImportBatch";
 import { contractMandateWarning } from "./ContractMandateAlert";
 import { useMinisters } from "../settings/ministersApi";
@@ -17,7 +18,7 @@ import { DossierSelectOptions } from "../dossiers/DossierSelectOptions";
 import { useSalaryGrid } from "../salary-grid/salaryGridApi";
 import { genderedTitle, salaryOutsideGrid } from "../salary-grid/salaryGrid";
 import { numberToFrenchWords } from "../../lib/numberToFrenchWords";
-import { Fragment, useEffect, useMemo, useRef, useState, type ClipboardEvent } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent } from "react";
 import type { AppUser, Contract, Dossier } from "../../data/types";
 import {
   CONTRACT_IMPORT_FIELDS,
@@ -30,6 +31,7 @@ import {
   getImportFieldLabel,
   getImportDifferences,
   inferImportMapping,
+  nifPrefixWarning,
   parsePastedContractTable,
   parseImportMoney,
   validateImportMapping,
@@ -370,7 +372,20 @@ export function ContractsImportModal({
   );
   const duplicateFor = useMemo(() => indexImportDuplicates(history.data ?? [], targetFiscalYear), [history.data, targetFiscalYear]);
   const editableById = useMemo(() => new Map(editableRows.map(row => [row.id, row])), [editableRows]);
-  const hasAttempt = (row: ContractImportEditableRow) => Boolean(row.contractId && requests.has(row.contractId));
+  const hasAttempt = useCallback((row: ContractImportEditableRow) => Boolean(row.contractId && requests.has(row.contractId)), [requests]);
+  const { nifWarnings, swapCount } = useMemo(() => {
+    const nifWarnings = new Map<string, NonNullable<ReturnType<typeof nifPrefixWarning>>>();
+    let swapCount = 0;
+    for (const row of resolvedRows) {
+      if (row.excluded || row.importedContractId || hasAttempt(row) || validationById.get(row.id)?.skipped ||
+          row.duplicateResolution?.action === "keep") continue;
+      const warning = nifPrefixWarning(row.nif, row.ninu);
+      if (!warning) continue;
+      nifWarnings.set(row.id, warning);
+      if (warning.swap) swapCount++;
+    }
+    return { nifWarnings, swapCount };
+  }, [resolvedRows, validationById, hasAttempt]);
   const completedIds = new Set(editableRows.filter(row => row.importedContractId).map(row => row.id));
   const includedRows = validatedRows.filter((row) => !row.excluded && !row.skipped && !completedIds.has(row.id));
   const selectedRows = validatedRows.filter(
@@ -546,6 +561,19 @@ ${stored} → ${validEntered}`)) return;
       duplicateResolution: field === "nif" ? undefined : row.duplicateResolution,
       clearedFields: clear ? [...new Set([...(row.clearedFields ?? []), field])] : row.clearedFields?.filter(item => item !== field)
     } : row));
+  }
+
+  function swapIdentifiers(rowId?: string) {
+    if (busy || operationRef.current) return;
+    setEditableRows(rows => rows.map(row => {
+      if (rowId !== undefined && row.id !== rowId) return row;
+      const swap = nifWarnings.get(row.id)?.swap;
+      if (!swap) return row;
+      return {
+        ...row, ...swap, importError: undefined, duplicateResolution: undefined,
+        clearedFields: row.clearedFields?.filter(field => field !== "nif" && field !== "ninu")
+      };
+    }));
   }
 
   const selectedDuplicates = selectedPendingRows.filter(row => !row.excluded && !hasAttempt(row) && duplicateFor(row));
@@ -893,6 +921,10 @@ ${stored} → ${validEntered}`)) return;
                   </button>
                 ))}
               </div>
+              {swapCount > 0 && <button className="btn btn-outline" type="button"
+                disabled={busy || isCheckingIdentities} onClick={() => swapIdentifiers()}>
+                Intervertir tous les NIF/NINU suspects ({swapCount})
+              </button>}
               {!reportId && errorRowIds.size > 0 && <button className="btn btn-outline" type="button"
                 disabled={reportSaved || isCheckingIdentities} onClick={() => void handleSaveReport()}>
                 {reportSaved ? "Rapport enregistré" : "Enregistrer le rapport"}
@@ -1017,11 +1049,12 @@ ${stored} → ${validEntered}`)) return;
                       mandateContract ? findContractMinister(mandateContract, ministerRegistry) : currentMinister
                     ) : null;
                     const restriction = !row.excluded && restrictionWarning(restrictions.byNif, row.nif);
+                    const nifWarning = nifWarnings.get(row.id);
                     const stateClass = row.excluded || validation?.skipped
                       ? "excluded"
                       : validation?.errors.length || row.importError
                         ? "invalid"
-                        : validation?.warnings.length || mandateWarning || restriction
+                        : validation?.warnings.length || mandateWarning || restriction || nifWarning
                           ? "warning"
                           : "";
                     return (
@@ -1214,6 +1247,11 @@ ${stored} → ${validEntered}`)) return;
                             {can("identification.manage") && <button type="button" className="btn btn-outline" disabled={!correction.validEntered || busy}
                               onClick={() => void correctStoredIdentity(row.id, correction)}>Corriger la fiche · {correction.entered}</button>}
                           </div>
+                        </td></tr>}
+                        {nifWarning && <tr className="warning"><td colSpan={15} className="contracts-import-row-state">
+                          <span role="status">Ligne {row.sourceRowNumber} · {nifWarning.message} {nifWarning.swap &&
+                            <NifSwapButton disabled={busy} onSwap={() => swapIdentifiers(row.id)} />}
+                          </span>
                         </td></tr>}
                         {restriction && <tr className="warning"><td colSpan={15}><div className="contract-mandate-warning" role="status">Ligne {row.sourceRowNumber} · {restriction}</div></td></tr>}
                         {mandateWarning && <tr className="warning"><td colSpan={15}><div className="contract-mandate-warning" role="alert">Ligne {row.sourceRowNumber} · {mandateWarning}</div></td></tr>}

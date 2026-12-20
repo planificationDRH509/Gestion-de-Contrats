@@ -56,7 +56,7 @@ test.describe("phone consultation", () => {
     await expect(rows.nth(4)).toBeInViewport({ ratio: 1 });
     await expect(page.locator(".contracts-header,.contracts-actions,.selection-actions-shell,.contracts-new-button")).toHaveCount(0);
     await expect(page.getByRole("checkbox")).toHaveCount(0);
-    await first.getByRole("button").tap();
+    await first.locator(".mobile-contract-toggle").tap();
     await expect(first).toContainText("Hôpital du Nord");
     await expect(first).toContainText("NINU invalide");
     await expect(first).toContainText("Note de vérification");

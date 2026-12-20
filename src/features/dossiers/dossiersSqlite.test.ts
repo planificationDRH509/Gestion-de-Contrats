@@ -26,7 +26,7 @@ function request(path: string, body?: object, method = body ? "POST" : "GET", ro
   return new Promise<{ status: number; data: unknown }>((resolve, reject) => {
     const stream = new PassThrough();
     const req = stream as unknown as IncomingMessage;
-    req.url = "/api/local/dossiers" + path;
+    req.url = (path.startsWith("/contracts/") ? "/api/local" : "/api/local/dossiers") + path;
     req.method = method;
     req.headers = { "x-operator-id": "test", "x-operator-role": role };
     const res = {
@@ -127,5 +127,19 @@ it("rejects missing, deleted, cross-workspace and same-name different-parent lin
   expect((await request("", { name: "ancien", parentId: "other" })).status).toBe(409);
   expect((await request("/delete", { id: "other" })).status).toBe(200);
   expect((await request("", { name: "Fantôme", parentId: "other" })).status).toBe(400);
+  expectOriginalsPreserved();
+});
+
+it("stores each contract roadmap image once and validates the whole selection", async () => {
+  db.exec("INSERT INTO contrat(id_contrat,workspace_id,draft_id,ministre_id) VALUES ('one','workspace_default','contract-reference-v1','bertrand-sinal'), ('two','workspace_default','contract-reference-v1','bertrand-sinal')");
+  const url = "/contracts/roadmaps/pages?workspaceId=" + workspaceId;
+  const pages = [{id:"p1",image:"/9j/4P/Z"}];
+  const contractIds = ["one","two"];
+  expect((await request(url,{pages,contractIds:["one","missing"]})).status).toBe(400);
+  expect((await request(url,{pages,contractIds},"POST","reader")).status).toBe(403);
+  expect((await request(url,{pages,contractIds})).status).toBe(200);
+  expect((await request(url)).data).toEqual([{id:"p1",contract_ids:contractIds}]);
+  expect((await request(url+"&id=p1")).data).toBe(pages[0].image);
+  expect(db.prepare("SELECT count(*) AS n FROM contrat WHERE id_contrat IN ('one','two') AND dossier_id IS NULL").get()?.n).toBe(2);
   expectOriginalsPreserved();
 });

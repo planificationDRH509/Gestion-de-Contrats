@@ -66,3 +66,26 @@ it("lets readers load a single image from their workspace but never append pages
   expect(await readRoadmapImage(reader, { dossier_id: "south", id: "1" })).toBe(first.image);
   expect(query.match).toHaveBeenCalledWith({ workspace_id: "w", dossier_id: "south", id: "1" });
 });
+
+it("uploads one copy per page for a group of contracts independently of dossiers", async () => {
+  const targets = ["contract1", "contract2"];
+  vi.stubGlobal("navigator", { onLine: false });
+  await expect(saveRoadmapPages({...user,role:"reader"}, targets, [first])).rejects.toThrow();
+  await saveRoadmapPages(user, targets, [first, second]);
+  const pages = await refreshRoadmaps(user, true);
+  expect(pages).toEqual([first,second].map(({id}) => ({contract_ids:targets,id,pending:true})));
+  expect(await readRoadmapImage(user, pages[0])).toBe(first.image);
+  expect(await refreshRoadmaps({...user, id:"other"}, true)).toEqual([]);
+  vi.stubGlobal("navigator", { onLine: true });
+  mocks.session.mockReturnValue(user);
+  const query = {
+    select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(),
+    range: vi.fn().mockResolvedValue({ data: [], count: 0 }), upsert: vi.fn().mockResolvedValue({error:null})
+  };
+  mocks.from.mockReturnValue(query);
+  await refreshRoadmaps(user, true);
+  expect(mocks.from).toHaveBeenCalledWith("contract_roadmaps");
+  expect(query.upsert).toHaveBeenCalledTimes(2);
+  expect(query.upsert).toHaveBeenCalledWith({...first,workspace_id:"w",contract_ids:targets},
+    {onConflict:"workspace_id,id",ignoreDuplicates:true});
+});

@@ -21,6 +21,16 @@ test('import preserves corrections and shows errors on their cells', async ({ pa
   await dialog.getByPlaceholder('Collez les lignes copiées depuis Excel').fill('NIF\tNom\tPrénom\tSexe\tAdresse\tSalaire\tPoste\tAffectation\n1234567890\tLouis\tJean\tHomme\t\t30000\tAgent\tMSPP\n123\tPierre\tAnne\tFemme\t\t30000\tAgent\tMSPP');
   await dialog.getByLabel('Durée par défaut (mois)').selectOption('7');
   await expect(dialog.getByLabel('NIF, ligne 3', { exact: true })).toHaveAttribute('aria-invalid', 'true');
+  const warning = dialog.getByText(/commence généralement par 0/);
+  await expect(warning).toHaveText(/Ligne 2 · Vérifiez le NIF/);
+  await dialog.getByLabel('NINU, ligne 2', { exact: true }).fill('0123456789');
+  await expect(warning).toHaveText(/Ligne 2 · NIF et NINU peut-être inversés/);
+  await expect(dialog.getByRole('button', { name: 'Importer 1 contrat(s)' })).toBeEnabled();
+  await warning.getByRole('button', { name: 'Intervertir' }).click();
+  await expect(dialog.getByLabel('NIF, ligne 2', { exact: true })).toHaveValue('012-345-678-9');
+  await expect(dialog.getByLabel('NINU, ligne 2', { exact: true })).toHaveValue('1234567890');
+  await expect(dialog.getByLabel('NIF, ligne 3', { exact: true })).toHaveValue('123');
+  await expect(warning).toHaveCount(0);
   await dialog.getByLabel('Adresse (optionnelle), ligne 2', { exact: true }).fill('Jacmel');
   await dialog.getByRole('button', { name: 'Fermer', exact: true }).last().click();
   await page.getByRole('button', { name: 'Importer', exact: true }).click();
@@ -159,6 +169,45 @@ async function mockImportData(page: Page) {
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body), headers: { 'content-range': `0-${Math.max(0, rows.length - 1)}/${rows.length}` } });
   });
 }
+
+test('swaps only suspected NIF/NINU pairs across pages and filters, regardless of selection', async ({ page }) => {
+  await mockImportData(page);
+  await page.goto('http://127.0.0.1:5179/app/contrats');
+  await page.getByRole('button', { name: 'Importer', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Importer depuis Excel' });
+  const rows = Array.from({ length: 51 }, (_, i) => {
+    const nif = [0, 1, 2, 50].includes(i) ? String(9123456700 + i) : String(123456700 + i).padStart(10, '0');
+    const ninu = i === 2 ? '7654321098' : '0' + (223456700 + i);
+    return [nif, ninu, 'Louis', 'Jean', 'Homme', i === 0 ? 'invalide' : '30000', 'Agent', 'MSPP'].join('\t');
+  });
+  await dialog.getByPlaceholder('Collez les lignes copiées depuis Excel').fill(
+    ['NIF\tNINU\tNom\tPrénom\tSexe\tSalaire\tPoste\tAffectation', ...rows].join('\n'));
+  await dialog.getByLabel('Durée par défaut (mois)').selectOption('7');
+  const bulk = dialog.getByRole('button', { name: /^Intervertir tous/ });
+  await expect(bulk).toContainText('(3)');
+  await dialog.getByLabel('Sélectionner toutes les lignes importées').uncheck();
+  await dialog.getByLabel('Sélectionner la ligne 3', { exact: true }).check();
+  await dialog.getByRole('button', { name: 'Retirer sélection' }).click();
+  await dialog.getByLabel('Sélectionner la ligne 2', { exact: true }).uncheck();
+  await dialog.getByRole('button', { name: /^Erreurs/ }).click();
+  await expect(bulk).toContainText('(2)');
+  await page.setViewportSize({ width: 768, height: 844 });
+  await expect(bulk).toBeInViewport({ ratio: 1 });
+  await bulk.click();
+  await expect(bulk).toHaveCount(0);
+  await dialog.getByRole('button', { name: /^Toutes/ }).click();
+  const pair = async (line: number, nif: string, ninu: string) => {
+    await expect(dialog.getByLabel(`NIF, ligne ${line}`, { exact: true })).toHaveValue(nif);
+    await expect(dialog.getByLabel(`NINU, ligne ${line}`, { exact: true })).toHaveValue(ninu);
+  };
+  await pair(2, '022-345-670-0', '9123456700');
+  await expect(dialog.getByLabel('Sélectionner la ligne 2', { exact: true })).not.toBeChecked();
+  await pair(3, '912-345-670-1', '0223456701');
+  await pair(4, '912-345-670-2', '7654321098');
+  await pair(5, '012-345-670-3', '0223456703');
+  await dialog.getByRole('button', { name: 'Suivant' }).click();
+  await pair(52, '022-345-675-0', '9123456750');
+});
 
 test('imports valid rows, resumes the remainder and cancels the saved batch', async ({ page }) => {
   await mockImportData(page);
