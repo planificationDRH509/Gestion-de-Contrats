@@ -1,3 +1,4 @@
+import { useSupabaseRestriction } from "../../data/supabase/serviceRestriction";
 import { useSessionState } from "../../lib/navigationState";
 import { useIsMobileViewport } from "../../lib/useIsMobileViewport";
 import { AnimatedCount, useReducedMotion } from "../../app/ui/resultMotion";
@@ -152,7 +153,9 @@ export function StatisticsPage() {
   const { user } = useAuth();
   const workspaceId = user?.workspaceId ?? "";
   const { data: usersData } = useAppUsers();
-  const [online, setOnline] = useState(navigator.onLine);
+  const [connected, setOnline] = useState(navigator.onLine);
+  const restricted = useSupabaseRestriction();
+  const online = connected && !restricted;
   useEffect(() => {
     const update = () => setOnline(navigator.onLine);
     window.addEventListener("online", update);

@@ -9,8 +9,16 @@ function errorChain(error: unknown): Record<string, unknown>[] {
   return chain;
 }
 
+// Supabase can return the HTTP status, a quota code, or a wrapped fetch error.
+export function isServiceRestriction(error: unknown): boolean {
+  return errorChain(error).some(part =>
+    Number(part.status ?? part.statusCode) === 402 ||
+    /HTTP 402\b|\bexceed(?:ed)?_\w+_quota\b/i.test(`${part.code ?? ""} ${part.message ?? ""}`));
+}
+
 /** Transport, throttling and database contention say nothing about the input. */
 export function isTransientSyncFailure(error: unknown): boolean {
+  if (isServiceRestriction(error)) return true;
   if (typeof navigator !== "undefined" && !navigator.onLine) return true;
   return errorChain(error).some(part => {
     const status = Number(part.status ?? part.statusCode);

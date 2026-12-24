@@ -1,3 +1,4 @@
+import { isSupabaseRestricted } from "../../data/supabase/serviceRestriction";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useQueryClient } from "@tanstack/react-query";
@@ -103,8 +104,9 @@ export function SyncIssuesModal({ workspaceId, isOnline, isSyncing, pendingCount
     }
   };
 
+  const canRefresh = isOnline || (navigator.onLine && isSupabaseRestricted());
   const synchronize = async () => {
-    if (activeAction.current || !isOnline || isSyncing) return;
+    if (activeAction.current || !canRefresh || isSyncing) return;
     activeAction.current = true;
     setBusy("sync");
     setFailure(null);
@@ -150,7 +152,7 @@ export function SyncIssuesModal({ workspaceId, isOnline, isSyncing, pendingCount
     <footer className="sync-issues-footer">
       <span>{pendingCount > 0 ? `${pendingCount} en attente` : ""}</span>
       <button type="button" className="btn btn-outline" disabled={Boolean(busy)} onClick={onClose}>Fermer</button>
-      <button type="button" className="btn btn-primary" disabled={!isOnline || isSyncing || Boolean(busy)} onClick={() => void synchronize()}>Actualiser maintenant</button>
+      <button type="button" className="btn btn-primary" disabled={!canRefresh || isSyncing || Boolean(busy)} onClick={() => void synchronize()}>Actualiser maintenant</button>
     </footer>
   </dialog>, document.body);
 }

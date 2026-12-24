@@ -12,7 +12,7 @@ import { buildImportEditableRows, inferImportMapping, parsePastedContractTable }
 import { importDraftKey, loadContractImportDraft, saveContractImportDraft, saveContractImportRows } from "../../features/contracts/contractImportDraft";
 import { getPendingOutbox, replaceWorkspaceCache, setWorkspaceSyncMetadata, upsertApplicantOffline } from "../local/offlineStore";
 import { flushLocalDbWrites, loadDb, refreshLocalDb } from "../local/localDb";
-import { createSupabaseProvider, syncSupabaseOutbox, syncSupabaseWorkspace } from "./supabaseProvider";
+import { createSupabaseProvider, recoverSupabaseWorkspace, syncSupabaseOutbox, syncSupabaseWorkspace } from "./supabaseProvider";
 
 const mock = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn() }));
 vi.mock("./supabaseClient", () => ({ getSupabaseClient: () => mock }));
@@ -126,11 +126,12 @@ it("recovers every saved ID after a receipt failure and preserves the complete u
   expect(loadDb().contracts.filter(c => c.workspaceId === workspaceId && !c.deletedAt)).toEqual([]);
 });
 
-it("does not resubmit acknowledged pairs after a network cut, and retries the same unconfirmed IDs", async () => {
+it.each([{ message: "Failed to fetch" }, { status: 402, code: "exceed_egress_quota" }])(
+  "only retries unconfirmed import pairs with the same IDs after an interruption: %j", async error => {
   await runContractImport(provider, input(4));
   online(true);
   mock.rpc.mockImplementationOnce(async (_, body) => ack(body.p_rows.slice(0, 2)))
-    .mockResolvedValueOnce({ error: { message: "Failed to fetch" } })
+    .mockResolvedValueOnce({ error })
     .mockImplementationOnce(async (_, body) => ack(body.p_rows));
   await expect(syncSupabaseOutbox()).rejects.toThrow();
   await refreshLocalDb();
@@ -233,6 +234,16 @@ it("checks an idle cursor without rewriting recently saved records", async () =>
   } finally { writes.mockRestore(); }
 });
 
+it("shares a completed recovery across concurrent tabs without applying a delta twice", async () => {
+  online(true);
+  mock.rpc.mockResolvedValueOnce(changed("v2:abc:2", [["contracts", "c", deal]]));
+  await Promise.all([recoverSupabaseWorkspace(workspaceId), recoverSupabaseWorkspace(workspaceId)]);
+  await refreshLocalDb();
+  expect(mock.rpc).toHaveBeenCalledTimes(1);
+  expect(loadDb().contracts.filter(c => c.id === "c")).toHaveLength(1);
+  expect(loadDb().syncMetadata[workspaceId]).toMatchObject({ remoteRevision: "v2:abc:2", lastError: null });
+});
+
 it("forces a fresh check without downloading all contracts, even when clicked again", async () => {
   online(true);
   const recent = new Date().toISOString();
@@ -250,10 +261,11 @@ it("forces a fresh check without downloading all contracts, even when clicked ag
   expect(loadDb().syncMetadata[workspaceId].lastFullSyncedAt).toBe(stamp);
 });
 
-it("applies paginated changes only after the last page and handles trash and hard deletion", async () => {
+it.each([{ message: "Failed to fetch" }, { status: 402, message: "exceed_egress_quota" }])(
+  "applies paginated changes only after the last page and handles trash and deletion after %j", async error => {
   online(true);
   const page1 = changed("v2:abc:2", [["applicants","id1",person]],true);
-  mock.rpc.mockResolvedValueOnce(page1).mockResolvedValueOnce({ error: { message: "Failed to fetch" } });
+  mock.rpc.mockResolvedValueOnce(page1).mockResolvedValueOnce({ error });
   await expect(syncSupabaseWorkspace(workspaceId, { verify: true })).rejects.toBeTruthy();
   expect(loadDb().syncMetadata[workspaceId].remoteRevision).toBe("v2:abc:1");
   expect(loadDb().applicants.some(a => a.id === "id1")).toBe(false);
@@ -307,4 +319,52 @@ it("falls back to the existing revision protocol on an older server", async () =
   mock.rpc.mockResolvedValueOnce({ error: { code: "PGRST202" } }).mockResolvedValueOnce({ error: null, data: "v2:abc:1" });
   await expect(syncSupabaseWorkspace(workspaceId, { verify: true })).resolves.toBe(false);
   expect(mock.rpc.mock.calls.map(call => call[0])).toEqual(["offline_workspace_changes", "get_offline_workspace_revision"]);
+});
+
+it("verifies an encrypted recovery queue before sending, including after a storage failure and a second outage", async () => {
+  const { checkServiceResponse, checkRestrictedService } = await import("./serviceRestriction");
+  const { readRecoveryCheckpoint } = await import("../local/recoveryCheckpoint");
+  const { get } = await import("idb-keyval");
+  const origin = "https://recovery-test.supabase.co";
+  const key = "contribution:recovery:v1:" + origin;
+  vi.stubEnv("VITE_SUPABASE_URL", origin);
+  const restore = async () => {
+    await expect(checkServiceResponse(origin, new Response("", { status: 402 }))).rejects.toThrow("HTTP 402");
+    await checkRestrictedService(async () => true, true);
+  };
+  try {
+    await runContractImport(provider, input(4));
+    await refreshLocalDb();
+    const original = structuredClone(getPendingOutbox());
+    expect(original).toHaveLength(8);
+    online(true);
+    await restore();
+    const put = IDBObjectStore.prototype.put;
+    const full = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function(this: IDBObjectStore, value, id) {
+      if (id === key) throw new DOMException("quota", "QuotaExceededError");
+      return put.call(this, value, id);
+    });
+    try {
+      await expect(syncSupabaseOutbox()).rejects.toThrow("Copie de reprise impossible");
+    } finally { full.mockRestore(); }
+    await refreshLocalDb();
+    expect(getPendingOutbox()).toEqual(original);
+    expect(mock.rpc).not.toHaveBeenCalled();
+    mock.rpc.mockImplementationOnce(async (_, body) => ack(body.p_rows.slice(0, 2)))
+      .mockResolvedValueOnce({ error: { message: "HTTP 402" } })
+      .mockImplementationOnce(async (_, body) => ack(body.p_rows));
+    await expect(syncSupabaseOutbox()).rejects.toThrow();
+    expect(getPendingOutbox()).toEqual(original.slice(4));
+    const sealed = await get(key);
+    expect(sealed).toMatchObject({ encrypted: 1 });
+    expect(sealed).not.toHaveProperty("operations");
+    expect((await readRecoveryCheckpoint(origin))?.operations).toEqual(original);
+    await restore();
+    await syncSupabaseOutbox();
+    await refreshLocalDb();
+    expect(getPendingOutbox()).toEqual([]);
+    expect((await readRecoveryCheckpoint(origin))?.operations).toEqual(original);
+    expect(mock.rpc.mock.calls[2][1]).toEqual(mock.rpc.mock.calls[1][1]);
+    expect(loadDb().contracts.filter(c => c.workspaceId === workspaceId)).toHaveLength(4);
+  } finally { vi.unstubAllEnvs(); }
 });

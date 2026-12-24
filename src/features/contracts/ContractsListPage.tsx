@@ -1,3 +1,4 @@
+import { useSupabaseRestriction } from "../../data/supabase/serviceRestriction";
 import { contractViewKey, type ContractCursor, type ReturnRow } from "./ContractPager";
 import { ContractExtraFilters, allDossiers, extraFilterChips, multiFilter, type DossierFilter } from "./ContractExtraFilters";
 import { ContractDateFields } from "./ContractDateFields";
@@ -650,7 +651,9 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
   // Prefetch next page for a smoother offline experience
   const queryClient = useQueryClient();
   const [pendingSync, setPendingSync] = useState(getPendingOutbox);
-  const [syncOnline, setSyncOnline] = useState(navigator.onLine);
+  const [connected, setSyncOnline] = useState(navigator.onLine);
+  const restricted = useSupabaseRestriction();
+  const syncOnline = connected && !restricted;
   useEffect(() => {
     const refresh = () => { setPendingSync(getPendingOutbox()); setSyncOnline(navigator.onLine); };
     window.addEventListener("contribution-offline-sync", refresh);
@@ -1122,7 +1125,7 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
         status: newStatus
       });
       const label = getContractStatusLabel(newStatus);
-      setActionMessage(`${updatedCount} contrat(s) passé(s) à l’étape "${label}".${navigator.onLine ? "" : " Changement enregistré sur cet appareil ; synchronisation au retour de la connexion."}`);
+      setActionMessage(`${updatedCount} contrat(s) passé(s) à l’étape "${label}".${syncOnline ? "" : " Changement enregistré sur cet appareil ; synchronisation au retour de la connexion."}`);
     } catch (error) {
       console.error(error);
       setActionError("Impossible de modifier l’étape des contrats sélectionnés.");

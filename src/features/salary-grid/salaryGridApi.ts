@@ -1,3 +1,4 @@
+import { isSupabaseRestricted } from "../../data/supabase/serviceRestriction";
 import { SYNC_INTERVAL_MS } from "../../lib/syncInterval";
 import { queueReferenceChange } from '../../data/local/referenceQueue';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -20,10 +21,11 @@ export function useSalaryGrid() {
     queryFn: async ({ signal }) => {
       const local = cached();
       if (local) client.setQueryData(queryKey, local);
-      if (!navigator.onLine && local) return local;
+      if ((!navigator.onLine || (remote && isSupabaseRestricted())) && local) return local;
       if (!remote) return cached() ?? seed;
       if (!user?.taskSessionToken) throw new Error('Session utilisateur indisponible.');
       const { data, error } = await getSupabaseClient().rpc('read_salary_grid', { p_session_token: user.taskSessionToken });
+      if (error && local && isSupabaseRestricted()) return local;
       if (error) throw error;
       const entries = data as unknown as SalaryGridEntry[];
       if (signal.aborted) return cached() ?? [];

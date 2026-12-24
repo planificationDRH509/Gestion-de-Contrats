@@ -1,3 +1,4 @@
+import { useSupabaseRestriction } from "../../data/supabase/serviceRestriction";
 import { SYNC_INTERVAL_MS } from "../../lib/syncInterval";
 import { useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -17,11 +18,12 @@ export function useSyncOverview(main: SupabaseSyncState) {
   const workspaceId = user?.workspaceId ?? "";
   const token = user?.taskSessionToken ?? "";
   const enabled = import.meta.env.VITE_DATA_PROVIDER === "supabase" && Boolean(token && !isLocked);
+  const restricted = useSupabaseRestriction();
   const restrictions = useRestrictions();
   const reports = useImportReportSync();
   const tasks = useQuery({
     queryKey: ["private_tasks", userId, "upload"],
-    enabled, networkMode: "online", retry: false,
+    enabled: enabled && !restricted, networkMode: "online", retry: false,
     refetchInterval: SYNC_INTERVAL_MS, refetchIntervalInBackground: true,
     refetchOnReconnect: "always", refetchOnMount: "always",
     queryFn: async () => {
@@ -76,7 +78,7 @@ export function useSyncOverview(main: SupabaseSyncState) {
   }, [enabled, refreshCounts, reports.dataUpdatedAt, reports.errorUpdatedAt, tasks.dataUpdatedAt, tasks.errorUpdatedAt]);
 
   const refresh = async () => {
-    if (!enabled || !navigator.onLine) return;
+    if (!enabled || restricted || !navigator.onLine) return;
     await Promise.all([
       tasks.refetch({ cancelRefetch: false }).then(result => {
         // A successful upload already refreshed the open task list.
@@ -91,8 +93,8 @@ export function useSyncOverview(main: SupabaseSyncState) {
 
   const errors = [
     counts.isError && "Lecture des modifications en attente impossible.",
-    tasks.isError && "Synchronisation des tâches impossible.",
-    reports.isError && "Synchronisation des rapports d’import impossible.",
+    !restricted && tasks.isError && "Synchronisation des tâches impossible.",
+    !restricted && reports.isError && "Synchronisation des rapports d’import impossible.",
     restrictions.error
   ].filter((message): message is string => Boolean(message));
   const state: SupabaseSyncState = {

@@ -1,3 +1,4 @@
+import { isSupabaseRestricted, useSupabaseRestriction } from "../../data/supabase/serviceRestriction";
 import { useSessionState } from "../../lib/navigationState";
 import { AnimatedCount, ResultRows } from "../../app/ui/resultMotion";
 import {
@@ -84,7 +85,7 @@ function noteText(note: PersonalTask, body: string) {
 }
 
 function creationNotice(recipient: TaskRecipient | null, queued: boolean) {
-  if (queued && !navigator.onLine) {
+  if (queued && (!navigator.onLine || isSupabaseRestricted())) {
     return recipient
       ? `Tâche enregistrée hors ligne. Elle sera transmise à ${recipient.fullName} à la reconnexion.`
       : "Tâche enregistrée hors ligne. Elle sera synchronisée à la reconnexion.";
@@ -216,7 +217,9 @@ export function TasksPage() {
   const [sessionPassword, setSessionPassword] = useState("");
   const [sessionActivationError, setSessionActivationError] = useState<string | null>(null);
   const [isActivatingSession, setIsActivatingSession] = useState(false);
-  const [isOnline, setIsOnline] = useState(() => navigator.onLine);
+  const [connected, setIsOnline] = useState(() => navigator.onLine);
+  const restricted = useSupabaseRestriction();
+  const isOnline = connected && !restricted;
 
   const recipients = recipientsQuery.data ?? [];
   const suggestions = useMemo(

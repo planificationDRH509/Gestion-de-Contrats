@@ -7,7 +7,9 @@ import { bindContractDraft, usesLegacySupabaseDrafts } from "../../features/sett
 import { outboxEditTime } from "../local/outboxEditTime";
 import { documentAlertsSchema, identifierAlertsSchema } from "../../lib/contractDocumentAlerts";
 import { editTime, localEditWins } from "../latestEdit";
-import { isTransientSyncFailure, syncFailureKind, syncErrorMessage } from "../local/syncFailures";
+import { isServiceRestriction, isTransientSyncFailure, syncFailureKind, syncErrorMessage } from "../local/syncFailures";
+import { beforeReplay, isSupabaseRestricted, restrictionError } from "./serviceRestriction";
+import { saveRecoveryCheckpoint } from "../local/recoveryCheckpoint";
 import { queueReferenceChange } from '../local/referenceQueue';
 import { referenceWorkspace, type ReferenceEntry } from '../local/referenceOverlay';
 import { syncReferenceChange } from './referenceSync';
@@ -1726,6 +1728,7 @@ function syncPendingOutbox() {
   outboxSyncPromise = withBrowserLock("outbox-sync", async () => {
     await refreshLocalDb();
     if (typeof navigator !== "undefined" && !navigator.onLine) return;
+    if (isSupabaseRestricted()) throw restrictionError();
     beginSyncOperation();
     didBegin = true;
 
@@ -1736,8 +1739,19 @@ function syncPendingOutbox() {
 
     const blockedKeys = new Set<string>();
     const queue = getPendingOutbox();
+    try {
+      await beforeReplay(origin => saveRecoveryCheckpoint(origin, queue));
+    } catch (cause) {
+      const message = "Copie de reprise impossible. Modifications conservées en attente sur cet appareil.";
+      for (const workspaceId of new Set(queue.map(op => op.workspaceId))) {
+        setWorkspaceSyncMetadata(workspaceId, { lastError: message });
+      }
+      await flushLocalDbWrites();
+      throw repositoryError(message, cause);
+    }
     let batchesAvailable = true;
     for (let index = 0; index < queue.length; index++) {
+      if (isSupabaseRestricted()) throw restrictionError();
       const queued = queue[index];
       const item = selectDb(db => db.outbox.find(current => !current.syncedAt && current.id === queued.id));
       if (!item) continue;
@@ -1978,6 +1992,9 @@ function syncPendingOutbox() {
           notifySyncState();
           continue;
         }
+        // A quota failure leaves the original edit, its dependencies and any
+        // previous conflict intact. Only a server receipt can remove the edit.
+        if (isServiceRestriction(error)) throw error;
         // A failed transport says nothing about the queued data. Stop this pass
         // and let the caller retry, without marking the operation as rejected.
         if (isTransientSyncFailure(error)) {
@@ -2056,6 +2073,22 @@ export function syncSupabaseOutbox() {
   return syncPendingOutbox();
 }
 
+// A successful probe wakes every tab. Serialize the download as well as the
+// upload so two tabs cannot apply the same delta to the shared workspace.
+export function recoverSupabaseWorkspace(workspaceId: string) {
+  const previous = getWorkspaceSyncMetadata(workspaceId);
+  const checkedAt = lastWorkspaceCheck(previous);
+  const cursor = previous.remoteRevision;
+  return withBrowserLock("workspace-recovery:" + workspaceId, async () => {
+    // The outbox lock refreshes the durable database, even for an empty queue.
+    await syncPendingOutbox();
+    const current = getWorkspaceSyncMetadata(workspaceId);
+    if (!current.lastError && lastWorkspaceCheck(current) &&
+        (lastWorkspaceCheck(current) !== checkedAt || current.remoteRevision !== cursor)) return;
+    await syncSupabaseWorkspace(workspaceId, { force: true });
+  });
+}
+
 /** Raw server reads for explicit resolutions; never return an optimistic cache. */
 export async function readSyncResolutionRecord(kind: "contract" | "applicant" | "dossier" | "tag", id: string, workspaceId: string): Promise<Contract | Applicant | Dossier | Tag | null> {
   let record: Contract | Applicant | Dossier | Tag | null;
@@ -2096,6 +2129,7 @@ export function syncSupabaseWorkspace(
   }
   const existing = workspaceSyncPromises.get(workspaceId);
   if (existing) return existing;
+  if (isSupabaseRestricted()) return Promise.reject(restrictionError());
 
   const metadata = getWorkspaceSyncMetadata(workspaceId);
   const age = Date.now() - Date.parse(lastWorkspaceCheck(metadata) ?? "");
@@ -2220,6 +2254,7 @@ export function syncSupabaseWorkspace(
       await flushLocalDbWrites();
       return true;
     } catch (error) {
+      if (isServiceRestriction(error)) throw error;
       const message = error instanceof Error ? error.message : "Erreur de synchronisation.";
       setWorkspaceSyncMetadata(workspaceId, { lastError: message });
       throw error;

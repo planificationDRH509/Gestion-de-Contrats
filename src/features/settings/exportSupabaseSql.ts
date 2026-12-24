@@ -1,3 +1,4 @@
+import { isSupabaseRestricted } from "../../data/supabase/serviceRestriction";
 import { fetchAllPages } from "../../data/supabase/fetchAllPages";
 import { getSupabaseClient } from "../../data/supabase/supabaseClient";
 import { downloadChanges } from "../../data/supabase/workspaceChanges";
@@ -118,7 +119,7 @@ async function exportCatalogues(workspaceId: string, token: string) {
 
 export async function exportSupabaseSql(user: AuthUser | null): Promise<Blob> {
   if (!user?.taskSessionToken || user.role !== "admin") throw new Error("Session administrateur requise. Reconnectez-vous.");
-  if (!navigator.onLine) throw new Error("Connectez-vous à Internet pour exporter les données Supabase.");
+  if (!navigator.onLine || isSupabaseRestricted()) throw new Error("Connectez-vous à Internet pour exporter les données Supabase.");
   const { id, workspaceId, taskSessionToken } = user;
   function checkSession() {
     const current = loadStoredAuthSession();

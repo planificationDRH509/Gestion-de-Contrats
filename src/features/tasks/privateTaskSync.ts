@@ -1,9 +1,10 @@
+import { isSupabaseRestricted } from "../../data/supabase/serviceRestriction";
 import { withBrowserLock } from "../../lib/browserLock";
 import { getSupabaseClient } from "../../data/supabase/supabaseClient";
 import { claimPrivateTaskOperation, completePrivateTaskOfflineOperation, markPrivateTaskMissing, privateTaskOperationTarget } from "./privateTaskOffline";
 import { isTransientSyncFailure } from "../../data/local/syncFailures";
 
-function isOffline() { return typeof navigator !== "undefined" && !navigator.onLine; }
+function isOffline() { return typeof navigator !== "undefined" && (!navigator.onLine || isSupabaseRestricted()); }
 
 export async function flushPrivateTaskOutbox(user: { id: string; taskSessionToken: string }) {
   return withBrowserLock(`private-task-sync:${user.id}`, async () => {

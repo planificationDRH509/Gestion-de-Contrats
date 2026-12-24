@@ -1,5 +1,6 @@
 import { selectDb } from "../../data/local/localDb";
 import { SYNC_INTERVAL_MS } from "../../lib/syncInterval";
+import { isSupabaseRestricted, useSupabaseRestriction } from "../../data/supabase/serviceRestriction";
 import { NavigationScope, navigationScope, usePageScroll } from "../../lib/navigationState";
 import { useSyncOverview } from "../../features/sync/useSyncOverview";
 import { useDrafts } from "../../features/settings/draftsApi";
@@ -12,6 +13,7 @@ import { isMobileSection } from "./MobileNavigation";
 import { useIsMobileViewport } from "../../lib/useIsMobileViewport";
 import {
   getSupabaseSyncState,
+  recoverSupabaseWorkspace,
   syncSupabaseOutbox,
   syncSupabaseWorkspace
 } from "../../data/supabase/supabaseProvider";
@@ -52,7 +54,7 @@ const manualQueries = [...Object.values(referenceQueries), "pinned-contracts", "
 export function AppLayout() {
   useMinisters();
   useDrafts();
-  const { user, isLocked } = useAuth();
+  const { user, isLocked, retryService } = useAuth();
   const location = useLocation();
   const mobile = useIsMobileViewport();
   const queryClient = useQueryClient();
@@ -60,6 +62,8 @@ export function AppLayout() {
   const shellRef = useRef<HTMLDivElement>(null);
   const workspaceId = user?.workspaceId ?? "";
   const isSupabase = (import.meta.env.VITE_DATA_PROVIDER ?? "local") === "supabase";
+  const restricted = useSupabaseRestriction() && isSupabase;
+  const recoveryPending = useRef(restricted);
   const syncMagnets = useLotMagnetSync(workspaceId,
     isLocked || (isSupabase && !user?.taskSessionToken) ? "" : user?.id ?? "", location.pathname === "/app/listes");
   const [collapsed, setCollapsed] = useState(() => {
@@ -89,7 +93,7 @@ export function AppLayout() {
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   const [syncState, setSyncState] = useState(() => getSupabaseSyncState(workspaceId));
   const synchronizationRunning = useRef(false);
-  const forcedSynchronizationPending = useRef(false);
+  const forcedSynchronizationPending = useRef<"manual" | "recovery" | null>(null);
   const nextCheck = useRef({ workspaceId: "", at: 0, retryDelay: 0 });
 
   const overview = useSyncOverview(syncState);
@@ -103,29 +107,34 @@ export function AppLayout() {
     keys.map(key => queryClient.invalidateQueries({ queryKey: [key] }, { cancelRefetch: false }))
   ), [queryClient]);
 
-  const synchronize = useCallback(async (mode: "upload" | "check" | "manual") => {
-    if (!isSupabase || !workspaceId || !navigator.onLine || isLocked) return;
-    const force = mode === "manual";
+  const synchronize = useCallback(async (mode: "upload" | "check" | "manual" | "recovery") => {
+    if (!isSupabase || !workspaceId || !navigator.onLine || isLocked || isSupabaseRestricted()) return;
+    const force = mode === "manual" || mode === "recovery";
     if (synchronizationRunning.current) {
-      if (force) forcedSynchronizationPending.current = true;
+      if (force) forcedSynchronizationPending.current = mode;
       return;
     }
     synchronizationRunning.current = true;
     try {
-      const current = getSupabaseSyncState(workspaceId);
-      const hasChanges = current.pendingCount > 0;
-      const affected = hasChanges && !force ? pendingReferences(workspaceId) : [];
-      if (hasChanges || force || !current.incremental) await syncSupabaseOutbox();
-      // A local save must reach the server promptly, without downloading the
-      // workspace again or postponing the next scheduled read.
-      if (hasChanges) void invalidate([...workspaceQueries, ...affected]);
-      if (mode === "upload") return;
-
-      const refreshed = await syncSupabaseWorkspace(workspaceId, { force, verify: !force });
+      let refreshed = false;
+      if (mode === "recovery") {
+        await recoverSupabaseWorkspace(workspaceId);
+      } else {
+        const current = getSupabaseSyncState(workspaceId);
+        const hasChanges = current.pendingCount > 0;
+        const affected = hasChanges && !force ? pendingReferences(workspaceId) : [];
+        if (hasChanges || force || !current.incremental) await syncSupabaseOutbox();
+        // A local save must reach the server promptly, without downloading the
+        // workspace again or postponing the next scheduled read.
+        if (hasChanges) void invalidate([...workspaceQueries, ...affected]);
+        if (mode === "upload") return;
+        refreshed = await syncSupabaseWorkspace(workspaceId, { force, verify: !force });
+      }
       nextCheck.current = { workspaceId, at: Date.now() + SYNC_INTERVAL_MS, retryDelay: 0 };
       if (refreshed || force) await invalidate(workspaceQueries);
       if (force) await invalidate(manualQueries);
     } catch (error) {
+      if (isSupabaseRestricted()) return;
       if (mode !== "upload") {
         // A failed download may already have transferred part of a large snapshot.
         const previous = nextCheck.current.workspaceId === workspaceId ? nextCheck.current.retryDelay : 0;
@@ -137,18 +146,36 @@ export function AppLayout() {
     } finally {
       synchronizationRunning.current = false;
       refreshSyncState();
-      if (forcedSynchronizationPending.current) {
-        forcedSynchronizationPending.current = false;
-        await synchronize("manual");
+      const pending = forcedSynchronizationPending.current;
+      if (pending) {
+        forcedSynchronizationPending.current = null;
+        await synchronize(pending);
       }
     }
   }, [isSupabase, isLocked, workspaceId, refreshSyncState, invalidate]);
+
+  const refreshAll = async (mode: "manual" | "recovery") => {
+    if (isSupabaseRestricted()) {
+      // A successful account check triggers the same recovery in every tab.
+      await retryService();
+      return;
+    }
+    await Promise.all([synchronize(mode), syncMagnets(), overview.refresh()]);
+  };
+
+  useEffect(() => {
+    if (restricted) recoveryPending.current = true;
+    else if (recoveryPending.current && isOnline && !isLocked && workspaceId) {
+      recoveryPending.current = false;
+      void refreshAll("recovery").catch(error => console.error("Reprise de la synchronisation impossible.", error));
+    }
+  }, [restricted, isOnline, isLocked, workspaceId, refreshAll]);
 
   useEffect(() => {
     let checkTimer: number | undefined;
     let queuedTimer: number | undefined;
     let disposed = false;
-    const active = () => isSupabase && !isLocked && !!workspaceId && navigator.onLine;
+    const active = () => !disposed && isSupabase && !isLocked && !!workspaceId && navigator.onLine && !isSupabaseRestricted();
     const schedule = () => {
       if (disposed || !active() || document.visibilityState !== "visible") return;
       const current = getSupabaseSyncState(workspaceId);
@@ -209,7 +236,7 @@ export function AppLayout() {
       document.removeEventListener("visibilitychange", handleVisibility);
       window.removeEventListener("focus", handleVisibility);
     };
-  }, [isSupabase, isLocked, refreshSyncState, synchronize, workspaceId, invalidate]);
+  }, [isSupabase, isLocked, restricted, refreshSyncState, synchronize, workspaceId, invalidate]);
 
   useEffect(() => {
     if (inContractSheet) return;
@@ -292,9 +319,9 @@ export function AppLayout() {
         onToggle={toggle} 
         onResizeStart={startResizing}
         isResizing={isResizing}
-        isOnline={isOnline}
+        isOnline={isOnline && !restricted}
         syncState={overview.state}
-        onSync={async () => { await Promise.all([synchronize("manual"), syncMagnets(), overview.refresh()]); }}
+        onSync={() => refreshAll("manual")}
       />
       <NavigationScope.Provider key={scope} value={scope}>
         <div className="main" ref={mainRef}>

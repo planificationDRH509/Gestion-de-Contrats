@@ -1,3 +1,4 @@
+import { isSupabaseRestricted } from "../../data/supabase/serviceRestriction";
 import { SYNC_INTERVAL_MS } from "../../lib/syncInterval";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getSupabaseClient } from "../../data/supabase/supabaseClient";
@@ -31,11 +32,12 @@ export function usePinnedContracts() {
     enabled: Boolean(userId),
     queryFn: async ({ signal }) => {
       const cached = overlayPendingPins(userId, readPinnedContracts(userId));
-      if (!remote || !navigator.onLine) return cached;
+      if (!remote || !navigator.onLine || isSupabaseRestricted()) return cached;
       if (!user?.taskSessionToken) throw new Error("Session utilisateur indisponible.");
       const { data, error } = await getSupabaseClient().rpc("read_pinned_contracts", {
         p_session_token: user.taskSessionToken
       });
+      if (error && isSupabaseRestricted()) return cached;
       if (error) throw error;
       if (signal.aborted) return overlayPendingPins(userId, readPinnedContracts(userId));
       const ids = overlayPendingPins(userId, data ?? []);

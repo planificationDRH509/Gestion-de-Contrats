@@ -1,3 +1,4 @@
+import { isSupabaseRestricted } from "../../data/supabase/serviceRestriction";
 import { SYNC_INTERVAL_MS } from "../../lib/syncInterval";
 import { useCallback, useEffect, useRef } from "react";
 import { z } from "zod";
@@ -123,7 +124,7 @@ export function useLotMagnetSync(workspaceId: string, userId: string, viewingLot
   const lastCheck = useRef(0);
   const run = useCallback(async () => {
     if (!workspaceId || !userId) return;
-    if (!navigator.onLine) { retry.current = true; return; }
+    if (!navigator.onLine || (import.meta.env.VITE_DATA_PROVIDER === "supabase" && isSupabaseRestricted())) { retry.current = true; return; }
     try {
       lastCheck.current = Date.now();
       await syncLotMagnets({ workspaceId, userId });

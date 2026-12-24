@@ -1,3 +1,4 @@
+import { fetchSupabaseFunction, isSupabaseRestricted } from "../../data/supabase/serviceRestriction";
 import { contractAlertCount } from "../../lib/contractDocumentAlerts";
 import { ContractAlertsDialog, alertsMenuLabel } from "./ContractAlertsDialog";
 import { SpreadsheetRowMenu } from "./SpreadsheetRowMenu";
@@ -423,7 +424,7 @@ function ContractEntry({ preselectedDossierId, unsavedDraftKey }: { preselectedD
     if (msppModalOpen && nifValue) {
       setMsppLoading(true);
       const url = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/mspp-verify-proxy-v2?nif=${nifValue.replace(/\D/g, "")}`;
-      fetch(url)
+      fetchSupabaseFunction(url)
         .then(res => res.text())
         .then(html => {
           setMsppHtml(html);
@@ -538,7 +539,7 @@ function ContractEntry({ preselectedDossierId, unsavedDraftKey }: { preselectedD
     }
 
     if (mode === "save") {
-      setSuccessMessage(navigator.onLine
+      setSuccessMessage(navigator.onLine && !isSupabaseRestricted()
         ? "Contrat enregistré. Prêt pour une nouvelle saisie."
         : "Contrat enregistré sur cet appareil, disponible pour impression. Synchronisation au retour de la connexion.");
       setSelectedTags([]);

@@ -1,3 +1,4 @@
+import { isSupabaseRestricted } from "../../data/supabase/serviceRestriction";
 import { SYNC_INTERVAL_MS } from "../../lib/syncInterval";
 import { queueReferenceChange } from '../../data/local/referenceQueue';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -16,10 +17,11 @@ export function useInstitutionPrepositions() {
     queryFn:async ({ signal }) => {
       const local = readInstitutionPrepositions();
       if (local) client.setQueryData(queryKey, local);
-      if (!navigator.onLine && local) return local;
+      if ((!navigator.onLine || (remote && isSupabaseRestricted())) && local) return local;
       if (!remote) return readInstitutionPrepositions();
       if (!user?.taskSessionToken) throw new Error('Session utilisateur indisponible.');
       const {data,error} = await getSupabaseClient().rpc('read_institution_prepositions', {p_session_token:user.taskSessionToken});
+      if (error && local && isSupabaseRestricted()) return local;
       if (error) throw error;
       const rules = data as unknown as InstitutionPrepositionRule[];
       rules.forEach(validateInstitutionPreposition);

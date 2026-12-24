@@ -1,3 +1,4 @@
+import { fetchSupabaseFunction } from "../../data/supabase/serviceRestriction";
 import { useContractFormDraft } from "./useContractFormDraft";
 import { RestrictionWarning } from "../restrictions/RestrictionRegistry";
 import { EditorMandateAlert } from "./ContractMandateAlert";
@@ -229,7 +230,7 @@ export function ContractEditPage() {
     if (msppModalOpen && nifValue) {
       setMsppLoading(true);
       const url = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/mspp-verify-proxy-v2?nif=${nifValue.replace(/\D/g, "")}`;
-      fetch(url)
+      fetchSupabaseFunction(url)
         .then(res => res.text())
         .then(html => {
           setMsppHtml(html);

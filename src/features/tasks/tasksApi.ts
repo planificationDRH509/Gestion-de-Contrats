@@ -1,3 +1,4 @@
+import { isSupabaseRestricted } from "../../data/supabase/serviceRestriction";
 import { SYNC_INTERVAL_MS } from "../../lib/syncInterval";
 import { flushPrivateTaskOutbox } from "./privateTaskSync";
 import type { ChecklistChange } from "./taskChecklist";
@@ -83,7 +84,7 @@ function notifyTaskQueued() {
 }
 
 function isOffline() {
-  return typeof navigator !== "undefined" && !navigator.onLine;
+  return typeof navigator !== "undefined" && (!navigator.onLine || isSupabaseRestricted());
 }
 
 function mapTask(row: PrivateTaskRow): PersonalTask {
@@ -152,7 +153,7 @@ export function getTaskErrorMessage(error: unknown) {
 }
 
 export function usePrivateTasks() {
-  const { user } = useAuth();
+  const { user, isLocked } = useAuth();
   const queryClient = useQueryClient();
 
   return useQuery({
@@ -194,7 +195,7 @@ export function usePrivateTasks() {
         throw error;
       }
     },
-    enabled: Boolean(user?.id && user.taskSessionToken),
+    enabled: !isLocked && Boolean(user?.id && user.taskSessionToken),
     staleTime: SYNC_INTERVAL_MS,
     refetchInterval: isOffline() ? false : SYNC_INTERVAL_MS,
     refetchOnMount: true,
@@ -204,7 +205,7 @@ export function usePrivateTasks() {
 }
 
 export function useTaskRecipients() {
-  const { user } = useAuth();
+  const { user, isLocked } = useAuth();
   const queryClient = useQueryClient();
 
   return useQuery({
@@ -243,7 +244,7 @@ export function useTaskRecipients() {
         throw error;
       }
     },
-    enabled: Boolean(user?.id && user.taskSessionToken),
+    enabled: !isLocked && Boolean(user?.id && user.taskSessionToken),
     staleTime: 60_000,
     refetchOnReconnect: "always"
   });

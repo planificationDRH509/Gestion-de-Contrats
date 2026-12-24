@@ -1,3 +1,4 @@
+import { isSupabaseRestricted } from "../../data/supabase/serviceRestriction";
 import { get, update } from 'idb-keyval';
 import type { AuthUser } from '../auth/auth';
 import { getSupabaseClient } from '../../data/supabase/supabaseClient';
@@ -72,7 +73,7 @@ export async function manageAttachments(user: AuthUser, person: AttachmentPerson
     validateAttachment(document as AttachmentDraft);
   }
   if (remoteAttachments) {
-    if (!navigator.onLine) throw new Error('Connectez-vous pour accéder aux pièces jointes.');
+    if (!navigator.onLine || isSupabaseRestricted()) throw new Error('Connectez-vous pour accéder aux pièces jointes.');
     if (!user.taskSessionToken) throw new Error('Reconnectez-vous pour accéder aux pièces jointes.');
     const {data, error} = await getSupabaseClient().rpc('manage_identification_attachments', {
       p_session_token: user.taskSessionToken, p_person_id: person.nif?.trim() || personId, p_action: action, p_document: document as Json

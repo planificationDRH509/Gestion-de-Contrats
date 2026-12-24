@@ -1,3 +1,4 @@
+import { isSupabaseRestricted } from "../../data/supabase/serviceRestriction";
 import { createStore, del, get, keys, setMany } from "idb-keyval";
 import { openLocalValue, sealLocalValues, type SealedValue } from "../../data/local/deviceVault";
 import { sqliteApiRequest } from "../../data/local/sqliteApiClient";
@@ -109,7 +110,7 @@ export async function refreshRoadmaps(user: AuthUser, contracts = false) {
       if (kind === "pending" || !device.has(key)) device.set(key, pageRef(target, id, kind === "pending"));
     }
     const localPages = () => [...device.values()].sort((a, b) => a.id.localeCompare(b.id));
-    if (!navigator.onLine) return localPages();
+    if (!navigator.onLine || isSupabaseRestricted()) return localPages();
 
     let shared: RoadmapPage[];
     try { shared = await sharedPages(workspaceId, contracts); }
@@ -125,7 +126,7 @@ export async function refreshRoadmaps(user: AuthUser, contracts = false) {
       if (!page.pending || !hasPermission(user.role, contracts ? "contracts.edit" : "dossiers.manage")) continue;
       const image = await readRoadmapImage(user, page);
       const session = loadStoredAuthSession();
-      if (session?.id !== user.id || session.workspaceId !== workspaceId || !navigator.onLine) break;
+      if (session?.id !== user.id || session.workspaceId !== workspaceId || !navigator.onLine || isSupabaseRestricted()) break;
       const row = { id: page.id, workspace_id: workspaceId, image };
       const { error } = "contract_ids" in page
         ? await getSupabaseClient().from("contract_roadmaps").upsert({ ...row, contract_ids: page.contract_ids },

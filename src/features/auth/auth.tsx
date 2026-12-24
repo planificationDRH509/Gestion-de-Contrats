@@ -3,6 +3,7 @@ import React, { createContext, useContext, useEffect, useMemo, useState, useRef 
 import { useQueryClient } from "@tanstack/react-query";
 import { getDefaultWorkspace, listLocalWorkspaces } from "../../data/local/workspaces";
 import { getSupabaseClient } from "../../data/supabase/supabaseClient";
+import { checkRestrictedService, isSupabaseRestricted, PROBE_HEADER, resumeAfterLogin } from "../../data/supabase/serviceRestriction";
 import {
   hasPermission,
   normalizeAppRole,
@@ -34,6 +35,7 @@ export type AuthUser = {
 type AuthContextValue = {
   user: AuthUser | null;
   isLocked: boolean;
+  retryService: () => Promise<void>;
   login: (username: string, password: string) => Promise<boolean>;
   unlock: (password: string) => Promise<{ success: boolean; error?: string }>;
   changePassword: (
@@ -142,6 +144,7 @@ export function AuthProvider({ children, database, storageReady = true }: {
   });
   const queryClient = useQueryClient();
   const unlocking = useRef(false);
+  const retryService = useRef<() => Promise<void>>(async () => {});
 
   useEffect(() => {
     if (!storageReady) return;
@@ -160,7 +163,7 @@ export function AuthProvider({ children, database, storageReady = true }: {
   useEffect(() => {
     if (!storageReady) return;
     const reportPending = () => {
-      if (!navigator.onLine) return;
+      if (!navigator.onLine || isSupabaseRestricted()) return;
       const pending = pendingAccountSuspensions()[0];
       if (pending?.token) {
         // The transport flushes every pending report before this idempotent RPC.
@@ -227,14 +230,16 @@ export function AuthProvider({ children, database, storageReady = true }: {
   useEffect(() => {
     if (!storageReady || !user?.id) return;
     let active = true;
-    const refreshRole = async () => {
+    const refreshRole = async (probe = false) => {
+      if (!active) return false;
       const supabase = getSupabaseClient();
-      const { data, error } = await supabase
+      const query = supabase
         .from("app_users")
         .select("role, is_suspended")
-        .eq("id", user.id)
-        .maybeSingle();
-      if (!active || error) return;
+        .eq("id", user.id);
+      if (probe) query.setHeader(PROBE_HEADER, "1");
+      const { data, error } = await query.maybeSingle();
+      if (!active || error) return false;
       if (!data || data.is_suspended) {
         clearOfflineUnlockCredential(user.id);
         saveSession(null);
@@ -242,18 +247,25 @@ export function AuthProvider({ children, database, storageReady = true }: {
         setUser(null);
         queryClient.clear();
         setIsLocked(false);
-        return;
+        return false;
       }
+      if (probe && typeof data.role !== "string") return false;
       const role = normalizeAppRole(data.role, user.username);
-      if (role === user.role) return;
+      if (role === user.role) return true;
       setUser((current) => {
         if (!current || current.id !== user.id) return current;
         const next = { ...current, role };
         saveSession(next);
         return next;
       });
+      return true;
     };
-    const checkAccount = () => { void refreshRole().catch(() => undefined); };
+    const recover = () => refreshRole(true);
+    retryService.current = () => checkRestrictedService(recover, true);
+    const checkAccount = () => {
+      const check = isSupabaseRestricted() ? checkRestrictedService(recover) : refreshRole();
+      void check.catch(() => undefined);
+    };
     checkAccount();
     const timer = window.setInterval(checkAccount, 30_000);
     window.addEventListener("focus", checkAccount);
@@ -270,6 +282,7 @@ export function AuthProvider({ children, database, storageReady = true }: {
     () => ({
       user,
       isLocked,
+      retryService: () => retryService.current(),
       login: async (username: string, password: string) => {
         if (database) await database;
         if (!navigator.onLine) throw new Error("Une connexion Internet est requise.");
@@ -278,6 +291,7 @@ export function AuthProvider({ children, database, storageReady = true }: {
           p_username: username,
           p_password: password
         });
+        if (result.error && isSupabaseRestricted()) throw new Error("Une connexion Internet est requise.");
         const data = result.data as {
           id: string; username: string; full_name: string; role: string;
           workspaces: string[]; taskSessionToken: string; error?: string;
@@ -308,6 +322,7 @@ export function AuthProvider({ children, database, storageReady = true }: {
         if (previous?.id === sessionUser.id && previous.taskSessionToken) await preparePrivateTaskSession(previous.id, previous.taskSessionToken);
         setUser(sessionUser);
         saveSession(sessionUser);
+        resumeAfterLogin();
         await saveOfflineUnlockCredential(sessionUser.id, password);
         saveLastActivityAt(Date.now());
         setIsLocked(false);

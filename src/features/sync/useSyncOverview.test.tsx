@@ -62,3 +62,24 @@ it("does not read or upload private data while locked", async () => {
   expect(mocks.flush).not.toHaveBeenCalled();
   expect(mocks.sendReports).not.toHaveBeenCalled();
 });
+
+it("retains private counts during a restriction and waits for unlock to resume sending", async () => {
+  const { checkServiceResponse, checkRestrictedService } = await import("../../data/supabase/serviceRestriction");
+  const origin = "https://private-queue-test.supabase.co";
+  vi.stubEnv("VITE_SUPABASE_URL", origin);
+  await expect(checkServiceResponse(origin, new Response("", { status: 402 }))).rejects.toThrow();
+  const { result, rerender } = setup();
+  await waitFor(() => expect(result.current.state.pendingCount).toBe(10));
+  await act(async () => { await result.current.refresh(); });
+  expect(mocks.flush).not.toHaveBeenCalled();
+  expect(mocks.sendReports).not.toHaveBeenCalled();
+  mocks.locked = true;
+  rerender();
+  await act(async () => { await checkRestrictedService(async () => true, true); });
+  expect(mocks.flush).not.toHaveBeenCalled();
+  expect(mocks.sendReports).not.toHaveBeenCalled();
+  mocks.locked = false;
+  rerender();
+  await waitFor(() => expect(mocks.flush).toHaveBeenCalledOnce());
+  expect(mocks.sendReports).toHaveBeenCalledOnce();
+});

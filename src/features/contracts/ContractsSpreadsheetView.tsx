@@ -1,3 +1,4 @@
+import { fetchSupabaseFunction, useSupabaseRestriction } from "../../data/supabase/serviceRestriction";
 import { useAuth } from "../auth/auth";
 import { parseCommentArray, userComment, writeComments } from "../../lib/comments";
 import { RestrictionWarning } from "../restrictions/RestrictionRegistry";
@@ -670,6 +671,7 @@ export function ContractsSpreadsheetView({
 }: ContractsSpreadsheetViewProps) {
   const { user } = useAuth();
   const pendingSync = usePendingSync();
+  const restricted = useSupabaseRestriction();
   const cloudEnabled = (import.meta.env.VITE_DATA_PROVIDER ?? "local") === "supabase";
   const createContract = useCreateContract();
   const updateContract = useUpdateContract();
@@ -814,7 +816,7 @@ export function ContractsSpreadsheetView({
     if (msppModalOpen && msppNif) {
       setMsppLoading(true);
       const url = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/mspp-verify-proxy-v2?nif=${msppNif.replace(/\D/g, "")}`;
-      fetch(url)
+      fetchSupabaseFunction(url)
         .then(res => res.text())
         .then(html => {
           setMsppHtml(html);
@@ -2060,14 +2062,14 @@ export function ContractsSpreadsheetView({
     return <>
       <div className={`contracts-sheet-state-cell ${status.color}`} title={label} aria-label={label}>
         {options.contract && correctionIds.has(options.contract.id) ? <ContractSyncIndicator
-          contract={options.contract} pending={pendingSync} online={navigator.onLine} cloudEnabled={cloudEnabled}
+          contract={options.contract} pending={pendingSync} online={navigator.onLine && !restricted} cloudEnabled={cloudEnabled}
           onRetry={syncSupabaseOutbox}
         /> : <span aria-hidden="true" className={`material-symbols-rounded contracts-sheet-state-status-icon ${syncState === "saving" ? "is-spinning" : ""}`}>{status.icon}</span>}
         {Boolean(options.alertsCount) && <span className="material-symbols-rounded sheet-alert-mark" role="img"
           aria-label={alertsMenuLabel(options.alertsCount)} title={alertsMenuLabel(options.alertsCount)}>warning</span>}
       </div>
       <SpreadsheetRowMenu rowKey={rowKey} hasComment={options.hasComment} actions={actions}>
-        {cloudEnabled && options.contract && <DiscardContractSyncButton contract={options.contract} pending={pendingSync} online={navigator.onLine} menuItem />}
+        {cloudEnabled && options.contract && <DiscardContractSyncButton contract={options.contract} pending={pendingSync} online={navigator.onLine && !restricted} menuItem />}
       </SpreadsheetRowMenu>
     </>;
   }

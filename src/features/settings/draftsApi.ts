@@ -1,3 +1,4 @@
+import { isSupabaseRestricted } from "../../data/supabase/serviceRestriction";
 import { SYNC_INTERVAL_MS } from "../../lib/syncInterval";
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
@@ -20,12 +21,13 @@ export function useDrafts() {
     refetchOnReconnect: 'always', refetchOnWindowFocus: remote ? true : 'always',
     queryFn: async ({ signal }) => {
       const local = readDraftsCache();
-      if (!navigator.onLine && local) return local;
+      if ((!navigator.onLine || (remote && isSupabaseRestricted())) && local) return local;
       let registry: DraftRegistry;
       if (!remote) registry = await sqliteApiRequest<DraftRegistry>('/drafts');
       else {
         if (!user?.taskSessionToken) throw new Error('Session utilisateur indisponible.');
         const { data, error } = await getSupabaseClient().rpc('read_contract_drafts', { p_session_token: user.taskSessionToken });
+        if (error && local && isSupabaseRestricted()) return local;
         if (error) throw error;
         registry = data as unknown as DraftRegistry;
       }

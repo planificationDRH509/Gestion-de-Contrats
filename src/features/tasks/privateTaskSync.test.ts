@@ -87,7 +87,7 @@ it('continues independent tasks after a rejection and keeps dependent changes fo
   expect(rpc.mock.calls.at(-1)![1].p_operation).toMatchObject({ type: 'edit', taskId: 'remote-recovered' });
 });
 
-it.each([{ message: 'Failed to fetch' }, { status: 429, message: 'Busy' }, { code: '40001', message: 'Serialization failure' }])(
+it.each([{ message: 'Failed to fetch' }, { status: 402, message: 'exceed_egress_quota' }, { status: 429, message: 'Busy' }, { code: '40001', message: 'Serialization failure' }])(
   'keeps an identical request after a temporary failure: %j', async error => {
     await create('First');
     await create('Second');
