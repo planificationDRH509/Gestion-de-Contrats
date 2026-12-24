@@ -1211,7 +1211,7 @@ function saveCardIdentity(db, body, current, operator, at) {
 }
 function handleSpellingCorrection(req, res, db) {
     return __awaiter(this, void 0, void 0, function () {
-        var actor, body, workspaceId, corrections, targets, references, _i, corrections_1, correction, _a, field, original, proposed, selected, referenceIds, before, after, type, _b, selected_1, item, id, updatedAt, target, _c, referenceIds_1, id, timestamp_1, read_1, edits, entries, names, matched, _d, entries_1, entry, patch, current, label, key, update, _e, edits_1, edit, rename_1;
+        var actor, body, workspaceId, corrections, targets, references, _i, corrections_1, correction, _a, field, original, proposed, selected, referenceIds, before, after, type, _b, selected_1, item, id, updatedAt, target, _c, referenceIds_1, id, timestamp_1, read_1, bulk_1, edits, entries, names, matched, _d, entries_1, entry, patch, current, label, key, update, _e, edits_1, edit, rename_1;
         var _f, _g, _h;
         return __generator(this, function (_j) {
             switch (_j.label) {
@@ -1269,6 +1269,7 @@ function handleSpellingCorrection(req, res, db) {
                     try {
                         timestamp_1 = nowIso();
                         read_1 = db.prepare("SELECT c.titre AS position, c.lieu_affectation AS assignment, c.updated_at,\n        c.status, c.historique_saisie, l.sealed_at\n      FROM contrat c LEFT JOIN contract_list_members m ON m.contract_id = c.id_contrat\n      LEFT JOIN contract_lists l ON l.id = m.list_id\n      WHERE c.id_contrat = ? AND c.workspace_id = ? AND c.deleted_at IS NULL");
+                        bulk_1 = body.bulk === true || corrections.length > 1 || targets.size > 1;
                         edits = Array.from(targets, function (_a) {
                             var _b, _c, _d, _e;
                             var id = _a[0], target = _a[1];
@@ -1289,7 +1290,7 @@ function handleSpellingCorrection(req, res, db) {
                                 }
                                 changes.push({ field: field, previousValue: previousValue, newValue: replacement.after });
                             }
-                            var nextStatus = row.status === "imprime" ? "correction" : asString(row.status);
+                            var nextStatus = !bulk_1 && row.status === "imprime" ? "correction" : asString(row.status);
                             if (nextStatus !== row.status)
                                 changes.push({ field: "status", previousValue: "imprime", newValue: nextStatus });
                             var contractHistory = parseHistory(asNullableString(row.historique_saisie));

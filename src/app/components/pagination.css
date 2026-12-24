@@ -55,8 +55,11 @@
   opacity: 0;
 }
 
-/* The existing total keeps its size, including while the count animates. */
-.contracts-total-badge { position: relative; }
+.contracts-total-badge {
+  position: relative;
+  grid-auto-flow: column;
+  column-gap: 1px;
+}
 .pagination-trigger {
   position: absolute;
   inset: 0;
@@ -71,6 +74,8 @@
 .pagination-trigger:is(:hover, :focus-visible) {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 30%, transparent);
 }
+.pagination-chevron { pointer-events: none; opacity: .68; }
+.pagination-trigger[aria-expanded="true"] + .pagination-chevron { transform: rotate(180deg); }
 .contracts-total-badge:has(.pagination-trigger[aria-expanded="true"]) {
   background: var(--ink);
   color: var(--bg);
@@ -139,6 +144,7 @@
 }
 @media (prefers-reduced-motion: no-preference) {
   .pagination-trigger { transition: box-shadow .16s ease; }
+  .pagination-chevron { transition: transform .16s ease; }
   .pagination-popover { animation: pagination-open .16s ease-out; }
   @keyframes pagination-open {
     from { opacity: 0; transform: translateY(-3px) scale(.98); }

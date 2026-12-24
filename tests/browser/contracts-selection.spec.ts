@@ -190,6 +190,12 @@ test('la bulle du total ouvre la pagination de la liste et de la sélection', as
   await badge.click();
   await expect(panel).toBeHidden();
   await badge.click();
+  await expect(panel).toBeVisible();
+  const search = page.getByRole('searchbox', { name: /Rechercher par nom/ });
+  await search.click();
+  await expect(panel).toBeHidden();
+  await expect(search).toBeFocused();
+  await badge.click();
   await page.locator('.main').evaluate(el => el.scrollTop = 640);
   await expect(panel).toBeHidden();
   await expect(badge).toBeInViewport({ ratio: 1 });
@@ -245,7 +251,9 @@ test.describe('pagination rapide au toucher', () => {
     await expect(panel).toContainText('Page 2 / 10');
     await expect(search).toHaveValue('Camille');
     await page.touchscreen.tap(4, 4);
-    await expect(panel).toBeVisible();
+    await expect(panel).toBeHidden();
+    await badge.tap();
+    await expect(panel).toContainText('Page 2 / 10');
     await page.locator('.main').evaluate(el => el.scrollBy(0, 80));
     await expect(panel).toBeHidden();
     await expect(page.locator('.pagination')).toContainText('Page 2 / 10');

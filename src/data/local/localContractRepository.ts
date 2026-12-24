@@ -191,7 +191,8 @@ export function readCachedContractsByIds(ids: string[], workspaceId: string): Co
   });
 }
 
-export function applyContractUpdate(db: LocalDb, input: UpdateContractInput, expected?: Contract, queueBase?: Contract): Contract {
+export function applyContractUpdate(db: LocalDb, input: UpdateContractInput, expected?: Contract, queueBase?: Contract,
+  source: "edit" | "bulk-spelling" = "edit"): Contract {
   if (input.durationMonths !== undefined) assertContractDuration(input.durationMonths);
   const contractIndex = db.contracts.findIndex((contract) => contract.id === input.id);
   if (contractIndex === -1) {
@@ -215,7 +216,7 @@ export function applyContractUpdate(db: LocalDb, input: UpdateContractInput, exp
   };
   // Identity fields may already have been propagated by applyApplicantOffline.
   const original = queueBase ?? previous;
-  if (needsPrintCorrection(original, nextValues)) {
+  if (source !== "bulk-spelling" && needsPrintCorrection(original, nextValues)) {
     nextValues.status = "correction";
     input = { ...input, status: "correction" };
   }

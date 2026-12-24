@@ -114,15 +114,19 @@ it("applies individual and grouped spelling proposals atomically to selected SQL
       expect(row("both")).toEqual(before);
       expect(row("job")).toEqual(otherJob);
       expect(await batch(position, location, title)).toEqual({ status: 200, data: { contracts: 2, references: 2 } });
-      expect(row("both")).toMatchObject({ titre: "Médecin", lieu_affectation: location.proposed, status: "correction", salaire_en_chiffre: 30000 });
+      expect(row("both")).toMatchObject({ titre: "Médecin", lieu_affectation: location.proposed, status: "imprime", salaire_en_chiffre: 30000 });
       expect(JSON.parse(String(row("both").historique_saisie)).entries).toMatchObject([{
         action: "modification", changes: [
           { field: "position", newValue: "Médecin" },
-          { field: "assignment", newValue: location.proposed },
-          { field: "status", previousValue: "imprime", newValue: "correction" }
+          { field: "assignment", newValue: location.proposed }
         ]
       }]);
       expect(row("job")).toMatchObject({ titre: "Médecin", lieu_affectation: "Service local", status: "saisie" });
+      insert.run("checked", "2019-2020", "Service local", workspaceId, "imprime", updatedAt, updatedAt);
+      expect((await request({ workspaceId, bulk: true, corrections: [
+        { ...position, contracts: [{ id: "checked", updatedAt }] }
+      ] })).status).toBe(200);
+      expect(row("checked")).toMatchObject({ titre: "Médecin", status: "imprime" });
       expect(db.prepare("SELECT label, version, salaries FROM autocompletion WHERE id='title'").get())
         .toEqual({ label: title.proposed, version: 2, salaries: "[30000]" });
       expect(db.prepare("SELECT label, version FROM autocompletion WHERE id='centre'").get())

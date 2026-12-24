@@ -8,7 +8,8 @@ async function openReport(page: Page, role: 'admin' | 'reader' = 'admin') {
     const nif = (i: number) => '123-456-78' + Math.floor(i / 10) + '-' + i % 10;
     const contracts = Array.from({ length: 13 }, (_, i) => ({
       id: 'spelling-' + i, workspaceId, createdBy: i === 1 ? 'colleague' : 'spelling',
-      applicantId: nif(i), nif: nif(i), firstName: 'Marie', lastName: 'TEST', status: 'saisie',
+      applicantId: nif(i), nif: nif(i), firstName: 'Marie', lastName: 'TEST',
+      status: i === 1 ? 'imprime' : i === 2 ? 'correction' : 'saisie',
       gender: 'Femme', durationMonths: 6, address: 'Delmas',
       position: i < 3 ? 'Medecin' : 'Médecin',
       assignment: i < 2 ? 'Hopital Sainte-Marie' : 'Hôpital Sainte-Marie',
@@ -48,7 +49,7 @@ async function snapshot(page: Page) {
     const { loadDb } = await import('/src/data/local/localDb.ts');
     const db = loadDb();
     const contracts = Object.fromEntries(db.contracts.map(c => [c.id, {
-      workspace: c.workspaceId, year: c.annee_fiscale, deletedAt: c.deletedAt,
+      workspace: c.workspaceId, year: c.annee_fiscale, deletedAt: c.deletedAt, status: c.status,
       position: c.position, assignment: c.assignment, salary: c.salaryNumber, salaryText: c.salaryText
     }]));
     return { contracts, pending: db.outbox.length };
@@ -106,6 +107,7 @@ test('Appliquer corrige la fonction sur deux exercices après confirmation et co
   expect(before.contracts['spelling-2']).toMatchObject({ position: 'Medecin', year: '2025-2026', salary: 35000 });
   await apply.click();
   await expect(dialog.getByRole('checkbox', { name: /contrats/i })).toBeChecked();
+  await expect(dialog).not.toContainText('à réimprimer');
   await expect(dialog.getByRole('checkbox', { checked: true })).toHaveCount(1);
   expect(await snapshot(page)).toEqual(before);
   await dialog.getByRole('button', { name: 'Annuler' }).click();
@@ -139,6 +141,8 @@ test('la sélection à travers les filtres corrige ensemble fonction et institut
   await expect(visible).toBeVisible();
   await expect(visible).not.toBeChecked();
   const before = await snapshot(page);
+  expect(before.contracts['spelling-1'].status).toBe('imprime');
+  expect(before.contracts['spelling-2'].status).toBe('correction');
 
   await job.check();
   await expect(visible).toBeChecked({ indeterminate: true });
@@ -161,6 +165,7 @@ test('la sélection à travers les filtres corrige ensemble fonction et institut
   for (const label of ['Medecin', 'Médecin', 'Hopital Sainte-Marie', 'Hôpital Sainte-Marie']) {
     await expect(dialog).toContainText(label);
   }
+  await expect(dialog).not.toContainText('à réimprimer');
   await dialog.getByRole('button', { name: 'Annuler' }).click();
   await expect(dialog).toBeHidden();
   await expect(job).toBeChecked();
@@ -182,6 +187,41 @@ test('la sélection à travers les filtres corrige ensemble fonction et institut
     expect((await snapshot(page)).contracts).toEqual(expected);
   }
   expect(reads).toEqual([]);
+});
+
+test('une seule ligne cochée conserve aussi l’étape du contrat imprimé', async ({ page }) => {
+  await openReport(page);
+  const hospital = page.locator('tbody tr').filter({ hasText: 'Hopital Sainte-Marie' });
+  const dialog = page.getByRole('dialog', { name: 'Appliquer la correction ?' });
+  await hospital.getByRole('button', { name: 'Appliquer' }).click();
+  await expect(dialog).toContainText('1 contrat à réimprimer');
+  await dialog.getByRole('button', { name: 'Annuler' }).click();
+  await hospital.getByRole('checkbox').check();
+  await page.getByRole('button', { name: 'Appliquer (1)', exact: true }).click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog).not.toContainText('à réimprimer');
+  await dialog.getByRole('button', { name: 'Confirmer' }).click();
+  await expect(dialog).toBeHidden();
+  expect((await snapshot(page)).contracts['spelling-1']).toMatchObject({
+    assignment: 'Hôpital Sainte-Marie', status: 'imprime'
+  });
+});
+
+test('le lien de fusion ouvre le site dans un autre onglet et préserve la sélection', async ({ page, context }) => {
+  await openReport(page);
+  const url = 'https://contribution-fusion-affectations.ientier04.chatgpt.site/';
+  await context.route(url, route => route.fulfill({ contentType: 'text/html', body: '<title>Fusion</title>' }));
+  const choice = page.getByRole('checkbox', { name: 'Sélectionner Medecin', exact: true });
+  await choice.check();
+  const link = page.getByRole('link', { name: 'Fusion des affectations' });
+  await expect(link).toHaveAttribute('href', url);
+  const popup = page.waitForEvent('popup');
+  await link.click();
+  const site = await popup;
+  await expect(site).toHaveURL(url);
+  await site.close();
+  await expect(choice).toBeChecked();
+  expect((await snapshot(page)).pending).toBe(0);
 });
 
 test('un lecteur consulte les propositions sans action de correction', async ({ page }) => {

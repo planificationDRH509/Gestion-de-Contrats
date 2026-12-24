@@ -72,11 +72,13 @@ async function readTargets(workspaceId: string, findings: Finding[]) {
 }
 
 // Resolve the entire selection against the same snapshot, matching labels exactly.
-export async function prepareSpelling(user: AuthUser, findings: Finding[]) {
+export async function prepareSpelling(user: AuthUser, findings: Finding[], source: "row" | "selection" = "row") {
   const { workspaceId } = user;
   const { targets, positions, institutions } = await readTargets(workspaceId, findings);
+  // Keep the batch mode even if the user deselects some targets in the dialog.
+  const bulk = source === "selection" || findings.length > 1 || targets.some(target => target.contracts.length > 1);
   const plans = findings.map((finding, i) => ({
-    workspaceId, actorId: user.id, finding, ...targets[i],
+    workspaceId, actorId: user.id, finding, bulk, ...targets[i],
     references: [] as ReferencePatch[], grid: [] as GridPatch[], referenceError: "",
     linked: remote && finding.kind === "institution" && targets[i].contracts.length > 0
   }));
@@ -190,7 +192,8 @@ export async function applySpelling(user: AuthUser, corrections: SpellingCorrect
       throw new Error("Modification non autorisée.");
     }
   }
-  const current = await prepareSpelling(user, corrections.map(({ plan }) => plan.finding));
+  const bulk = corrections.length > 1 || corrections[0].plan.bulk;
+  const current = await prepareSpelling(user, corrections.map(({ plan }) => plan.finding), bulk ? "selection" : "row");
   const actor = JSON.parse(localStorage.getItem("contribution_auth") ?? "null") as AuthUser | null;
   if (actor?.id !== user.id || actor.workspaceId !== workspaceId || actor.role !== user.role) {
     throw new Error("Session utilisateur indisponible.");
@@ -216,8 +219,8 @@ export async function applySpelling(user: AuthUser, corrections: SpellingCorrect
   const { positions, institutions, grid } = mergeReferences(corrections);
 
   if (remote) {
-    // A job and an assignment on the same contract share one audit entry,
-    // reprint decision and synchronization operation.
+    // A job and an assignment on the same contract share one audit entry
+    // and synchronization operation.
     type Target = { updatedAt: string; position?: Finding; assignment?: Finding };
     const targets = new Map<string, Target>();
     const renamed = new Set([...institutions.values()].map(patch => patch.before?.label));
@@ -248,7 +251,8 @@ export async function applySpelling(user: AuthUser, corrections: SpellingCorrect
         if (previous[field].normalize("NFC") !== finding.original) throw new Error(changed);
         patch[field] = finding.proposed;
       }
-      applyContractUpdate(db, { id: row.id, workspaceId, ...patch }, undefined, previous);
+      applyContractUpdate(db, { id: row.id, workspaceId, ...patch }, undefined, previous,
+        bulk ? "bulk-spelling" : "edit");
       targets.delete(row.id);
     }
     if (targets.size) throw new Error(changed);
@@ -261,7 +265,7 @@ export async function applySpelling(user: AuthUser, corrections: SpellingCorrect
   } else {
     const records = changes.filter(row => row.contracts.length || row.referenceIds.length);
     if (records.length) {
-      await sqliteApiRequest("/spelling", { method: "POST", body: { workspaceId, corrections: records } });
+      await sqliteApiRequest("/spelling", { method: "POST", body: { workspaceId, bulk, corrections: records } });
     }
     if (grid.size) {
       const entries = readSalaryGridCache() ?? [];

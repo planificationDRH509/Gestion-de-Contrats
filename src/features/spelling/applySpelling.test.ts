@@ -49,11 +49,12 @@ it("ne modifie que les contrats sélectionnés et conserve les autres référenc
   await applySpelling(user, [{ plan, selection: onlyContracts }]);
   const saved = loadDb();
   expect(saved.contracts.map(c => [c.position, c.status])).toEqual([
-    ["Agent de protocole II", "correction"], ["Agent de protocole II", "saisie"], [title, "liste"]
+    ["Agent de protocole II", "imprime"], ["Agent de protocole II", "saisie"], [title, "liste"]
   ]);
   expect(saved.contracts[0].auditHistory?.entries[0].changes.map(c => c.field)).toContain("position");
   expect(saved.outbox).toHaveLength(2);
-  expect(saved.outbox.every(item => item.type === "contract.update" && !("salaryNumber" in item.payload))).toBe(true);
+  expect(saved.outbox.every(item => item.type === "contract.update" &&
+    !("salaryNumber" in item.payload) && !("status" in item.payload))).toBe(true);
   expect(getPositions("w")).toEqual([position]);
   expect(readSalaryGridCache()).toEqual([grade]);
   const [linked] = await prepareSpelling(user, [await finding("institution")]);
@@ -102,6 +103,17 @@ it("ne permet pas à un agent de modifier les références partagées", async ()
   expect(loadDb().outbox).toHaveLength(0);
 });
 
+it.each([["row", "correction"], ["selection", "imprime"]] as const)(
+  "une proposition sur un seul contrat imprimé depuis %s conserve le comportement attendu", async (source, status) => {
+    const db = loadDb();
+    db.contracts = [contract];
+    saveDb(db);
+    const [plan] = await prepareSpelling(user, [await finding("position")], source);
+    await applySpelling(user, [{ plan, selection: onlyContracts }]);
+    expect(loadDb().contracts[0]).toMatchObject({ position: "Agent de protocole II", status });
+  }
+);
+
 it("regroupe les deux champs en une seule opération et une seule entrée d’historique par contrat", async () => {
   const findings = [await finding("institution"), await finding("position")];
   const plans = await prepareSpelling(user, findings);
@@ -110,16 +122,18 @@ it("regroupe les deux champs en une seule opération et une seule entrée d’hi
 
   const saved = loadDb();
   const corrected = { position: "Agent de protocole II", assignment: "Hôpital Sainte-Marie" };
-  expect(saved.contracts.map(row => row.status)).toEqual(["correction", "saisie"]);
+  expect(saved.contracts.map(row => row.status)).toEqual(["imprime", "saisie"]);
   expect(saved.outbox).toHaveLength(2);
   for (const row of saved.contracts) {
     expect(row).toMatchObject({ ...corrected, salaryNumber: contract.salaryNumber });
     expect(row.auditHistory?.entries).toHaveLength(1);
+    expect(row.auditHistory?.entries[0].changes.map(c => c.field)).not.toContain("status");
     expect(row.auditHistory?.entries[0].changes).toEqual(expect.arrayContaining([
       { field: "position", previousValue: title, newValue: corrected.position },
       { field: "assignment", previousValue: institution.label, newValue: corrected.assignment }
     ]));
     const operation = saved.outbox.find(item => item.payload.id === row.id);
+    expect(operation?.payload).not.toHaveProperty("status");
     expect(operation).toMatchObject({
       type: "contract.update",
       payload: { ...corrected, baseContract: { id: row.id, position: title, assignment: institution.label } }

@@ -31,7 +31,9 @@
 .spelling-table .spelling-reason { width: 21%; }
 .spelling-table .spelling-action { width: 128px; vertical-align: middle; text-align: right; }
 .spelling-action .btn { font-size: 13px; min-height: 32px; padding: 6px 12px; }
-.spelling-selection, .spelling-source { display: flex; gap: 12px; align-items: center; }
+.spelling-selection, .spelling-source, .spelling-header-actions { display: flex; gap: 12px; align-items: center; }
+.spelling-header-actions { flex-wrap: wrap; }
+.spelling-header-actions a.btn { text-decoration: none; }
 .spelling-selection { gap: 6px; }
 .spelling-selection .btn:first-child { padding-inline: 10px; }
 .spelling-table td .spelling-source { align-items: flex-start; }

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ArrowRight, Building2, BriefcaseBusiness, Check, Search, X } from "lucide-react";
+import { ArrowDown, ArrowRight, Building2, BriefcaseBusiness, Check, ExternalLink, Search, X } from "lucide-react";
 import { useAuth } from "../auth/auth";
 import { normalizeSuggestionGrammarValue as fold } from "../../lib/suggestionPrefixes";
 import { useLocalSpelling } from "./localSpelling";
@@ -85,7 +85,7 @@ function CorrectionChoice({ plan, selection, setSelection, busy, multiple }: Spe
         }} />
         {formatContracts(count)}{!multiple && " · Tous les exercices"}
       </label>}
-      {!multiple && selection.contracts && printed > 0 && <small>{formatContracts(printed)} à réimprimer</small>}
+      {!plan.bulk && selection.contracts && printed > 0 && <small>{formatContracts(printed)} à réimprimer</small>}
       {sealed > 0 && <small>{formatContracts(sealed)} en lot scellé · {sealed === 1 ? "exclu" : "exclus"}</small>}
       {plan.unverified > 0 && <small>{formatContracts(plan.unverified)} · lot à vérifier</small>}
       {references.length > 0 && <label>
@@ -113,17 +113,16 @@ function CorrectionDialog({ plans, busy, error, onCancel, onConfirm }: {
   const multiple = plans.length > 1;
   const active = plans.map((plan, index) => ({ plan, selection: choices[index] }))
     .filter(({ selection }) => selection.contracts || selection.references || selection.grid);
-  const contracts = new Map<string, boolean>();
+  const contracts = new Set<string>();
   for (const { plan, selection } of active) {
-    if (selection.contracts) for (const row of plan.contracts) contracts.set(row.id, row.printed);
+    if (selection.contracts) for (const row of plan.contracts) contracts.add(row.id);
   }
-  const printed = [...contracts.values()].filter(Boolean).length;
   return <dialog ref={dialog} className={"spelling-dialog" + (multiple ? " spelling-batch" : "")}
     aria-labelledby="spelling-confirm-title" onCancel={event => { event.preventDefault(); if (!busy) onCancel(); }}>
     <h2 id="spelling-confirm-title">{multiple
       ? !active.length ? "Appliquer les corrections ?" : `Appliquer ${active.length} correction${active.length === 1 ? "" : "s"} ?` : "Appliquer la correction ?"}</h2>
     {multiple && contracts.size > 0 && <div className="spelling-total">
-      {formatContracts(contracts.size)} · Tous les exercices{printed > 0 && " · " + printed + " à réimprimer"}
+      {formatContracts(contracts.size)} · Tous les exercices
     </div>}
     <div className="spelling-choices">
       {plans.map((plan, i) => <CorrectionChoice key={findingKey(plan.finding)} plan={plan}
@@ -191,13 +190,13 @@ export default function SpellingPage() {
     return () => window.clearTimeout(timer);
   }, [saved]);
 
-  async function open(findings: Finding[]) {
+  async function open(findings: Finding[], source: "row" | "selection") {
     if (!user || busy || !findings.length || !findings.every(mayApply)) return;
     setError("");
     setSaved(0);
     setBusy(true);
     try {
-      const previews = await prepareSpelling(user, findings);
+      const previews = await prepareSpelling(user, findings, source);
       if (previews.some(p => p.contracts.length + p.sealed + p.unverified !== p.finding.contracts ||
           (!p.finding.contracts && !p.references.length && !p.grid.length))) {
         await query.refetch();
@@ -239,14 +238,21 @@ export default function SpellingPage() {
         <span className="page-eyebrow">Paramètres</span>
         <h1 className="section-title">Orthographe</h1>
       </div>
-      {selection.length > 0 ? <div className="spelling-selection">
-        <button type="button" className="btn" aria-label="Effacer la sélection" disabled={busy}
-          onClick={() => setSelected(new Set())}><X size={17} aria-hidden /></button>
-        <button type="button" className="btn btn-primary" disabled={busy}
-          onClick={() => void open(selection)}>Appliquer ({selection.length})</button>
-      </div> : saved > 0 ? <span className="spelling-saved" role="status"><Check size={16} aria-hidden />
-        {saved === 1 ? "Correction appliquée" : saved + " corrections appliquées"}</span>
-        : report && <span className="spelling-total">{formatContracts(report.total)} · Tous les exercices</span>}
+      <div className="spelling-header-actions">
+        {!selection.length && (saved > 0 ? <span className="spelling-saved" role="status"><Check size={16} aria-hidden />
+          {saved === 1 ? "Correction appliquée" : saved + " corrections appliquées"}</span>
+          : report && <span className="spelling-total">{formatContracts(report.total)} · Tous les exercices</span>)}
+        <a className="btn btn-outline" href="https://contribution-fusion-affectations.ientier04.chatgpt.site/"
+          target="_blank" rel="noopener noreferrer">
+          Fusion des affectations <ExternalLink size={15} aria-hidden />
+        </a>
+        {selection.length > 0 && <div className="spelling-selection">
+          <button type="button" className="btn" aria-label="Effacer la sélection" disabled={busy}
+            onClick={() => setSelected(new Set())}><X size={17} aria-hidden /></button>
+          <button type="button" className="btn btn-primary" disabled={busy}
+            onClick={() => void open(selection, "selection")}>Appliquer ({selection.length})</button>
+        </div>}
+      </div>
     </header>
     {plans.length > 0 && !isLocked && plans[0].actorId === user?.id && plans[0].workspaceId === workspaceId &&
       <CorrectionDialog plans={plans} busy={busy} error={error} onConfirm={confirm}
@@ -279,7 +285,7 @@ export default function SpellingPage() {
               {actions && <th className="spelling-action" aria-label="Action" />}</tr></thead>
             <tbody>{results.map(finding => <SpellingRow key={findingKey(finding)} finding={finding}
               checked={selected.has(findingKey(finding)) && mayApply(finding)} onSelect={add => toggle([finding], add)}
-              actions={actions} busy={busy} onApply={mayApply(finding) ? () => void open([finding]) : undefined} />)}</tbody>
+              actions={actions} busy={busy} onApply={mayApply(finding) ? () => void open([finding], "row") : undefined} />)}</tbody>
           </table>
         </div> : <div role="status" className="spelling-empty">{search.trim() || kind !== "all"
           ? "Aucun résultat" : report.partial ? "Aucune proposition sur les données disponibles" : "Aucune faute repérée"}</div>}

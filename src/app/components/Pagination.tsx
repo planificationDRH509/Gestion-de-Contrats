@@ -77,6 +77,13 @@ export function PaginationShortcut(props: PaginationProps) {
     const panel = document.getElementById(id)!;
     const focusTarget = keyboard.current ? panel.querySelector("select") : panel;
     focusTarget?.focus({ preventScroll: true });
+
+    const onPointerDown = (event: PointerEvent) => {
+      const path = event.composedPath();
+      if (!path.includes(panel) && !path.includes(anchor)) setAnchor(null);
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    return () => document.removeEventListener("pointerdown", onPointerDown, true);
   }, [anchor, id]);
 
   useLayoutEffect(() => {
@@ -103,6 +110,7 @@ export function PaginationShortcut(props: PaginationProps) {
         keyboard.current = event.detail === 0;
         setAnchor(anchor ? null : event.currentTarget);
       }} />
+    <ChevronDown className="pagination-chevron" size={12} strokeWidth={2.25} aria-hidden />
     {anchor && <FloatingOverlay anchor={anchor} id={id} className="pagination-popover no-print"
       role="dialog" tabIndex={-1} aria-label="Pagination rapide" onKeyDown={event => {
         if (event.key === "Escape") {

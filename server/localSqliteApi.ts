@@ -1611,6 +1611,7 @@ async function handleSpellingCorrection(req: IncomingMessage, res: ServerRespons
       FROM contrat c LEFT JOIN contract_list_members m ON m.contract_id = c.id_contrat
       LEFT JOIN contract_lists l ON l.id = m.list_id
       WHERE c.id_contrat = ? AND c.workspace_id = ? AND c.deleted_at IS NULL`);
+    const bulk = body.bulk === true || corrections.length > 1 || targets.size > 1;
     const edits = Array.from(targets, ([id, target]) => {
       const row = read.get(id, workspaceId);
       if (!row || row.updated_at !== target.updatedAt) throw new HttpError(409, "Un contrat a changé. Actualisez les propositions.");
@@ -1625,7 +1626,7 @@ async function handleSpellingCorrection(req: IncomingMessage, res: ServerRespons
         }
         changes.push({ field, previousValue, newValue: replacement.after });
       }
-      const nextStatus = row.status === "imprime" ? "correction" : asString(row.status);
+      const nextStatus = !bulk && row.status === "imprime" ? "correction" : asString(row.status);
       if (nextStatus !== row.status) changes.push({ field: "status", previousValue: "imprime", newValue: nextStatus });
       const contractHistory = parseHistory(asNullableString(row.historique_saisie));
       appendHistoryEntry(contractHistory, actor, "modification", changes, timestamp);

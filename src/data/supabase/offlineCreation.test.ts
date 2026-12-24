@@ -383,6 +383,35 @@ describe("offline contract creation and replay", () => {
 });
 
 describe("offline status changes", () => {
+  it("synchronizes bulk spelling without overwriting the contract's current step", async () => {
+    vi.stubEnv("VITE_DATA_PROVIDER", "supabase");
+    try {
+      const { prepareSpelling, applySpelling } = await import("../../features/spelling/applySpelling");
+      const { readLocalSpelling } = await import("../../features/spelling/localSpelling");
+      const actor = { id: "agent", username: "agent", name: "Agent", role: "agent" as const, workspaceId: input.workspaceId };
+      localStorage.setItem("contribution_auth", JSON.stringify(actor));
+      const row = { ...contractRow("spelling"), titre: "Medecin", lieu_affectation: "Hopital de Léon", status: "imprime" };
+      mock.from.mockReturnValue(reply(row));
+      await createSupabaseProvider().contracts.getById("spelling");
+      online(false);
+      const { findings } = await readLocalSpelling(actor.workspaceId);
+      const plans = await prepareSpelling(actor, findings.filter(f => ["Medecin", "Hopital de Léon"].includes(f.original)));
+      expect(plans).toHaveLength(2);
+      await applySpelling(actor, plans.map(plan => ({ plan, selection: { contracts: true, references: false, grid: false } })));
+      expect(loadDb().contracts.find(c => c.id === "spelling")?.status).toBe("imprime");
+
+      const signed = { ...row, status: "signe" };
+      const update = reply({ ...signed, titre: "Médecin", lieu_affectation: "Hôpital de Léon" });
+      mock.from.mockReset().mockReturnValueOnce(reply(signed)).mockReturnValueOnce(update);
+      online(true);
+      await syncSupabaseOutbox();
+      expect(update.update).toHaveBeenCalledWith(expect.objectContaining({ titre: "Médecin", lieu_affectation: "Hôpital de Léon" }));
+      expect(update.update.mock.calls[0][0]).not.toHaveProperty("status");
+      expect(loadDb().contracts.find(c => c.id === "spelling")?.status).toBe("signe");
+      expect(getPendingOutbox()).toEqual([]);
+    } finally { vi.unstubAllEnvs(); }
+  });
+
   it("treats a legacy partial print as printed and synchronizes correction with the edit", async () => {
     const provider = createSupabaseProvider();
     const row = { ...contractRow("legacy"), status: "impression_partiel" };
