@@ -1,4 +1,6 @@
 import { clearNavigation, navigationScope } from "../../lib/navigationState";
+import { withBrowserLock } from "../../lib/browserLock";
+import { isServiceRestriction } from "../../data/local/syncFailures";
 import React, { createContext, useContext, useEffect, useMemo, useState, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { getDefaultWorkspace, listLocalWorkspaces } from "../../data/local/workspaces";
@@ -13,13 +15,17 @@ import {
 import { clearPrivateTaskOfflineData, preparePrivateTaskSession } from "../tasks/privateTaskOffline";
 import {
   clearOfflineUnlockCredential,
+  forgetOfflineSession,
+  forgetRejectedSession,
   isNetworkAuthenticationError,
+  parkOfflineSession,
+  resumeOfflineSession,
   saveOfflineUnlockCredential,
   verifyOfflineUnlockCredential
 } from "./offlineUnlock";
 
 import { authenticatePassword } from "./passwordAuthentication";
-import { ACCOUNT_SUSPENDED_MESSAGE, LOCKOUT_CHANGED_EVENT, readAccountLockout,
+import { ACCOUNT_SUSPENDED_MESSAGE, LOCKOUT_CHANGED_EVENT, clearLockoutSession, readAccountLockout,
   pendingAccountSuspensions, recordPasswordFailure, recordOfflineSuccess, recordOnlineSuccess, recordServerSuspension } from "./accountLockout";
 
 export type AuthUser = {
@@ -35,6 +41,8 @@ export type AuthUser = {
 type AuthContextValue = {
   user: AuthUser | null;
   isLocked: boolean;
+  manuallyLocked: boolean;
+  lock: () => void;
   retryService: () => Promise<void>;
   login: (username: string, password: string) => Promise<boolean>;
   unlock: (password: string) => Promise<{ success: boolean; error?: string }>;
@@ -52,6 +60,7 @@ type AuthContextValue = {
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 const AUTH_KEY = "contribution_auth";
+const MANUAL_LOCK_KEY = "contribution_manual_lock";
 const LAST_ACTIVITY_KEY = "contribution_last_activity";
 export const SESSION_INACTIVITY_MS = 15 * 60 * 1000;
 
@@ -138,13 +147,29 @@ export function AuthProvider({ children, database, storageReady = true }: {
     const lastActivityAt = loadLastActivityAt();
     const session = loadStoredAuthSession();
     return Boolean(
-      session && (readAccountLockout(session.id).suspended || !session.taskSessionToken ||
+      session && (localStorage.getItem(MANUAL_LOCK_KEY) === session.id || readAccountLockout(session.id).suspended || !session.taskSessionToken ||
         (lastActivityAt && hasSessionInactivityExpired(lastActivityAt)))
     );
   });
   const queryClient = useQueryClient();
   const unlocking = useRef(false);
   const retryService = useRef<() => Promise<void>>(async () => {});
+
+  useEffect(() => {
+    if (!user) return;
+    const onSessionChange = (event: StorageEvent) => {
+      if (event.key === MANUAL_LOCK_KEY && event.newValue === user.id) setIsLocked(true);
+      if (event.key !== AUTH_KEY && event.key !== null) return;
+      const current = loadStoredAuthSession();
+      if (!current || current.id !== user.id || current.taskSessionToken !== user.taskSessionToken) {
+        setUser(null);
+        setIsLocked(false);
+        queryClient.clear();
+      }
+    };
+    window.addEventListener("storage", onSessionChange);
+    return () => window.removeEventListener("storage", onSessionChange);
+  }, [user, queryClient]);
 
   useEffect(() => {
     if (!storageReady) return;
@@ -239,8 +264,10 @@ export function AuthProvider({ children, database, storageReady = true }: {
         .eq("id", user.id);
       if (probe) query.setHeader(PROBE_HEADER, "1");
       const { data, error } = await query.maybeSingle();
-      if (!active || error) return false;
+      if (!active || error || loadStoredAuthSession()?.taskSessionToken !== user.taskSessionToken) return false;
       if (!data || data.is_suspended) {
+        forgetOfflineSession();
+        localStorage.removeItem(MANUAL_LOCK_KEY);
         clearOfflineUnlockCredential(user.id);
         saveSession(null);
         saveLastActivityAt(null);
@@ -282,23 +309,52 @@ export function AuthProvider({ children, database, storageReady = true }: {
     () => ({
       user,
       isLocked,
+      manuallyLocked: Boolean(isLocked && user && localStorage.getItem(MANUAL_LOCK_KEY) === user.id),
+      lock: () => {
+        if (!user) return;
+        setIsLocked(true);
+        localStorage.setItem(MANUAL_LOCK_KEY, user.id);
+      },
       retryService: () => retryService.current(),
-      login: async (username: string, password: string) => {
+      login: (username: string, password: string) => withBrowserLock("account-session", async () => {
         if (database) await database;
-        if (!navigator.onLine) throw new Error("Une connexion Internet est requise.");
+        const signInLocally = async () => {
+          if (loadStoredAuthSession()) return false;
+          const previous = await resumeOfflineSession(username, password);
+          if (!previous) return false;
+          localStorage.setItem(AUTH_KEY, JSON.stringify(previous));
+          forgetOfflineSession();
+          localStorage.removeItem(MANUAL_LOCK_KEY);
+          saveLastActivityAt(Date.now());
+          setUser(previous);
+          setIsLocked(false);
+          return true;
+        };
+        if (!navigator.onLine) return signInLocally();
         const supabase = getSupabaseClient();
         const result = await supabase.rpc("login_app_user", {
           p_username: username,
           p_password: password
         });
-        if (result.error && isSupabaseRestricted()) throw new Error("Une connexion Internet est requise.");
         const data = result.data as {
           id: string; username: string; full_name: string; role: string;
           workspaces: string[]; taskSessionToken: string; error?: string;
         } | null;
 
-        if (data?.error === "APP_ACCOUNT_SUSPENDED") throw new Error(ACCOUNT_SUSPENDED_MESSAGE);
-        if (result.error || !data || typeof data.taskSessionToken !== "string") {
+        const refusal = data?.error ?? result.error?.message ?? "";
+        if (/APP_ACCOUNT_SUSPENDED|TASK_SESSION_INVALID_CREDENTIALS/.test(refusal) ||
+            result.status === 401 || result.status === 403) {
+          await forgetRejectedSession(username);
+          if (/APP_ACCOUNT_SUSPENDED/.test(refusal)) throw new Error(ACCOUNT_SUSPENDED_MESSAGE);
+          return false;
+        }
+        // Only a quota block or a missing network response permits local sign-in.
+        if (result.status === 402 || result.status === 0 && result.error &&
+            (isServiceRestriction(result.error) || isNetworkAuthenticationError(result.error) && !/HTTP \d+/.test(refusal))) {
+          return signInLocally();
+        }
+        if (result.error || data?.error || !data || typeof data.taskSessionToken !== "string") {
+          if (!result.error) await forgetRejectedSession(username);
           return false;
         }
 
@@ -320,6 +376,8 @@ export function AuthProvider({ children, database, storageReady = true }: {
         if (!recordOnlineSuccess(sessionUser.id, data.taskSessionToken)) throw new Error(ACCOUNT_SUSPENDED_MESSAGE);
         const previous = loadStoredAuthSession();
         if (previous?.id === sessionUser.id && previous.taskSessionToken) await preparePrivateTaskSession(previous.id, previous.taskSessionToken);
+        forgetOfflineSession();
+        localStorage.removeItem(MANUAL_LOCK_KEY);
         setUser(sessionUser);
         saveSession(sessionUser);
         resumeAfterLogin();
@@ -327,7 +385,7 @@ export function AuthProvider({ children, database, storageReady = true }: {
         saveLastActivityAt(Date.now());
         setIsLocked(false);
         return true;
-      },
+      }),
       unlock: async (password: string) => {
         if (unlocking.current) return { success: false, error: "Vérification en cours." };
         unlocking.current = true;
@@ -347,6 +405,7 @@ export function AuthProvider({ children, database, storageReady = true }: {
             : null;
 
           const unlockLocally = async () => {
+            if (loadStoredAuthSession()?.taskSessionToken !== user.taskSessionToken) return { success: false, error: "Votre session a expiré." };
             if (readAccountLockout(user.id).suspended) return { success: false, error: ACCOUNT_SUSPENDED_MESSAGE };
             if (!user.taskSessionToken) return { success: false, error: "Une connexion Internet est requise." };
             if (localMatches === null) {
@@ -360,6 +419,7 @@ export function AuthProvider({ children, database, storageReady = true }: {
               return { success: false as const, error: state.suspended ? ACCOUNT_SUSPENDED_MESSAGE : "Mot de passe incorrect." };
             }
             if (!recordOfflineSuccess(user.id)) return { success: false, error: ACCOUNT_SUSPENDED_MESSAGE };
+            localStorage.removeItem(MANUAL_LOCK_KEY);
             saveLastActivityAt(Date.now());
             setIsLocked(false);
             return { success: true as const };
@@ -407,6 +467,7 @@ export function AuthProvider({ children, database, storageReady = true }: {
           setUser(nextUser);
           saveSession(nextUser);
           await saveOfflineUnlockCredential(user.id, password);
+          localStorage.removeItem(MANUAL_LOCK_KEY);
           saveLastActivityAt(Date.now());
           setIsLocked(false);
           return { success: true };
@@ -539,8 +600,44 @@ export function AuthProvider({ children, database, storageReady = true }: {
         await queryClient.invalidateQueries({ queryKey: ["task_recipients", user.id] });
         return { success: true };
       },
-      logout: async () => {
-        if (user?.taskSessionToken) {
+      logout: () => withBrowserLock("account-session", async () => {
+        const current = loadStoredAuthSession();
+        if (!user || current?.id !== user.id || current.taskSessionToken !== user.taskSessionToken) return;
+        forgetOfflineSession();
+        const offline = !navigator.onLine || isSupabaseRestricted();
+        let parked = false;
+        if (offline) {
+          // Finish the local save before showing the login form. The user
+          // may close the tab immediately after signing out.
+          try { parked = await parkOfflineSession(user); }
+          catch (error) { console.warn("Offline sign-in could not be prepared:", error); }
+        }
+        localStorage.removeItem(MANUAL_LOCK_KEY);
+        setUser(null);
+        saveSession(null);
+        saveLastActivityAt(null);
+        setIsLocked(false);
+        queryClient.removeQueries({ queryKey: ["private_tasks"] });
+        queryClient.removeQueries({ queryKey: ["task_recipients"] });
+        clearNavigation(navigationScope(user.workspaceId, user.id));
+        try {
+          if (!offline && user.taskSessionToken) {
+            const result = await getSupabaseClient().rpc("revoke_task_session", {
+              p_session_token: user.taskSessionToken
+            });
+            // A quota reply can first arrive on sign-out. Never restore a
+            // revoked session or assume a timed-out revocation did not commit.
+            if (result?.status === 402 || result?.status === 0 && isServiceRestriction(result.error)) {
+              parked = await parkOfflineSession(user);
+            }
+          }
+        } catch (error) {
+          console.warn("Offline sign-in could not be prepared:", error);
+        } finally {
+          clearOfflineUnlockCredential(user.id);
+          clearLockoutSession(user.id);
+        }
+        if (!parked && user.taskSessionToken) {
           try {
             await clearPrivateTaskOfflineData(user.id, user.taskSessionToken);
           } catch (error) {
@@ -548,22 +645,7 @@ export function AuthProvider({ children, database, storageReady = true }: {
             console.warn("Private task cache could not be cleared:", error);
           }
         }
-        if (user?.taskSessionToken) {
-          void getSupabaseClient().rpc("revoke_task_session", {
-            p_session_token: user.taskSessionToken
-          });
-        }
-        queryClient.removeQueries({ queryKey: ["private_tasks"] });
-        queryClient.removeQueries({ queryKey: ["task_recipients"] });
-        if (user?.id) {
-          clearOfflineUnlockCredential(user.id);
-          clearNavigation(navigationScope(user.workspaceId, user.id));
-        }
-        setUser(null);
-        saveSession(null);
-        saveLastActivityAt(null);
-        setIsLocked(false);
-      },
+      }),
       can: (permission: AppPermission) =>
         Boolean(user && hasPermission(user.role, permission))
     }),

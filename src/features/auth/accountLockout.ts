@@ -27,8 +27,9 @@ function write(userId: string, value: Lockout) {
 export function recordPasswordFailure(userId: string, token?: string, serverFailures = 0): Lockout {
   const current = readAccountLockout(userId);
   const failures = Math.min(PASSWORD_ATTEMPT_LIMIT, Math.max(current.failures + 1, serverFailures));
+  const pending = current.pending || failures >= PASSWORD_ATTEMPT_LIMIT;
   const next = { ...current, failures, suspended: current.suspended || failures >= PASSWORD_ATTEMPT_LIMIT,
-    pending: current.pending || failures >= PASSWORD_ATTEMPT_LIMIT, token: current.token ?? token };
+    pending, token: pending ? current.token ?? token : current.token };
   write(userId, next);
   return next;
 }
@@ -52,6 +53,11 @@ export function recordServerSuspension(userId: string) {
   write(userId, { ...readAccountLockout(userId), suspended: true });
 }
 
+export function clearLockoutSession(userId: string) {
+  const current = readAccountLockout(userId);
+  if (current.token && !current.pending) write(userId, { ...current, token: undefined });
+}
+
 export function pendingAccountSuspensions() {
   return Object.keys(localStorage).filter((key) => key.startsWith(PREFIX)).flatMap((key) => {
     const userId = key.slice(PREFIX.length);
@@ -62,5 +68,5 @@ export function pendingAccountSuspensions() {
 
 export function acknowledgeAccountSuspension(userId: string, token: string) {
   const current = readAccountLockout(userId);
-  if (current.token === token) write(userId, { ...current, pending: false });
+  if (current.token === token) write(userId, { ...current, pending: false, token: undefined });
 }

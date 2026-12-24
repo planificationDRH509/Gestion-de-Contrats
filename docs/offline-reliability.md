@@ -85,3 +85,9 @@ Une réponse HTTP 402 suspend les appels au projet et active l’état « Hors l
 La reprise des envois exige une session déverrouillée. Avant de renvoyer les opérations de l’espace, le navigateur relit la file persistée et en conserve une copie chiffrée dans IndexedDB. Il vérifie cette copie avant le premier envoi. Si cette étape échoue, la file reste en attente. Une autre interruption conserve les identifiants et les modifications non confirmées. Les écritures locales gardent leur ordre, les téléchargements reprennent depuis la dernière révision complète et les règles de fusion habituelles s’appliquent.
 
 La copie technique contient la dernière file de travail non vide au moment de la reprise. Elle se lit avec `readRecoveryCheckpoint(origin)` sur le même profil et ne doit jamais être renvoyée en bloc. Elle peut inclure des opérations déjà confirmées. Les tâches privées, les rapports et les restrictions gardent leurs stockages et mécanismes de reprise distincts. Effacer les données du site détruit aussi la copie locale et sa clé.
+
+### Se reconnecter pendant une coupure
+
+Lors d’une déconnexion sans réseau ou sous restriction HTTP 402, le navigateur ferme l’accès dans les onglets ouverts. Si le mot de passe a déjà été vérifié sur cet appareil et que le stockage est disponible, il conserve une seule session chiffrée avec son vérificateur local. Le dernier utilisateur peut saisir son identifiant et son mot de passe dans le formulaire habituel sur le même navigateur. Les huit tentatives et les suspensions restent applicables. La reconnexion locale conserve les opérations en attente et la pause des échanges avec Supabase.
+
+Une déconnexion en ligne qui révoque la session, un refus d’accès du serveur pour ce compte ou la connexion d’un autre utilisateur suppriment cette possibilité. Le bouton « Verrouiller la session » demande le mot de passe sans quitter le compte, y compris après rechargement.

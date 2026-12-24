@@ -8,6 +8,7 @@ import {
   isMissingRoleColumn
 } from "../auth/usersApi";
 import { useAuth } from "../auth/auth";
+import { recordServerSuspension } from "../auth/accountLockout";
 import {
   APP_ROLES,
   APP_ROLE_LABELS,
@@ -192,7 +193,10 @@ export function UserManagementPage() {
       if (data !== true) throw new Error("Impossible de modifier le compte.");
       setUsers((current) => current.map((item) => item.id === target.id
         ? { ...item, isSuspended: !target.isSuspended } : item));
-      if (target.id === user.id && !target.isSuspended) await logout();
+      if (target.id === user.id && !target.isSuspended) {
+        recordServerSuspension(user.id);
+        await logout();
+      }
     } catch (error) {
       setMessage({ type: "error", text: getAppUserCreationErrorMessage(error) });
     } finally {

@@ -150,6 +150,7 @@ function NavItem({ to, icon, label, shortLabel, collapsed, end }: { to: string, 
 }
 
 function SidebarFooter({ user, collapsed, mode, isOnline, isLocked, syncState, onSync, onLogout }: { user: AuthUser, collapsed: boolean, mode: string, isOnline: boolean, isLocked: boolean, syncState: SupabaseSyncState, onSync: () => void, onLogout: () => void }) {
+  const { lock } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
   const [showSyncing, setShowSyncing] = useState(false);
   const [issuesOpen, setIssuesOpen] = useState(false);
@@ -247,7 +248,7 @@ function SidebarFooter({ user, collapsed, mode, isOnline, isLocked, syncState, o
                 <span className="material-symbols-rounded">sync_alt</span>
                 Changer d'utilisateur
               </button>
-              <button className="dropdown-item" type="button" onClick={() => { setMenuOpen(false); onLogout(); }}>
+              <button className="dropdown-item" type="button" onClick={() => { setMenuOpen(false); lock(); }}>
                 <span className="material-symbols-rounded">lock</span>
                 Verrouiller la session
               </button>

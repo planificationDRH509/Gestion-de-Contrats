@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useAuth } from "./auth";
 
 export function SessionLockScreen() {
-  const { user, unlock, logout } = useAuth();
+  const { user, unlock, logout, manuallyLocked } = useAuth();
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -42,7 +42,7 @@ export function SessionLockScreen() {
         </div>
         <span className="page-eyebrow">Session verrouillée</span>
         <h1 id="session-lock-title">Bon retour, {user?.name ?? "utilisateur"}</h1>
-        <p>Votre session a été verrouillée après 15 minutes d’inactivité.</p>
+        {!manuallyLocked && <p>Votre session a été verrouillée après 15 minutes d’inactivité.</p>}
 
         <form onSubmit={handleSubmit} className="session-lock-form">
           <label className="field" htmlFor="session-unlock-password">
