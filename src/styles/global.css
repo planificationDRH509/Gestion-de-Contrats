@@ -9661,6 +9661,8 @@ body,
   /* Base the breakpoints on the full row, even when the search field narrows. */
   --toolbar-inset: 9px;
   top: 10px;
+  flex-direction: row;
+  justify-content: center;
   min-height: 0;
   padding: 0 var(--toolbar-inset);
   border: 0;
@@ -9684,12 +9686,20 @@ body,
   pointer-events: auto;
 }
 
-.app-shell:not(.mobile-reader) .contracts-filter-toolbar {
+.mobile-reader .contracts-toolbar-frame { display: contents; }
+
+/* Blur only the card text behind the translucent toolbar, inside its rounded edges. */
+.app-shell:not(.mobile-reader) .contracts-toolbar-frame {
   --full-width: calc(100% + 2 * var(--toolbar-inset));
   align-self: center;
+  margin-inline: calc(-1 * var(--toolbar-inset));
+  flex-grow: 1;
   width: max-content;
-  min-width: var(--full-width);
+  min-width: min(var(--full-width), 590px);
   max-width: var(--full-width);
+  border-radius: 12px;
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
 }
 
 /* Reserve a readable search field alongside the actual buttons and filters. */
@@ -9699,33 +9709,29 @@ body,
 }
 
 /* Keep the sticky offset and the list stable while the toolbar contracts. */
-.contracts-page-header[data-size="compact"] .contracts-filter-toolbar {
-  min-width: min(var(--full-width), 590px);
-  padding-block: 4px;
+.contracts-page-header[data-size="compact"] .contracts-toolbar-frame {
+  flex-grow: 0;
   margin-block: 4px;
-  opacity: .9;
+}
+
+.contracts-page-header[data-size="compact"] .contracts-filter-toolbar {
+  padding-block: 4px;
+}
+
+.contracts-page-header[data-size="compact"] .contracts-filter-toolbar:not(:hover, :focus-within) {
+  opacity: .8;
 }
 
 @media screen and (prefers-reduced-motion: no-preference) {
+  .contracts-page-header[data-size] .contracts-toolbar-frame {
+    --settle: .38s cubic-bezier(.22, .8, .32, 1.22);
+    transition: flex-grow .34s cubic-bezier(.22, .75, .25, 1), margin-block var(--settle);
+  }
   .contracts-page-header[data-size] .contracts-filter-toolbar {
-    --settle: .26s cubic-bezier(.2, .8, .3, 1.35);
-    transition: min-width .22s ease-in-out, padding-block var(--settle), margin-block var(--settle), opacity .18s ease-out;
-    animation: contracts-toolbar-expand .38s ease-in-out;
+    transition: padding-block var(--settle), opacity .18s ease-out;
   }
-  .contracts-page-header[data-size="compact"] .contracts-filter-toolbar {
-    animation-name: contracts-toolbar-shrink;
-  }
-  .contracts-page-header:has([aria-haspopup][aria-expanded="true"]) .contracts-filter-toolbar {
+  .contracts-page-header:has([aria-haspopup][aria-expanded="true"]) :is(.contracts-toolbar-frame, .contracts-filter-toolbar) {
     transition: none;
-    animation-duration: 0s;
-  }
-  @keyframes contracts-toolbar-shrink {
-    45% { scale: .985 1; }
-    76% { scale: 1.003 1; }
-  }
-  @keyframes contracts-toolbar-expand {
-    60% { scale: 1.012 1; }
-    84% { scale: .998 1; }
   }
 }
 

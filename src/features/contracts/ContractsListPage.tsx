@@ -245,7 +245,7 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
       // Ignore small trackpad reversals without re-rendering the list.
       if (top > 32 && Math.abs(top - lastTop) < 6) return;
       if (top <= 32 || top < lastTop) expandToolbar();
-      else if (header.dataset.size !== "compact" && !header.matches(':hover, :has(:focus-visible, [aria-haspopup][aria-expanded="true"])')) {
+      else if (header.dataset.size !== "compact" && !header.matches(':focus-within, :has([aria-haspopup][aria-expanded="true"])')) {
         header.dataset.size = "compact";
       }
       lastTop = top;
@@ -1524,7 +1524,20 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
       {cardEdit.guard}
       {listsQuery.isError && <p className="list-notice" role="status">Lots non actualisés : {listError(listsQuery.error)} <button className="btn btn-outline" onClick={() => void listsQuery.refetch()}>Réessayer</button></p>}
       <header ref={headerRef} className="section-header contracts-page-header"
-        onPointerEnter={expandToolbar} onPointerDown={expandToolbar} onFocus={expandToolbar}>
+        onFocus={event => {
+          // Keep a pressed button under the pointer until its click is dispatched.
+          if (!event.target.matches("button:active")) expandToolbar();
+        }}
+        onBlur={event => {
+          const header = event.currentTarget;
+          if (isMobile || header.contains(event.relatedTarget) ||
+              header.querySelector('button:active, [aria-haspopup][aria-expanded="true"]')) return;
+          if ((header.closest(".main")?.scrollTop ?? 0) > 0) header.dataset.size = "compact";
+        }}
+        onClickCapture={event => {
+          if (event.currentTarget.matches(":focus-within")) expandToolbar();
+        }}>
+        <div className="contracts-toolbar-frame">
         <div className="toolbar-unified contracts-filter-toolbar">
           <div className={`contracts-controls-row${showingSelection ? " selection-only" : ""}`}>
             <div className={isMobile ? "mobile-contract-scope" : "view-switch-unified"} role="group" aria-label="Vue des contrats">
@@ -1833,6 +1846,7 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
               </div>
             )}
           </>}
+        </div>
         </div>
       </header>
 

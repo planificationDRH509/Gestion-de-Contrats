@@ -110,6 +110,9 @@ test('les majuscules superflues sont signalées en préservant le niveau et les 
   await page.goto('http://127.0.0.1:5179/app/contrats');
   const card = page.locator('.contracts-row').filter({ hasText: 'TEST4' });
   await expect(card.locator('.contract-spelling-error')).toHaveText(['Protocole', 'Santé']);
+  // Le défilement ferme l’éditeur. Afficher la carte avant de cliquer sur le mot.
+  await card.scrollIntoViewIfNeeded();
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   for (const [word, name, expected] of [
     ['Protocole', 'Poste', 'Agent de protocole II'],
     ['Santé', 'Affectation', 'Centre de santé de Bas-Fond Philomène']

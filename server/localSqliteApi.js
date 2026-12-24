@@ -80,7 +80,7 @@ import { randomInt, randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { migrateSalaryText } from "./salaryTextMigration";
 import { initializeContractLists, readContractLists, mutateContractList } from "./contractLists";
-import { validateInstitution } from "../src/lib/institutions";
+import { normalizeInstitution, validateInstitution } from "../src/lib/institutions";
 function readContractDuration(value) {
     try {
         assertContractDuration(value);
@@ -1209,6 +1209,138 @@ function saveCardIdentity(db, body, current, operator, at) {
     }
     return changes;
 }
+function handleSpellingCorrection(req, res, db) {
+    return __awaiter(this, void 0, void 0, function () {
+        var actor, body, workspaceId, corrections, targets, references, _i, corrections_1, correction, _a, field, original, proposed, selected, referenceIds, before, after, type, _b, selected_1, item, id, updatedAt, target, _c, referenceIds_1, id, timestamp_1, read_1, edits, entries, names, matched, _d, entries_1, entry, patch, current, label, key, update, _e, edits_1, edit, rename_1;
+        var _f, _g, _h;
+        return __generator(this, function (_j) {
+            switch (_j.label) {
+                case 0:
+                    actor = operatorFromRequest(req);
+                    if (!actor.id || !["admin", "agent", "controller"].includes((_f = actor.role) !== null && _f !== void 0 ? _f : "")) {
+                        throw new HttpError(403, "Modification non autorisée.");
+                    }
+                    return [4 /*yield*/, parseBody(req)];
+                case 1:
+                    body = _j.sent();
+                    workspaceId = body.workspaceId;
+                    corrections = body.corrections === undefined ? [body] : body.corrections;
+                    if (typeof workspaceId !== "string" || !workspaceId.trim() || !Array.isArray(corrections) || !corrections.length) {
+                        throw new HttpError(400, "Sélection de corrections invalide.");
+                    }
+                    targets = new Map();
+                    references = new Map();
+                    for (_i = 0, corrections_1 = corrections; _i < corrections_1.length; _i++) {
+                        correction = corrections_1[_i];
+                        _a = correction !== null && correction !== void 0 ? correction : {}, field = _a.field, original = _a.original, proposed = _a.proposed, selected = _a.contracts, referenceIds = _a.referenceIds;
+                        if ((field !== "position" && field !== "assignment") || !asString(original).trim() || !asString(proposed).trim() ||
+                            !Array.isArray(selected) || !Array.isArray(referenceIds) || (!selected.length && !referenceIds.length)) {
+                            throw new HttpError(400, "Sélection ou correction invalide.");
+                        }
+                        if (referenceIds.length && actor.role !== "admin") {
+                            throw new HttpError(403, "Modification du catalogue réservée aux administrateurs.");
+                        }
+                        before = asString(original).normalize("NFC");
+                        after = asString(proposed).trim().normalize("NFC");
+                        type = field === "position" ? "position" : "institution";
+                        if (before === after || (type === "institution" && referenceIds.length && after.length > 250)) {
+                            throw new HttpError(400, "Correction invalide.");
+                        }
+                        for (_b = 0, selected_1 = selected; _b < selected_1.length; _b++) {
+                            item = selected_1[_b];
+                            id = asString(item === null || item === void 0 ? void 0 : item.id);
+                            updatedAt = asString(item === null || item === void 0 ? void 0 : item.updatedAt);
+                            target = (_g = targets.get(id)) !== null && _g !== void 0 ? _g : { updatedAt: updatedAt };
+                            if (!id.trim() || !updatedAt || target[field])
+                                throw new HttpError(400, "Sélection de contrats invalide.");
+                            if (target.updatedAt !== updatedAt)
+                                throw new HttpError(409, "Un contrat a changé. Actualisez les propositions.");
+                            target[field] = { before: before, after: after };
+                            targets.set(id, target);
+                        }
+                        for (_c = 0, referenceIds_1 = referenceIds; _c < referenceIds_1.length; _c++) {
+                            id = referenceIds_1[_c];
+                            if (!asString(id).trim() || references.has(id))
+                                throw new HttpError(400, "Sélection de références invalide.");
+                            references.set(id, { type: type, before: before, after: after });
+                        }
+                    }
+                    db.exec("BEGIN IMMEDIATE");
+                    try {
+                        timestamp_1 = nowIso();
+                        read_1 = db.prepare("SELECT c.titre AS position, c.lieu_affectation AS assignment, c.updated_at,\n        c.status, c.historique_saisie, l.sealed_at\n      FROM contrat c LEFT JOIN contract_list_members m ON m.contract_id = c.id_contrat\n      LEFT JOIN contract_lists l ON l.id = m.list_id\n      WHERE c.id_contrat = ? AND c.workspace_id = ? AND c.deleted_at IS NULL");
+                        edits = Array.from(targets, function (_a) {
+                            var _b, _c, _d, _e;
+                            var id = _a[0], target = _a[1];
+                            var row = read_1.get(id, workspaceId);
+                            if (!row || row.updated_at !== target.updatedAt)
+                                throw new HttpError(409, "Un contrat a changé. Actualisez les propositions.");
+                            if (row.sealed_at != null)
+                                throw new HttpError(409, "Un contrat appartient à un lot scellé.");
+                            var changes = [];
+                            for (var _i = 0, _f = ["position", "assignment"]; _i < _f.length; _i++) {
+                                var field = _f[_i];
+                                var replacement = target[field];
+                                if (!replacement)
+                                    continue;
+                                var previousValue = asString(row[field]);
+                                if (previousValue.normalize("NFC") !== replacement.before) {
+                                    throw new HttpError(409, "Un contrat a changé. Actualisez les propositions.");
+                                }
+                                changes.push({ field: field, previousValue: previousValue, newValue: replacement.after });
+                            }
+                            var nextStatus = row.status === "imprime" ? "correction" : asString(row.status);
+                            if (nextStatus !== row.status)
+                                changes.push({ field: "status", previousValue: "imprime", newValue: nextStatus });
+                            var contractHistory = parseHistory(asNullableString(row.historique_saisie));
+                            appendHistoryEntry(contractHistory, actor, "modification", changes, timestamp_1);
+                            return { id: id, position: (_c = (_b = target.position) === null || _b === void 0 ? void 0 : _b.after) !== null && _c !== void 0 ? _c : row.position, assignment: (_e = (_d = target.assignment) === null || _d === void 0 ? void 0 : _d.after) !== null && _e !== void 0 ? _e : row.assignment, nextStatus: nextStatus, audit: JSON.stringify(contractHistory) };
+                        });
+                        // Compare the final catalogue, including collisions between selected proposals.
+                        if (references.size) {
+                            entries = db.prepare("SELECT id, type, label FROM autocompletion WHERE workspace_id = ? AND type IN ('institution','position')")
+                                .all(workspaceId);
+                            names = new Map();
+                            matched = 0;
+                            for (_d = 0, entries_1 = entries; _d < entries_1.length; _d++) {
+                                entry = entries_1[_d];
+                                patch = references.get(asString(entry.id));
+                                current = asString(entry.label).normalize("NFC");
+                                if (patch) {
+                                    if (entry.type !== patch.type || current !== patch.before) {
+                                        throw new HttpError(409, "Le catalogue a changé. Actualisez les propositions.");
+                                    }
+                                    matched++;
+                                }
+                                label = (_h = patch === null || patch === void 0 ? void 0 : patch.after) !== null && _h !== void 0 ? _h : current;
+                                key = entry.type === "institution" ? "i:" + normalizeInstitution(label) : "p:" + label;
+                                if (names.has(key) && (patch || names.get(key))) {
+                                    throw new HttpError(409, entry.type === "institution" ? "Cette institution existe déjà." : "Cette fonction existe déjà.");
+                                }
+                                names.set(key, !!patch);
+                            }
+                            if (matched !== references.size)
+                                throw new HttpError(409, "Le catalogue a changé. Actualisez les propositions.");
+                        }
+                        update = db.prepare("UPDATE contrat SET titre = ?, lieu_affectation = ?, status = ?, historique_saisie = ?, updated_at = ?\n      WHERE id_contrat = ? AND workspace_id = ? AND deleted_at IS NULL");
+                        for (_e = 0, edits_1 = edits; _e < edits_1.length; _e++) {
+                            edit = edits_1[_e];
+                            update.run(edit.position, edit.assignment, edit.nextStatus, edit.audit, timestamp_1, edit.id, workspaceId);
+                        }
+                        rename_1 = db.prepare("UPDATE autocompletion SET label = ?, version = version + 1, updated_at = ?\n      WHERE id = ? AND workspace_id = ? AND type = ?");
+                        references.forEach(function (patch, id) { return rename_1.run(patch.after, timestamp_1, id, workspaceId, patch.type); });
+                        db.exec("COMMIT");
+                    }
+                    catch (error) {
+                        db.exec("ROLLBACK");
+                        throw error;
+                    }
+                    sendJson(res, 200, { contracts: targets.size, references: references.size });
+                    return [2 /*return*/];
+            }
+        });
+    });
+}
 function handleApiRequest(req, res) {
     return __awaiter(this, void 0, void 0, function () {
         var db, method, url, pathname, input, input, dump, timestamp, filename, rows, body, id, workspaceId, rows, body, workspaceId, name_2, color, existing, timestamp, id, row, body, workspaceId, contractId, tagId, contract, tag, body, workspaceId, contractId, tagId, workspaceId, rows, body, workspaceId, nifs, ninus, params_1, filters, placeholders, placeholders, rows, body, workspaceId, existingId, nif, ninu, hasPhone, phone, gender, firstName, lastName, address, timestamp, byNif, byNinu, byExistingId, target, previousNif, nifOwner, saved, body, id, workspaceId, workspaceId, nif, ninu, row, applicantByIdMatch, nif, row, workspaceId, rows, body, workspaceId, name_3, parentId, existing, timestamp, id, created, body, id, workspaceId, timestamp, dossierDeletion, unassigned, dossierByIdMatch, id, row, id, body, workspaceId, current, nextNameRaw, nextName, duplicate, timestamp, updated, body, payload_1, workspaceId, page, pageSize, items, included_1, excluded_1, creators_1, q_1, targetDossier_1, dossierIds_1, tagIds_1, total, start, paged, body, workspaceId, ids, idSet_1, items, body, workspaceId, nif, identification, durationMonths, salaryNumber, position, assignment, status_2, timestamp, requestedFiscalYear, _a, id, fiscalYearLabel, fiscalYear, operator, history_2, createdRow, body, workspaceId, contractIds, timestamp, dossierId, operator, statement, updatedCount, _i, contractIds_1, contractId, current, previousDossierId, history_3, result, body, workspaceId, contractIds, status_3, timestamp, operator, statement, updatedCount, _b, contractIds_2, contractId, current, previousStatus, history_4, result, body, workspaceId, contractIds, durationMonths, timestamp, operator, statement, updatedCount, _c, contractIds_3, contractId, current, previousDuration, history_5, changes, status_4, result, body, id, workspaceId, timestamp, current, history_6, operator, body, id, workspaceId, contract, duplicate, timestamp, history_7, body, id, workspaceId, result, contractByIdMatch, id, row, id, body, current, nextNif, linkedIdentification, nextStatus, nextDuration, nextSalaryNumber, nextTitle, nextAssignment, nextDossierId, previousIdentifiers, nextIdentifiers, previousAlerts, nextAlerts, nextComment, nextCreatedAt, timestamp, operator, history_8, changes_1, addChange, nextFiscalYear, action, updatedRow, body, workspaceId, contractIds, timestamp, id, actor, body, workspaceId, id, result, actor, body, workspaceId, entry, rows, previous, label, prefix, timestamp, version, order, contracts, update, _d, contracts_1, contract, history_9, keywords, searchParams, workspaceId, rows, result_1, body, workspaceId_1, data, now_1, insertAuto_2, searchParams, nifParam, rawNif, nifFormatted, msppUrl, formData, msppRes, html, injectedStyle, err_1;
@@ -1242,6 +1374,9 @@ function handleApiRequest(req, res) {
                 case 2:
                     if (pathname === "".concat(API_PREFIX, "/restrictions")) {
                         return [2 /*return*/, handleRestrictions(req, res, db, url, method)];
+                    }
+                    if (pathname === "".concat(API_PREFIX, "/spelling") && method === "POST") {
+                        return [2 /*return*/, handleSpellingCorrection(req, res, db)];
                     }
                     if (!(pathname === "".concat(API_PREFIX, "/ministers"))) return [3 /*break*/, 4];
                     if (method === "GET") {

@@ -1,16 +1,18 @@
 .contract-groups,
+.contract-pinned-rows,
 .contract-group {
   min-width: 0;
   gap: inherit;
 }
 
+.contract-pinned-rows,
 .contract-group {
   display: grid;
   scroll-margin-top: calc(var(--contract-group-top, 0px) - 1px);
 }
 
 /* Keep the gap inside the section so the next heading pushes this one away. */
-.app-shell:not(.mobile-reader) .contract-group:not(:last-child) { padding-bottom: 12px; }
+.app-shell:not(.mobile-reader) :is(.contract-pinned-rows, .contract-group):not(:last-child) { padding-bottom: 12px; }
 .contract-group :is(.contracts-row, .contracts-row :focus) {
   scroll-margin-top: calc(var(--contract-group-top, 0px) + 44px);
 }

@@ -10,6 +10,7 @@ import "./contractGroups.css";
 
 const dateFormat = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "long", year: "numeric" });
 type Group = { label: string; start: number };
+type Section = Group | { label: null; start: number };
 
 function groupLabel(contract: Contract, sort: ContractSort) {
   if (sort === "name_asc" || sort === "name_desc") {
@@ -21,15 +22,15 @@ function groupLabel(contract: Contract, sort: ContractSort) {
   return Number.isNaN(date.getTime()) ? "—" : dateFormat.format(date);
 }
 
-// Keep the actual order, including separate runs of the same day/letter after pinned results.
-function groupStarts(items: Contract[], sort: ContractSort, offset = 0) {
-  const groups: Group[] = [];
-  if (sort === "nif_asc" || sort === "nif_desc") return groups;
+// Pins occupy rows for pagination but have no heading or menu entry.
+function groupStarts(items: Contract[], { sort, pinnedIds }: Props["params"], offset = 0) {
+  const sections: Section[] = [];
+  if (sort === "nif_asc" || sort === "nif_desc") return { sections, groups: [] };
   for (const [index, item] of items.entries()) {
-    const label = groupLabel(item, sort);
-    if (groups[groups.length - 1]?.label !== label) groups.push({ label, start: offset + index });
+    const label = pinnedIds?.includes(item.id) ? null : groupLabel(item, sort);
+    if (sections[sections.length - 1]?.label !== label) sections.push({ label, start: offset + index });
   }
-  return groups;
+  return { sections, groups: sections.filter((section): section is Group => section.label !== null) };
 }
 
 // The toolbar grows with the active filters. On phones only the roadmap bar sticks.
@@ -72,15 +73,17 @@ export function ContractGroupRows({ data, params, allMatches, onPageChange, chil
   const [open, setOpen] = useState<{ group: Group; anchor: HTMLButtonElement } | null>(null);
   const close = useCallback(() => setOpen(null), []);
   const offset = data ? (data.page - 1) * data.pageSize : 0;
-  const groups = useMemo(() => groupStarts(data?.items ?? [], params.sort, offset), [data?.items, params.sort, offset]);
+  const { sections, groups } = useMemo(() => groupStarts(data?.items ?? [], params, offset), [data?.items, params, offset]);
 
   if (!data || !groups.length) return <ResultRows empty={empty}>{children}</ResultRows>;
 
   return <div className="contract-groups">
-    {groups.map((group, index) => {
+    {sections.map((group, index) => {
       const { label, start } = group;
+      const end = sections[index + 1]?.start ?? offset + children.length;
+      const rows = children.slice(start - offset, end - offset);
+      if (label === null) return <ResultRows key={start} className="contract-pinned-rows">{rows}</ResultRows>;
       const expanded = open?.group === group;
-      const end = groups[index + 1]?.start ?? offset + children.length;
       return <section key={label + ":" + start} className="contract-group" id={`contract-group-${start}`}>
         <h2 className="contract-group-heading no-print">
           <button type="button" aria-haspopup="menu" aria-expanded={expanded}
@@ -88,7 +91,7 @@ export function ContractGroupRows({ data, params, allMatches, onPageChange, chil
             {label}<ChevronLeft size={14} strokeWidth={2.3} aria-hidden="true" />
           </button>
         </h2>
-        <ResultRows>{children.slice(start - offset, end - offset)}</ResultRows>
+        <ResultRows>{rows}</ResultRows>
       </section>;
     })}
     {open && groups.includes(open.group) && <GroupMenu
@@ -130,12 +133,12 @@ function GroupMenu({ anchor, group, groups, data, params, allMatches, close, jum
     retry: false,
     queryFn: async () => {
       const result = await fetchContractsList(request);
-      return result.items.length === data.total ? groupStarts(result.items, params.sort) : null;
+      return result.items.length === data.total ? groupStarts(result.items, params).groups : null;
     }
   });
   const available = useMemo(() => !acrossPages ? groups : allMatches
-    ? groupStarts(allMatches, params.sort) : otherGroups ?? groups,
-  [acrossPages, groups, allMatches, params.sort, otherGroups]);
+    ? groupStarts(allMatches, params).groups : otherGroups ?? groups,
+  [acrossPages, groups, allMatches, params, otherGroups]);
   // The first visible group may have begun several pages earlier.
   const nextGroup = available.findIndex(item => item.start > group.start);
   const current = (nextGroup < 0 ? available.length : nextGroup) - 1;

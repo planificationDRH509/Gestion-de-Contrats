@@ -12,7 +12,7 @@ import type { Plugin } from "vite";
 
 import { migrateSalaryText } from "./salaryTextMigration";
 import { initializeContractLists, readContractLists, mutateContractList } from "./contractLists";
-import { validateInstitution } from "../src/lib/institutions";
+import { normalizeInstitution, validateInstitution } from "../src/lib/institutions";
 import type { InstitutionSuggestion } from "../src/lib/institutions";
 
 type RawRecord = Record<string, unknown>;
@@ -1557,6 +1557,124 @@ function saveCardIdentity(db: DatabaseSync, body: RawRecord, current: RawRecord,
   return changes;
 }
 
+async function handleSpellingCorrection(req: IncomingMessage, res: ServerResponse, db: DatabaseSync) {
+  const actor = operatorFromRequest(req);
+  if (!actor.id || !["admin", "agent", "controller"].includes(actor.role ?? "")) {
+    throw new HttpError(403, "Modification non autorisée.");
+  }
+  const body = await parseBody(req);
+  const { workspaceId } = body;
+  const corrections = body.corrections === undefined ? [body] : body.corrections;
+  if (typeof workspaceId !== "string" || !workspaceId.trim() || !Array.isArray(corrections) || !corrections.length) {
+    throw new HttpError(400, "Sélection de corrections invalide.");
+  }
+
+  type Replacement = { before: string; after: string };
+  type ContractTarget = { updatedAt: string; position?: Replacement; assignment?: Replacement };
+  const targets = new Map<string, ContractTarget>();
+  const references = new Map<string, Replacement & { type: string }>();
+  for (const correction of corrections) {
+    const { field, original, proposed, contracts: selected, referenceIds }: RawRecord = correction ?? {};
+    if ((field !== "position" && field !== "assignment") || !asString(original).trim() || !asString(proposed).trim() ||
+        !Array.isArray(selected) || !Array.isArray(referenceIds) || (!selected.length && !referenceIds.length)) {
+      throw new HttpError(400, "Sélection ou correction invalide.");
+    }
+    if (referenceIds.length && actor.role !== "admin") {
+      throw new HttpError(403, "Modification du catalogue réservée aux administrateurs.");
+    }
+    const before = asString(original).normalize("NFC");
+    const after = asString(proposed).trim().normalize("NFC");
+    const type = field === "position" ? "position" : "institution";
+    if (before === after || (type === "institution" && referenceIds.length && after.length > 250)) {
+      throw new HttpError(400, "Correction invalide.");
+    }
+    for (const item of selected) {
+      const id = asString(item?.id);
+      const updatedAt = asString(item?.updatedAt);
+      const target: ContractTarget = targets.get(id) ?? { updatedAt };
+      if (!id.trim() || !updatedAt || target[field]) throw new HttpError(400, "Sélection de contrats invalide.");
+      if (target.updatedAt !== updatedAt) throw new HttpError(409, "Un contrat a changé. Actualisez les propositions.");
+      target[field] = { before, after };
+      targets.set(id, target);
+    }
+    for (const id of referenceIds) {
+      if (!asString(id).trim() || references.has(id)) throw new HttpError(400, "Sélection de références invalide.");
+      references.set(id, { type, before, after });
+    }
+  }
+
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const timestamp = nowIso();
+    const read = db.prepare(`SELECT c.titre AS position, c.lieu_affectation AS assignment, c.updated_at,
+        c.status, c.historique_saisie, l.sealed_at
+      FROM contrat c LEFT JOIN contract_list_members m ON m.contract_id = c.id_contrat
+      LEFT JOIN contract_lists l ON l.id = m.list_id
+      WHERE c.id_contrat = ? AND c.workspace_id = ? AND c.deleted_at IS NULL`);
+    const edits = Array.from(targets, ([id, target]) => {
+      const row = read.get(id, workspaceId);
+      if (!row || row.updated_at !== target.updatedAt) throw new HttpError(409, "Un contrat a changé. Actualisez les propositions.");
+      if (row.sealed_at != null) throw new HttpError(409, "Un contrat appartient à un lot scellé.");
+      const changes: AuditChange[] = [];
+      for (const field of ["position", "assignment"] as const) {
+        const replacement = target[field];
+        if (!replacement) continue;
+        const previousValue = asString(row[field]);
+        if (previousValue.normalize("NFC") !== replacement.before) {
+          throw new HttpError(409, "Un contrat a changé. Actualisez les propositions.");
+        }
+        changes.push({ field, previousValue, newValue: replacement.after });
+      }
+      const nextStatus = row.status === "imprime" ? "correction" : asString(row.status);
+      if (nextStatus !== row.status) changes.push({ field: "status", previousValue: "imprime", newValue: nextStatus });
+      const contractHistory = parseHistory(asNullableString(row.historique_saisie));
+      appendHistoryEntry(contractHistory, actor, "modification", changes, timestamp);
+      return { id, position: target.position?.after ?? row.position, assignment: target.assignment?.after ?? row.assignment,
+        nextStatus, audit: JSON.stringify(contractHistory) };
+    });
+
+    // Compare the final catalogue, including collisions between selected proposals.
+    if (references.size) {
+      const entries = db.prepare("SELECT id, type, label FROM autocompletion WHERE workspace_id = ? AND type IN ('institution','position')")
+        .all(workspaceId);
+      const names = new Map<string, boolean>();
+      let matched = 0;
+      for (const entry of entries) {
+        const patch = references.get(asString(entry.id));
+        const current = asString(entry.label).normalize("NFC");
+        if (patch) {
+          if (entry.type !== patch.type || current !== patch.before) {
+            throw new HttpError(409, "Le catalogue a changé. Actualisez les propositions.");
+          }
+          matched++;
+        }
+        const label = patch?.after ?? current;
+        const key = entry.type === "institution" ? "i:" + normalizeInstitution(label) : "p:" + label;
+        if (names.has(key) && (patch || names.get(key))) {
+          throw new HttpError(409, entry.type === "institution" ? "Cette institution existe déjà." : "Cette fonction existe déjà.");
+        }
+        names.set(key, !!patch);
+      }
+      if (matched !== references.size) throw new HttpError(409, "Le catalogue a changé. Actualisez les propositions.");
+    }
+
+    const update = db.prepare(`UPDATE contrat SET titre = ?, lieu_affectation = ?, status = ?, historique_saisie = ?, updated_at = ?
+      WHERE id_contrat = ? AND workspace_id = ? AND deleted_at IS NULL`);
+    for (const edit of edits) {
+      update.run(edit.position, edit.assignment, edit.nextStatus, edit.audit, timestamp, edit.id, workspaceId);
+    }
+    // A regular institution rename also updates unselected contracts.
+    const rename = db.prepare(`UPDATE autocompletion SET label = ?, version = version + 1, updated_at = ?
+      WHERE id = ? AND workspace_id = ? AND type = ?`);
+    references.forEach((patch, id) => rename.run(patch.after, timestamp, id, workspaceId, patch.type));
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+  sendJson(res, 200, { contracts: targets.size, references: references.size });
+}
+
 async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
   const db = getDb();
   const method = (req.method ?? "GET").toUpperCase();
@@ -1584,6 +1702,10 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
 
   if (pathname === `${API_PREFIX}/restrictions`) {
     return handleRestrictions(req, res, db, url, method);
+  }
+
+  if (pathname === `${API_PREFIX}/spelling` && method === "POST") {
+    return handleSpellingCorrection(req, res, db);
   }
 
   if (pathname === `${API_PREFIX}/ministers`) {

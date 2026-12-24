@@ -64,18 +64,35 @@ test("les séparateurs suivent le tri de création, du nom et de la dernière mo
   await expect(page.locator(".contracts-row")).toHaveCount(25);
 });
 
-test("une épingle conserve sa place même quand sa date revient plus loin", async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem("contribution_pinned_contracts:groups", '["contract-12"]'));
+test("les séparateurs et le menu commencent après les épinglés, même entre les pages", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("contribution_pinned_contracts:groups", '["contract-12","contract-36"]'));
   await page.goto(base);
   const headings = page.locator(".contract-group-heading");
-  await expect(headings).toHaveText([10, 12, 11, 10, 9, 8].map(d => d + " novembre 2026"));
-  await expect(page.locator(".contract-group").first().locator(".contracts-row")).toHaveCount(1);
+  const pins = page.locator(".contract-pinned-rows:first-child .contract-pin-button.is-pinned");
+  await expect(pins).toHaveCount(2);
+  await expect(page.locator(".contracts-row")).toHaveCount(25);
+  await expect(headings).toHaveText([12, 11, 10, 9].map(d => d + " novembre 2026"));
+  await headings.first().getByRole("button").click();
+  await expect(page.getByRole("menuitem")).toHaveText([12, 11, 10].map(d => d + " novembre 2026"));
+  await page.keyboard.press("Escape");
   await headings.nth(2).getByRole("button").click();
-  await page.getByRole("menuitem", { name: "10 novembre 2026" }).last().click();
-  await expect(headings.nth(3).getByRole("button")).toBeFocused();
-  await page.getByRole("searchbox", { name: /Rechercher par nom/ }).fill("Charles");
-  await expect(headings).toHaveText(["10 novembre 2026"]);
+  await page.getByRole("menuitem", { name: "8 novembre 2026" }).click();
+  await expect(headings).toHaveText([8, 7, 6].map(d => d + " novembre 2026"));
+  await expect(headings.first().getByRole("button")).toBeFocused();
+  await sort(page, "Nom A → Z");
+  await expect(pins).toHaveCount(2);
+  await expect(headings).toHaveText(["A", "B", "C", "D"]);
+  const search = page.getByRole("searchbox", { name: /Rechercher par nom/ });
+  await search.fill("Charles");
+  await expect(headings).toHaveText(["C"]);
+  await expect(pins).toHaveCount(1);
   await expect(page.locator(".contracts-row")).toHaveCount(6);
+  await expect(page.locator(".contract-group .contracts-row")).toHaveCount(5);
+  await search.fill("1234567812");
+  await expect(page.locator(".contracts-row")).toHaveCount(1);
+  await expect(headings).toHaveCount(0);
+  await page.getByRole("button", { name: /Désépingler le contrat/ }).click();
+  await expect(headings).toHaveText(["C"]);
 });
 
 test("la barre flotte et se réduit à la descente sans décaler les contrats", async ({ page }) => {
@@ -99,7 +116,7 @@ test("la barre flotte et se réduit à la descente sans décaler les contrats", 
   await expect(toolbar).toHaveCSS("opacity", "1");
   await scroll(335);
   await expect.poll(height).toBeLessThan(initialHeight - 5);
-  await expect(toolbar).toHaveCSS("opacity", "0.9");
+  await expect(toolbar).toHaveCSS("opacity", "0.8");
   await expect.poll(() => search.evaluate(input => input.clientWidth)).toBeLessThan(initialSearch - 100);
   expect(await sortButton.evaluate(button => button.clientWidth)).toBe(initialSort);
   await expectSticky(page, "12 novembre 2026");
@@ -111,19 +128,60 @@ test("la barre flotte et se réduit à la descente sans décaler les contrats", 
   await expect(toolbar).toHaveCSS("opacity", "1");
   await scroll(410);
   await expect.poll(height).toBeLessThan(initialHeight - 5);
-  await expect(toolbar).toHaveCSS("opacity", "0.9");
+  await expect(toolbar).toHaveCSS("opacity", "0.8");
+  await page.locator(".contracts-toolbar-frame").evaluate(async el => {
+    await Promise.all(el.getAnimations().map(animation => animation.finished));
+  });
+  const compactBox = await toolbar.boundingBox();
   await toolbar.hover();
   await expect(toolbar).toHaveCSS("opacity", "1");
-  await expect.poll(height).toBe(initialHeight);
-  await page.mouse.move(0, 0);
+  expect(await toolbar.boundingBox()).toEqual(compactBox);
   await scroll(490);
-  await expect.poll(height).toBeLessThan(initialHeight - 5);
-  await expect(toolbar).toHaveCSS("opacity", "0.9");
+  await expect(toolbar).toHaveCSS("opacity", "1");
+  expect(await toolbar.boundingBox()).toEqual(compactBox);
+  await page.mouse.move(0, 0);
+  await expect(toolbar).toHaveCSS("opacity", "0.8");
+  expect(await toolbar.boundingBox()).toEqual(compactBox);
   await search.focus();
   await expect(toolbar).toHaveCSS("opacity", "1");
   await expect.poll(height).toBe(initialHeight);
   await expect.poll(() => search.evaluate(input => input.clientWidth)).toBe(initialSearch);
+  await search.blur();
+  await expect.poll(() => toolbar.boundingBox()).toEqual(compactBox);
+  await expect(toolbar).toHaveCSS("opacity", "0.8");
+  await scroll(0);
+  await expect.poll(height).toBe(initialHeight);
+  await search.focus();
+  await search.blur();
+  await expect(toolbar).toHaveCSS("opacity", "1");
+  await expect.poll(() => search.evaluate(input => input.clientWidth)).toBe(initialSearch);
   expect(await rowOffset()).toBeCloseTo(initialOffset, 0);
+});
+
+test("un clic sur la barre compacte reste sur le bouton jusqu’au relâchement", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto(base);
+  await expect(page.locator(".contracts-row").first()).toBeVisible();
+  await page.locator(".main").evaluate(el => { el.scrollTop = 350; });
+  const toolbar = page.locator(".contracts-filter-toolbar");
+  const filters = toolbar.getByRole("button", { name: "Filtres", exact: true });
+  await expect(toolbar).toHaveCSS("opacity", "0.8");
+  const compactWidth = await toolbar.evaluate(el => el.clientWidth);
+  await filters.hover();
+  const position = await filters.boundingBox();
+  await page.mouse.down();
+  expect(await filters.boundingBox()).toEqual(position);
+  await page.mouse.up();
+  await expect(filters).toHaveAttribute("aria-expanded", "true");
+  await expect(toolbar).toHaveCSS("opacity", "1");
+  await toolbar.getByRole("searchbox").focus();
+  await filters.click({ delay: 100 });
+  await expect(filters).toHaveAttribute("aria-expanded", "false");
+  expect(await toolbar.evaluate(el => el.clientWidth)).toBeGreaterThan(compactWidth);
+  await toolbar.getByRole("searchbox").focus();
+  await page.locator(".contracts-row").nth(3).locator(".contracts-name").click();
+  await expect.poll(() => toolbar.evaluate(el => el.clientWidth)).toBe(compactWidth);
 });
 
 test("le groupe reste sous les filtres et les voisins sont accessibles au clavier entre les pages", async ({ page }) => {
@@ -156,7 +214,10 @@ test("le groupe reste sous les filtres et les voisins sont accessibles au clavie
 test.describe("navigation tactile", () => {
   test.use({ userAgent: devices["Pixel 7"].userAgent, isMobile: true, hasTouch: true, viewport: { width: 320, height: 640 } });
   test("passe à une lettre voisine et actualise la lettre pendant le défilement", async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("contribution_pinned_contracts:groups", '["contract-36"]'));
     await page.goto(base);
+    await expect(page.locator(".contract-pinned-rows:first-child .mobile-contract")).toHaveCount(1);
+    await expect(page.locator(".contract-group-heading").first()).toHaveText("12 novembre 2026");
     await page.getByRole("button", { name: "Filtres", exact: true }).tap();
     await sort(page, "Nom A → Z");
     await page.locator(".contract-group-heading").first().getByRole("button", { name: "A" }).tap();

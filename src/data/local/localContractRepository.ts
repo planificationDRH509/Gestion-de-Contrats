@@ -191,7 +191,7 @@ export function readCachedContractsByIds(ids: string[], workspaceId: string): Co
   });
 }
 
-function applyContractUpdate(db: LocalDb, input: UpdateContractInput, expected?: Contract, queueBase?: Contract): Contract {
+export function applyContractUpdate(db: LocalDb, input: UpdateContractInput, expected?: Contract, queueBase?: Contract): Contract {
   if (input.durationMonths !== undefined) assertContractDuration(input.durationMonths);
   const contractIndex = db.contracts.findIndex((contract) => contract.id === input.id);
   if (contractIndex === -1) {
