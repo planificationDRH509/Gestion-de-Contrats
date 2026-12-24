@@ -20,7 +20,7 @@ import {
   normalizeOptionalText
 } from "../../lib/dossier";
 import { get, del } from "idb-keyval";
-import { readRecords, writeRecords, flattenDatabase, inflateDatabase, mergeDatabaseRecord, equalRecords, LocalRecordConflictError } from "./recordStore";
+import { readRecords, restoreRecords, writeRecords, flattenDatabase, inflateDatabase, mergeDatabaseRecord, equalRecords, LocalRecordConflictError } from "./recordStore";
 import type { ContractList } from "../../features/lists/listModel";
 import { resolveDossierId, resolveOutboxDossier, type DossierAlias } from "./dossierAliases";
 
@@ -85,6 +85,22 @@ export async function refreshLocalDb(): Promise<void> {
   if (revision !== memoryRevision || pendingPersistenceSnapshot || persistenceDrainScheduled) return;
   memoryDb = normalizeDb(stored);
   persistedDb = stored;
+}
+
+/** A failed restore must never leave speculative rows queued for later writes. */
+export async function restoreLocalDb(edit: (current: LocalDb) => LocalDb) {
+  await flushLocalDbWrites();
+  const revision = memoryRevision;
+  const restored = await restoreRecords(db => normalizeDb(edit(normalizeDb(db))), () => revision === memoryRevision);
+  if (revision === memoryRevision) {
+    memoryRevision++;
+    persistedDb = restored;
+    memoryDb = normalizeDb(restored);
+  } else {
+    await refreshLocalDb();
+  }
+  channel?.postMessage("changed");
+  notifyStorage(true);
 }
 
 
@@ -286,6 +302,7 @@ function queueIndexedDbWrite(db: LocalDb, cacheOnly = false, userKeys?: Set<stri
       pendingUserKeys = new Set();
       activePersistenceSnapshot = snapshot;
       try {
+        let changed = false;
         if (typeof indexedDB === "undefined") {
           if (import.meta.env.MODE !== "test") throw new Error("Le stockage sécurisé de cet appareil est indisponible.");
           localStorage.setItem(DB_KEY, JSON.stringify(inflateDatabase(flattenDatabase(snapshot))));
@@ -311,6 +328,7 @@ function queueIndexedDbWrite(db: LocalDb, cacheOnly = false, userKeys?: Set<stri
           // The merge base must describe the actual stored rows. Defaults added
           // for display are not persisted edits and otherwise create conflicts.
           persistedDb = inflateDatabase(rows);
+          changed = Array.from(merged.keys()).some(key => !key.startsWith("syncMetadata:"));
           if (memoryDb === snapshot) memoryDb = normalizeDb(persistedDb);
           // A newer snapshot keeps its original base. Merging it directly
           // against IndexedDB preserves concurrent fields without replaying a
@@ -318,6 +336,7 @@ function queueIndexedDbWrite(db: LocalDb, cacheOnly = false, userKeys?: Set<stri
         }
         persistenceError = null;
         channel?.postMessage("changed");
+        if (changed && typeof window !== "undefined") window.dispatchEvent(new Event("contribution-backup-changed"));
       } catch (error) {
         pendingPersistenceSnapshot = pendingPersistenceSnapshot ?? snapshot;
         pendingPersistenceBase = base;

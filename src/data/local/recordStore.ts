@@ -207,18 +207,33 @@ export async function writeRecords(before: LocalDb | null, after: LocalDb, cache
   return writeRows(previous, next, { cacheKeys });
 }
 
+/** Import a complete, validated change set only if no tab modified the
+ * database during validation or encryption. Never merge a stale restore. */
+export async function restoreRecords(edit: (db: LocalDb) => LocalDb, unchanged: () => boolean) {
+  const rows = await getRows();
+  const ready = rows.find(row => row.key === "ready");
+  if (!ready) throw new Error("La base locale n’est pas prête.");
+  const previous = await decodeRows(rows.filter(row => row !== ready));
+  const db = edit(inflateDatabase(previous));
+  const next = flattenDatabase(db);
+  await writeRows(previous, next, { recovery: { rows, revision: ready.revision, unchanged } });
+  return inflateDatabase(next);
+}
+
 async function writeRows(previous: Map<string, unknown>, next: Map<string, unknown>,
-  { cacheKeys, compactOnly = false }: { cacheKeys?: ReadonlySet<string>; compactOnly?: boolean } = {}
+  { cacheKeys, compactOnly = false, recovery }: {
+    cacheKeys?: ReadonlySet<string>; compactOnly?: boolean; recovery?: { rows: Row[]; revision?: string; unchanged: () => boolean }
+  } = {}
 ): Promise<Map<string, unknown>> {
   const changes: Change[] = [...new Set([...previous.keys(), ...next.keys()])]
     .filter(key => !equal(previous.get(key), next.get(key)))
     .map(key => ({ key, before: previous.get(key), after: next.get(key) }));
   const db = await database();
   for (let attempt = 0; attempt < 5; attempt++) {
-    const rows = await getRows(changes.map(change => change.key));
+    const rows = recovery?.rows ?? await getRows(changes.map(change => change.key));
     const current = new Map(rows.map(row => [row.key, row]));
     const merged = new Map<string, unknown>();
-    const decrypted = await decodeRows(rows);
+    const decrypted = recovery ? previous : await decodeRows(rows);
     let discardCache = false;
     for (const change of changes) {
       try {
@@ -242,6 +257,15 @@ async function writeRows(previous: Map<string, unknown>, next: Map<string, unkno
       const transaction = db.transaction("records", "readwrite");
       const store = transaction.objectStore("records");
       let concurrent = false;
+      if (recovery) {
+        const marker = store.get("ready");
+        marker.onsuccess = () => {
+          if (!marker.result || marker.result.revision !== recovery.revision || !recovery.unchanged()) {
+            concurrent = true;
+            transaction.abort();
+          }
+        };
+      }
       for (const row of prepared) {
         const request = store.get(row.key);
         request.onsuccess = () => {
@@ -254,13 +278,14 @@ async function writeRows(previous: Map<string, unknown>, next: Map<string, unkno
           } catch (error) { transaction.abort(); reject(error); }
         };
       }
-      try { store.put({ key: "ready", value: true }); }
+      try { store.put({ key: "ready", value: true, revision: crypto.randomUUID() }); }
       catch (error) { transaction.abort(); reject(error); }
       transaction.oncomplete = () => resolve(true);
       transaction.onabort = () => concurrent ? resolve(false) : reject(transaction.error ?? new Error("Écriture locale impossible."));
       transaction.onerror = () => reject(transaction.error);
     });
     if (committed) return merged;
+    if (recovery) throw new LocalRecordConflictError();
   }
   throw new Error("Le stockage est occupé par un autre onglet. Réessayez.");
 }

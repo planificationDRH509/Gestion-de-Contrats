@@ -5,6 +5,7 @@ import { syncSuggestionsFromServer } from "../../data/local/suggestionsDb";
 import type { SupabaseSyncState } from "../../data/supabase/supabaseProvider";
 import { APP_ROLE_LABELS } from "../../features/auth/permissions";
 import { SyncIssuesModal } from "../../features/sync/SyncIssuesModal";
+import { useComputerBackup } from "../../features/computerBackup/useComputerBackup";
 import { MobileNavigation } from "./MobileNavigation";
 
 interface SidebarProps {
@@ -151,6 +152,7 @@ function NavItem({ to, icon, label, shortLabel, collapsed, end }: { to: string, 
 
 function SidebarFooter({ user, collapsed, mode, isOnline, isLocked, syncState, onSync, onLogout }: { user: AuthUser, collapsed: boolean, mode: string, isOnline: boolean, isLocked: boolean, syncState: SupabaseSyncState, onSync: () => void, onLogout: () => void }) {
   const { lock } = useAuth();
+  const backupProblem = useComputerBackup(user, mode === "supabase" && !isLocked);
   const [menuOpen, setMenuOpen] = useState(false);
   const [showSyncing, setShowSyncing] = useState(false);
   const [issuesOpen, setIssuesOpen] = useState(false);
@@ -196,6 +198,7 @@ function SidebarFooter({ user, collapsed, mode, isOnline, isLocked, syncState, o
             {!isOnline ? "cloud_off" : showSyncing ? "sync" : syncState.lastError ? "sync_problem" : syncState.pendingCount > 0 ? "cloud_upload" : "offline_pin"}
           </span>
           {!collapsed && <span className="offline-sync-copy">
+            {backupProblem && <small className="backup-problem">Sauvegarde interrompue</small>}
             <strong>
               {!isOnline
                 ? "Hors ligne"

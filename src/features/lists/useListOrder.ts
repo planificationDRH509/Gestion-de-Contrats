@@ -71,6 +71,7 @@ export function useListOrder(lists: ContractList[], workspaceId: string, userId:
     try {
       if (next !== current.magnets) localStorage.setItem("lot-magnets:" + key, JSON.stringify(next));
       if (ids !== current.ids) localStorage.setItem("lot-order:" + key, JSON.stringify(ids));
+      window.dispatchEvent(new Event("contribution-backup-changed"));
       if (next.length || current.magnets.length) window.dispatchEvent(new Event("lot-magnets-edited"));
     } catch { /* Keep personal preferences in memory when browser storage is blocked. */ }
   }

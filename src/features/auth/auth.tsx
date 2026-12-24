@@ -1,4 +1,5 @@
 import { clearNavigation, navigationScope } from "../../lib/navigationState";
+import { finishPendingBackup } from "../computerBackup/flush";
 import { withBrowserLock } from "../../lib/browserLock";
 import { isServiceRestriction } from "../../data/local/syncFailures";
 import React, { createContext, useContext, useEffect, useMemo, useState, useRef } from "react";
@@ -601,6 +602,7 @@ export function AuthProvider({ children, database, storageReady = true }: {
         return { success: true };
       },
       logout: () => withBrowserLock("account-session", async () => {
+        await finishPendingBackup();
         const current = loadStoredAuthSession();
         if (!user || current?.id !== user.id || current.taskSessionToken !== user.taskSessionToken) return;
         forgetOfflineSession();

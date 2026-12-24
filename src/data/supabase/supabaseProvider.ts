@@ -2145,7 +2145,8 @@ export function syncSupabaseWorkspace(
     return Promise.resolve(false);
   }
 
-  const syncPromise = (async () => {
+  // Keep the cursor and the data it describes together while a backup is restored.
+  const syncPromise = withBrowserLock("workspace-download:" + workspaceId, async () => {
     beginSyncOperation();
     try {
       if (typeof navigator !== "undefined" && !navigator.onLine) throw new TypeError("offline");
@@ -2262,7 +2263,7 @@ export function syncSupabaseWorkspace(
       workspaceSyncPromises.delete(workspaceId);
       endSyncOperation();
     }
-  })();
+  });
 
   workspaceSyncPromises.set(workspaceId, syncPromise);
   return syncPromise;

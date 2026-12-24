@@ -15,6 +15,7 @@ type Outcome = "ok" | "conflict" | "denied";
 type Snapshot = { revision: string | null; rows?: RestrictionEntry[] };
 
 export function notifyRestrictionChange() {
+  window.dispatchEvent(new Event("contribution-backup-changed"));
   window.dispatchEvent(new Event(restrictionChangeKey));
   try { localStorage.setItem(restrictionChangeKey, createId()); } catch { /* IndexedDB already contains the update. */ }
 }
@@ -123,4 +124,67 @@ export async function synchronizeRestrictions(actorId: string) {
     }
     if (uploadError) throw uploadError;
   });
+}
+
+export type RestrictionBackup = {
+  snapshot: { revision: string | null; rows: RestrictionEntry[] } | null;
+  notice: string | null;
+  batches: { id: string; change: Change }[];
+};
+
+// Read confirmed and queued records in one transaction, without waiting for a network sync.
+export async function captureRestrictionBackup(actorId: string): Promise<RestrictionBackup> {
+  const [sealed, revision, notice, ...groups] = await store("readonly", db => {
+    const group = (prefix: string) => {
+      const range = IDBKeyRange.bound(prefix, prefix + "\uffff");
+      return Promise.all([promisifyRequest(db.getAllKeys(range)), promisifyRequest<SealedValue[]>(db.getAll(range))]);
+    };
+    return Promise.all([
+      promisifyRequest<SealedValue | undefined>(db.get("snapshot")),
+      promisifyRequest<string | null>(db.get("revision")),
+      promisifyRequest<string | null>(db.get("notice:" + actorId)),
+      group("pending:" + actorId + ":"), group("queued:" + actorId + ":")
+    ]);
+  });
+  const batches = await Promise.all(groups.flatMap(([keys, values]) => values.map(async (value, index) => {
+    const data = await openLocalValue<Change | RestrictionEntry[]>(value);
+    return { id: String(keys[index]).split(":").pop()!,
+      change: Array.isArray(data) ? { kind: "import" as const, items: data } : data };
+  })));
+  return { snapshot: sealed ? { revision: revision ?? null, rows: await openLocalValue<RestrictionEntry[]>(sealed) } : null,
+    notice: notice ?? null, batches };
+}
+
+// Caller holds the registry sync lock. The sequence comparison protects against a
+// new local edit arriving while encryption was in progress.
+export async function addRestrictionBackup(actorId: string, additional: RestrictionBackup, expectedSequence: number) {
+  if (!additional.snapshot && !additional.notice && !additional.batches.length) return;
+  const snapshot = additional.snapshot && await sealLocalValue(additional.snapshot.rows);
+  const batches = await Promise.all(additional.batches.map(async batch => ({
+    id: batch.id, value: await sealLocalValue(batch.change)
+  })));
+  await store("readwrite", db => {
+    const request = db.get("sequence");
+    request.onsuccess = () => {
+      let sequence = Number(request.result ?? 0);
+      if (sequence !== expectedSequence) return db.transaction.abort();
+      if (snapshot && additional.snapshot) {
+        db.add(snapshot, "snapshot");
+        db.put(additional.snapshot.revision, "revision");
+        db.put(additional.snapshot.rows.length, "count");
+      }
+      if (additional.notice) db.add(additional.notice, "notice:" + actorId);
+      for (const batch of batches) {
+        const index = String(++sequence).padStart(16, "0");
+        db.add(batch.value, `queued:${actorId}:${index}:${batch.id}`);
+      }
+      if (batches.length) db.put(sequence, "sequence");
+    };
+    return promisifyRequest(db.transaction);
+  });
+  notifyRestrictionChange();
+}
+
+export async function restrictionSequence() {
+  return await get<number>("sequence", store) ?? 0;
 }

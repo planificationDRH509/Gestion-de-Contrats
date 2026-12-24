@@ -173,6 +173,7 @@ async function transact<T>(
     result = await mutator(state);
     if (expected?.version === 2 && before === JSON.stringify(state)) return;
     await writeState(userId, sessionToken, state, expected);
+    window.dispatchEvent(new Event("contribution-backup-changed"));
     if (pendingBefore !== state.outbox.length) {
       window.dispatchEvent(new CustomEvent("private-task-count-changed", { detail: userId }));
     }
@@ -180,6 +181,13 @@ async function transact<T>(
   transactionQueue = transaction.catch(() => undefined);
   await transaction;
   return result;
+}
+
+/** Recheck conflicts inside the same transaction used by normal task edits. */
+export function restorePrivateTaskState(
+  userId: string, sessionToken: string, merge: (state: PrivateTaskOfflineState) => PrivateTaskOfflineState
+) {
+  return transact(userId, sessionToken, state => { Object.assign(state, merge(state)); });
 }
 
 export async function readCachedPrivateTasks(
@@ -379,6 +387,25 @@ export async function markPrivateTaskMissing(userId: string, token: string, oper
   });
 }
 
+// Keep fields that are newer in the downloaded copy when only part of the
+// task has unsent changes, e.g. a status change on a note edited elsewhere.
+export function applyPendingTaskEdits(tasks: PersonalTask[], operations: PrivateTaskOfflineOperation[]) {
+  const rows = new Map(tasks.map(task => [task.id, task]));
+  for (const op of operations) {
+    if (op.type === "create") continue;
+    const current = rows.get(op.taskId);
+    if (!current) continue;
+    if (op.type === "delete") rows.delete(op.taskId);
+    else if (op.type === "edit") {
+      rows.set(op.taskId, { ...current, content: op.content, notes: op.notes, updatedAt: op.createdAt });
+    } else {
+      rows.set(op.taskId, { ...current, status: op.status, completed: op.status === "done",
+        completedAt: op.status === "done" ? op.createdAt : null, updatedAt: op.createdAt });
+    }
+  }
+  return [...rows.values()];
+}
+
 export async function completePrivateTaskOfflineOperation(
   userId: string,
   sessionToken: string,
@@ -399,11 +426,16 @@ export async function completePrivateTaskOfflineOperation(
       });
 
     if (replacement) {
-      state.tasks = state.tasks.map((task) =>
-        task.id === replacement.tempTaskId
-          ? { ...task, id: replacement.remoteTaskId }
-          : task
-      );
+      // A restored request can already have a receipt and a downloaded row.
+      const downloaded = state.tasks.find(task => task.id === replacement.remoteTaskId);
+      if (!downloaded) {
+        state.tasks = state.tasks.map(task => task.id === replacement.tempTaskId ? { ...task, id: replacement.remoteTaskId } : task);
+      } else {
+        state.tasks = applyPendingTaskEdits(
+          state.tasks.filter(task => task.id !== replacement.tempTaskId),
+          state.outbox.filter(op => privateTaskOperationTarget(op) === downloaded.id)
+        );
+      }
     }
   });
 }

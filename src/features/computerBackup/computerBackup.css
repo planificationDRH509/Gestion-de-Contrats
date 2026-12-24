@@ -1,0 +1,17 @@
+.computer-backup { border-top: 1px solid var(--border); }
+.computer-backup summary, .computer-backup-folder { display: flex; align-items: center; gap: 9px; font-size: 13px; }
+.computer-backup summary { cursor: pointer; padding: 14px 0; font-weight: 600; list-style: none; }
+.computer-backup summary::-webkit-details-marker { display: none; }
+.computer-backup summary small, .computer-backup-folder { color: var(--ink-muted); font-weight: 400; }
+.computer-backup .material-symbols-rounded { font-size: 19px; }
+.computer-backup .backup-expand { margin-left: auto; }
+.computer-backup[open] .backup-expand { transform: rotate(180deg); }
+.computer-backup summary .backup-problem { color: var(--danger); }
+.computer-backup-body { display: grid; gap: 12px; padding: 0 0 12px; margin: 0; border: none; min-width: 0; }
+.computer-backup-body .field { margin: 0; font-size: 12px; min-width: 0; }
+.computer-backup-body input { max-width: 100%; }
+.computer-backup-code { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.computer-backup-code label { flex: 1 1 320px; }
+.computer-backup-code textarea { display: block; width: 100%; box-sizing: border-box; background: var(--bg); color: var(--ink); font: 13px/1.5 monospace; border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; resize: vertical; }
+.computer-backup-code .btn { font-size: 12px; }
+.computer-backup-folder { overflow-wrap: anywhere; }

@@ -6,6 +6,7 @@ import { Link } from "react-router-dom";
 import { getSyncIssues, resolveSyncIssue, type SyncIssue, type SyncIssueAction } from "../../data/supabase/syncIssues";
 import { formatContractStepError } from "../../lib/contractStepError";
 import { useAuth } from "../auth/auth";
+import { BackupPanel } from "../computerBackup/BackupPanel";
 import "./syncIssues.css";
 
 const actionLabels: Record<SyncIssueAction, string> = {
@@ -45,7 +46,7 @@ export function SyncIssuesModal({ workspaceId, isOnline, isSyncing, pendingCount
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
-  const { can } = useAuth();
+  const { can, user, isLocked } = useAuth();
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const activeAction = useRef(false);
@@ -127,7 +128,7 @@ export function SyncIssuesModal({ workspaceId, isOnline, isSyncing, pendingCount
       {failure && (!failure.id || !issues.some(issue => issue.id === failure.id)) &&
         <p className="sync-issues-error" role="alert">{formatContractStepError(failure.message)}</p>}
       {!isOnline && <p className="sync-issues-status" role="status">Hors ligne</p>}
-      {busy && <p className="sync-issues-status" role="status">{busy === "sync" ? "Synchronisation…" : "Résolution…"}</p>}
+      {busy && busy !== "backup" && <p className="sync-issues-status" role="status">{busy === "sync" ? "Synchronisation…" : "Résolution…"}</p>}
       {additionalErrors.map(message => <p className="sync-issues-error" key={message} role="alert">{message}</p>)}
       {!errorCount && !readError && <p className="sync-issues-empty">{isSyncing ? "Synchronisation…" : "Aucune erreur de synchronisation."}</p>}
       <ul className="sync-issues-list">
@@ -148,6 +149,19 @@ export function SyncIssuesModal({ workspaceId, isOnline, isSyncing, pendingCount
           {failure?.id === issue.id && <p className="sync-issues-error" role="alert">{formatContractStepError(failure.message)}</p>}
         </article></li>)}
       </ul>
+      {user?.taskSessionToken && !isLocked && <BackupPanel user={user} blocked={Boolean(busy)}
+        onBusy={value => { activeAction.current = value; setBusy(value ? "backup" : null); }}
+        onRestored={async () => {
+          refresh();
+          const refreshed = Promise.allSettled([...queryKeys, "private_tasks", "restrictions-device", "import-report-sync",
+            "contract-drafts", "import-reports", "task_recipients"].map(key =>
+            queryClient.invalidateQueries({ queryKey: [key] }, { cancelRefetch: false })));
+          // Offline queries may be paused until the network returns.
+          if (navigator.onLine && !isSupabaseRestricted()) {
+            await refreshed;
+            try { await onSync(); } catch { setFailure({ message: "Restauration effectuée. Synchronisation en attente." }); }
+          }
+        }} />}
     </div>
     <footer className="sync-issues-footer">
       <span>{pendingCount > 0 ? `${pendingCount} en attente` : ""}</span>

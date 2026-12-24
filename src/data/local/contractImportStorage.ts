@@ -123,6 +123,7 @@ export async function withImportStorage<T>(operation: (store: ImportStorage) => 
       const storage: ImportStorage = { read, readMany, list, listKeys, write: async (records, removed = []) => {
         await write(records, removed, revision);
         revision++;
+        window.dispatchEvent(new Event("contribution-backup-changed"));
       } };
       await migrate(storage);
       return await operation(storage);

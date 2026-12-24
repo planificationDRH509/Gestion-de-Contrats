@@ -24,6 +24,18 @@ Le serveur confirme les créations dans l’ordre et s’arrête avant la premi�
 
 Les tests `src/data/supabase/importBatches.test.ts` et `supabase/tests/offline_import_batches_and_changes.sql` couvrent les deux protocoles et la reprise. Le test SQL s’exécute dans une transaction annulée à la fin.
 
+## Sauvegarde sur ordinateur
+
+Sur ordinateur, ouvrez l’état de synchronisation, puis **Sauvegarde sur ordinateur**. Cliquez sur **Générer ma clé** et conservez la clé dans un gestionnaire de mots de passe indépendant de ce navigateur. Sans cette clé, le fichier est illisible après effacement du navigateur. La clé ne donne aucun droit de connexion.
+
+Dans Chrome ou Edge, choisissez **Activer la sauvegarde automatique** et autorisez l’écriture dans un dossier privé. L’application ouverte regroupe les modifications enregistrées, chiffre la copie sur l’appareil et vérifie sa relecture avant de faire tourner les trois dernières versions valides de ce compte et de cette installation. La date dans le menu indique la dernière écriture vérifiée. Si l’accès est interrompu, utilisez **Réautoriser et sauvegarder**. Choisissez **Sauvegarder maintenant** avant d’effacer volontairement le navigateur. Un arrêt brutal, le refus d’accès, un disque plein ou une copie de plus de 256 Mio peuvent laisser des modifications plus récentes que la dernière copie.
+
+**Télécharger une copie** permet aussi de garder un fichier indépendant de cette rotation. Sur Safari et Firefox, utilisez ce téléchargement manuel. L’écriture des fichiers ne consomme pas de trafic Supabase.
+
+Les copies contiennent les données disponibles sur cet appareil dans l’espace du compte, notamment les dossiers, contrats, fiches, lots, étiquettes et impressions, les données privées du compte, les imports enregistrés, les restrictions et les opérations en attente. Les formulaires non enregistrés, mots de passe et jetons de session sont exclus.
+
+Après effacement complet, reconnectez-vous au même compte dès que le service est disponible. Dans le même menu, choisissez **Restaurer**, sélectionnez le dernier fichier `.contribution`, entrez sa clé et confirmez. Conservez le fichier jusqu’à la fin de la synchronisation. Si un conflit est signalé, gardez les deux copies. Les opérations gardent leurs identifiants pour la reprise. Le navigateur mémorise la dernière version restaurée de chaque série pour prévenir une réimportation. Après effacement, générez et conservez la nouvelle clé et autorisez à nouveau le dossier pour les futures copies.
+
 ## Limites conservées
 
 Le premier chargement, une nouvelle connexion, les changements de mot de passe et certaines fonctions d'administration exigent Internet. Le navigateur doit rester ouvert pour synchroniser. Les mises à jour des autres appareils ne sont connues qu'après connexion. Effacer le profil ou les données du navigateur efface aussi les opérations non synchronisées et les clés : le cache ne remplace pas une sauvegarde.
