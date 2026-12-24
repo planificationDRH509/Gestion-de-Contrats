@@ -1,3 +1,4 @@
+import { SYNC_INTERVAL_MS } from "../../lib/syncInterval";
 import { useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { SupabaseSyncState } from "../../data/supabase/supabaseProvider";
@@ -21,7 +22,7 @@ export function useSyncOverview(main: SupabaseSyncState) {
   const tasks = useQuery({
     queryKey: ["private_tasks", userId, "upload"],
     enabled, networkMode: "online", retry: false,
-    refetchInterval: 30_000, refetchIntervalInBackground: true,
+    refetchInterval: SYNC_INTERVAL_MS, refetchIntervalInBackground: true,
     refetchOnReconnect: "always", refetchOnMount: "always",
     queryFn: async () => {
       const sent = await flushPrivateTaskOutbox({ id: userId, taskSessionToken: token });
@@ -77,7 +78,11 @@ export function useSyncOverview(main: SupabaseSyncState) {
   const refresh = async () => {
     if (!enabled || !navigator.onLine) return;
     await Promise.all([
-      tasks.refetch({ cancelRefetch: false }), reports.refetch({ cancelRefetch: false }),
+      tasks.refetch({ cancelRefetch: false }).then(result => {
+        // A successful upload already refreshed the open task list.
+        if (!result.data) return client.invalidateQueries({ queryKey: ["private_tasks", userId], exact: true }, { cancelRefetch: false });
+      }),
+      reports.refetch({ cancelRefetch: false }),
       client.invalidateQueries({ queryKey: ["restrictions-sync", userId] }, { cancelRefetch: false })
     ]);
     await refreshCounts();

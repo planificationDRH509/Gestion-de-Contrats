@@ -1,3 +1,4 @@
+import { SYNC_INTERVAL_MS } from "../../lib/syncInterval";
 import { queueReferenceChange } from '../../data/local/referenceQueue';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../auth/auth';
@@ -14,8 +15,8 @@ export function useSalaryGrid() {
   const query = useQuery<SalaryGridEntry[]>({
     queryKey, enabled: Boolean(user),
     initialData: () => cached() ?? (remote ? undefined : seed), initialDataUpdatedAt: 0,
-    staleTime: 30_000, refetchInterval: remote ? 30_000 : false,
-    refetchOnReconnect: 'always', refetchOnWindowFocus: 'always',
+    staleTime: remote ? SYNC_INTERVAL_MS : 30_000, refetchInterval: remote ? SYNC_INTERVAL_MS : false,
+    refetchOnReconnect: 'always', refetchOnWindowFocus: remote ? true : 'always',
     queryFn: async ({ signal }) => {
       const local = cached();
       if (local) client.setQueryData(queryKey, local);

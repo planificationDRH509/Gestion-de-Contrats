@@ -150,7 +150,7 @@ export function SyncIssuesModal({ workspaceId, isOnline, isSyncing, pendingCount
     <footer className="sync-issues-footer">
       <span>{pendingCount > 0 ? `${pendingCount} en attente` : ""}</span>
       <button type="button" className="btn btn-outline" disabled={Boolean(busy)} onClick={onClose}>Fermer</button>
-      <button type="button" className="btn btn-primary" disabled={!isOnline || isSyncing || Boolean(busy)} onClick={() => void synchronize()}>Synchroniser</button>
+      <button type="button" className="btn btn-primary" disabled={!isOnline || isSyncing || Boolean(busy)} onClick={() => void synchronize()}>Actualiser maintenant</button>
     </footer>
   </dialog>, document.body);
 }

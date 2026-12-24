@@ -1,3 +1,4 @@
+import { SYNC_INTERVAL_MS } from "../../lib/syncInterval";
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../auth/auth";
@@ -24,6 +25,7 @@ const RegistryContext = createContext<Registry>({
 
 export function RestrictionRegistry({ children }: { children: ReactNode }) {
   const { user, isLocked } = useAuth();
+  const remote = import.meta.env.VITE_DATA_PROVIDER === "supabase";
   const actorId = user?.id ?? "";
   const enabled = Boolean(actorId) && !isLocked;
   const [online, setOnline] = useState(navigator.onLine);
@@ -34,8 +36,8 @@ export function RestrictionRegistry({ children }: { children: ReactNode }) {
   });
   const shared = useQuery({
     queryKey: ["restrictions-sync", actorId], queryFn: async () => { await synchronizeRestrictions(actorId); return true; },
-    enabled: enabled && online, staleTime: 0, refetchOnMount: "always", refetchOnReconnect: "always",
-    refetchOnWindowFocus: "always", refetchInterval: 30_000, retry: false
+    enabled: enabled && online, staleTime: remote ? SYNC_INTERVAL_MS : 0, refetchOnMount: remote ? true : "always", refetchOnReconnect: "always",
+    refetchOnWindowFocus: remote ? true : "always", refetchInterval: remote ? SYNC_INTERVAL_MS : 30_000, retry: false
   });
   useEffect(() => {
     const refresh = async () => {

@@ -1,3 +1,4 @@
+import { SYNC_INTERVAL_MS } from "../../lib/syncInterval";
 import { downloadChanges, isChangeCursor, mergeChanges } from "./workspaceChanges";
 import type { Json } from "./database.types";
 import { hasImportRequest } from "../local/contractImportStorage";
@@ -786,13 +787,13 @@ class SupabaseContractRepository implements ContractRepository {
     if (params.tagId) {
       query = client
         .from("contrat")
-        .select("*, identification!inner(*), contract_tags!inner(tag_id, tags(*))", { count: "exact" })
+        .select("*, identification!inner(nom,prenom,sexe,ninu,adresse), contract_tags!inner(tag_id, tags(*))", { count: "exact" })
         .eq("workspace_id", params.workspaceId)
         .eq("contract_tags.tag_id", params.tagId);
     } else {
       query = client
         .from("contrat")
-        .select("*, identification!inner(*), contract_tags(tags(*))", { count: "exact" })
+        .select("*, identification!inner(nom,prenom,sexe,ninu,adresse), contract_tags(tags(*))", { count: "exact" })
         .eq("workspace_id", params.workspaceId);
     }
 
@@ -1594,6 +1595,7 @@ export type SupabaseSyncState = {
   checkingPending?: boolean;
   pendingCount: number;
   lastSyncedAt: string | null;
+  lastCheckedAt?: string;
   lastFullSyncedAt?: string | null;
   lastError: string | null;
   cached: ReturnType<typeof getWorkspaceCacheCounts>;
@@ -1602,7 +1604,12 @@ export type SupabaseSyncState = {
 let outboxSyncPromise: Promise<void> | null = null;
 let activeSyncOperations = 0;
 const workspaceSyncPromises = new Map<string, Promise<boolean>>();
-const WORKSPACE_SYNC_MIN_INTERVAL_MS = 5 * 60 * 1000;
+// Upload receipts update lastSyncedAt too. Only a completed download or revision
+// check can postpone the next check for edits from other devices.
+function lastWorkspaceCheck(metadata: ReturnType<typeof getWorkspaceSyncMetadata>) {
+  if (metadata.snapshotVersion !== 1 || !metadata.lastFullSyncedAt || !metadata.lastTrashSyncedAt) return;
+  return metadata.lastCheckedAt ?? metadata.lastFullSyncedAt;
+}
 
 function notifySyncState() {
   if (typeof window !== "undefined") {
@@ -1628,6 +1635,7 @@ export function getSupabaseSyncState(workspaceId: string): SupabaseSyncState {
     incremental: isChangeCursor(metadata.remoteRevision),
     pendingCount: getPendingOutboxCount(workspaceId),
     lastSyncedAt: metadata.lastSyncedAt ?? null,
+    lastCheckedAt: lastWorkspaceCheck(metadata),
     lastError: getLocalStorageError() ?? selectDb(db => db.outbox.find(item => !item.syncedAt && item.workspaceId === workspaceId && item.lastError)?.lastError) ?? metadata.lastError ?? null,
     lastFullSyncedAt: metadata.lastFullSyncedAt ?? null,
     cached: getWorkspaceCacheCounts(workspaceId)
@@ -2077,7 +2085,7 @@ export async function deleteSyncResolutionContract(contract: Contract, modifiedA
 
 /**
  * Refreshes the local workspace used by all regular reads. Background callers
- * verify the revision; explicit force requests download the complete snapshot.
+ * can reuse a recent check. Force bypasses the delay, keeping a usable cursor.
  */
 export function syncSupabaseWorkspace(
   workspaceId: string,
@@ -2090,9 +2098,7 @@ export function syncSupabaseWorkspace(
   if (existing) return existing;
 
   const metadata = getWorkspaceSyncMetadata(workspaceId);
-  const lastFullSync = metadata.lastFullSyncedAt
-    ? new Date(metadata.lastFullSyncedAt).getTime()
-    : 0;
+  const age = Date.now() - Date.parse(lastWorkspaceCheck(metadata) ?? "");
   const hasPendingChanges = getPendingOutboxCount(workspaceId) > 0;
   if (
     !options.force &&
@@ -2100,8 +2106,7 @@ export function syncSupabaseWorkspace(
     metadata.snapshotVersion === 1 &&
     !metadata.lastError &&
     !hasPendingChanges &&
-    Number.isFinite(lastFullSync) &&
-    Date.now() - lastFullSync < WORKSPACE_SYNC_MIN_INTERVAL_MS
+    age >= 0 && age < SYNC_INTERVAL_MS
   ) {
     return Promise.resolve(false);
   }
@@ -2118,7 +2123,7 @@ export function syncSupabaseWorkspace(
       const suggestionsRepo = new SupabaseAutocompleteRepository();
       let remoteRevision: string | null = null;
       if (session?.taskSessionToken && session.workspaceId === workspaceId) {
-        const cursor = !options.force && currentMetadata.snapshotVersion === 1 && currentMetadata.lastFullSyncedAt &&
+        const cursor = currentMetadata.snapshotVersion === 1 && currentMetadata.lastFullSyncedAt &&
           currentMetadata.lastTrashSyncedAt && isChangeCursor(currentMetadata.remoteRevision) ? currentMetadata.remoteRevision : null;
         const delta = await downloadChanges(workspaceId, cursor);
         if (delta) {
@@ -2154,12 +2159,13 @@ export function syncSupabaseWorkspace(
           } else if (typeof revision.data === "string") remoteRevision = revision.data;
         }
       }
-      if (!options.force && currentMetadata.snapshotVersion === 1 && remoteRevision && currentMetadata.lastFullSyncedAt && currentMetadata.lastTrashSyncedAt && currentMetadata.remoteRevision === remoteRevision) {
+      if (currentMetadata.snapshotVersion === 1 && remoteRevision && currentMetadata.lastFullSyncedAt && currentMetadata.lastTrashSyncedAt && currentMetadata.remoteRevision === remoteRevision) {
         // An idle incremental check must not clone, persist and broadcast the
         // entire local database every few seconds just to advance a timestamp.
-        if (isChangeCursor(remoteRevision) && !currentMetadata.lastError && !getPendingOutboxCount(workspaceId) &&
+        if (!options.force && isChangeCursor(remoteRevision) && !currentMetadata.lastError && !getPendingOutboxCount(workspaceId) &&
           Date.now() - Date.parse(currentMetadata.lastSyncedAt ?? "") < 30_000) return false;
-        setWorkspaceSyncMetadata(workspaceId, { lastSyncedAt: new Date().toISOString(),
+        const checkedAt = new Date().toISOString();
+        setWorkspaceSyncMetadata(workspaceId, { lastSyncedAt: checkedAt, lastCheckedAt: checkedAt,
           lastError: getPendingOutbox().find(item => item.workspaceId === workspaceId && item.lastError)?.lastError ?? null });
         await flushLocalDbWrites();
         return false;
@@ -2204,6 +2210,7 @@ export function syncSupabaseWorkspace(
       setWorkspaceSyncMetadata(workspaceId, {
         snapshotVersion: 1,
         lastSyncedAt: syncedAt,
+        lastCheckedAt: syncedAt,
         lastFullSyncedAt: syncedAt,
         lastTrashSyncedAt: syncedAt,
         remoteRevision: isChangeCursor(remoteRevision) && (getPendingOutboxCount(workspaceId) ||

@@ -209,3 +209,53 @@ test('adds files, links and paths from the contract card and allows reader downl
   await expect(dialog.getByRole('button',{name:'Ajouter',exact:true})).toHaveCount(0);
   await expect(dialog.getByRole('button',{name:/Supprimer/})).toHaveCount(0);
 });
+
+test('checks visible paperclips on demand and reuses the result on return', async ({page}) => {
+  await page.setViewportSize({ width: 1366, height: 670 });
+  const reads: string[] = [];
+  const now = new Date().toISOString();
+  const workspaceId = 'workspace_default';
+  const rows = Array.from({length: 24}, (_, index) => {
+    const nif = String(100000000 + index);
+    return {
+      id_contrat: 'contract-' + index, nif, workspace_id: workspaceId, created_by: 'agent',
+      status: 'saisie', duree_contrat: 6, annee_fiscale: getFiscalYearForDate(new Date()),
+      salaire_en_chiffre: 25000, titre: 'Agent', lieu_affectation: 'Port-au-Prince',
+      created_at: now, updated_at: now, deleted_at: null, contract_tags: [],
+      identification: {nif, prenom: 'Marie', nom: 'Jean', sexe: 'Femme', adresse: 'Port-au-Prince'}
+    };
+  });
+  await page.addInitScript(workspaceId => {
+    localStorage.setItem('contribution_auth',JSON.stringify({
+      id:'agent', username:'agent', name:'Test', workspaceId, role:'agent', taskSessionToken:'test-token'
+    }));
+    localStorage.setItem('contribution_last_activity',String(Date.now()));
+  }, workspaceId);
+  await page.route('**/*.supabase.co/**', async route => {
+    const url = new URL(route.request().url());
+    let body: unknown = [];
+    if (url.pathname.endsWith('/app_users')) body = { role: 'agent' };
+    if (url.pathname.endsWith('/contrat')) body = rows;
+    if (url.pathname.endsWith('/identification')) body = rows.map(row => ({
+      ...row.identification, workspace_id: workspaceId, created_at: now, updated_at: now, deleted_at: null
+    }));
+    if (url.pathname.endsWith('/manage_identification_attachments')) {
+      reads.push(route.request().postDataJSON().p_person_id);
+      body = [{id: 'file', kind: 'file', name:'preuve.pdf', createdAt:now}];
+    }
+    const count = Array.isArray(body) ? body.length : 1;
+    await route.fulfill({json:body, headers:{'content-range':`0-${Math.max(0,count-1)}/${count}`}});
+  });
+  await page.goto('http://127.0.0.1:5179/app/contrats');
+  const buttons = page.locator('.contracts-row .person-attachments-trigger');
+  await expect(buttons.first()).toHaveClass(/has-attachments/);
+  await expect(buttons.last()).not.toHaveClass(/has-attachments/);
+  expect(reads.length).toBeLessThan(await buttons.count());
+  await buttons.last().scrollIntoViewIfNeeded();
+  await expect(buttons.last()).toBeInViewport();
+  await expect(buttons.last()).toHaveClass(/has-attachments/);
+  await buttons.first().scrollIntoViewIfNeeded();
+  await expect(buttons.first()).toBeInViewport();
+  await expect(buttons.first()).toHaveClass(/has-attachments/);
+  expect(new Set(reads).size).toBe(reads.length);
+});

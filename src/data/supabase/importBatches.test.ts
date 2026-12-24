@@ -233,6 +233,23 @@ it("checks an idle cursor without rewriting recently saved records", async () =>
   } finally { writes.mockRestore(); }
 });
 
+it("forces a fresh check without downloading all contracts, even when clicked again", async () => {
+  online(true);
+  const recent = new Date().toISOString();
+  setWorkspaceSyncMetadata(workspaceId, { lastCheckedAt: recent });
+  await flushLocalDbWrites();
+  await expect(syncSupabaseWorkspace(workspaceId)).resolves.toBe(false);
+  expect(mock.rpc).not.toHaveBeenCalled();
+  mock.rpc.mockResolvedValueOnce(changed("v2:abc:2", [["contracts", "c", deal]]))
+    .mockResolvedValueOnce(changed("v2:abc:2", []));
+  await expect(syncSupabaseWorkspace(workspaceId, { force: true })).resolves.toBe(true);
+  expect(loadDb().contracts.find(c => c.id === "c")?.firstName).toBe("Jean");
+  await expect(syncSupabaseWorkspace(workspaceId, { force: true })).resolves.toBe(false);
+  expect(mock.rpc.mock.calls.map(([, args]) => args.p_cursor)).toEqual(["v2:abc:1", "v2:abc:2"]);
+  expect(mock.from).not.toHaveBeenCalled();
+  expect(loadDb().syncMetadata[workspaceId].lastFullSyncedAt).toBe(stamp);
+});
+
 it("applies paginated changes only after the last page and handles trash and hard deletion", async () => {
   online(true);
   const page1 = changed("v2:abc:2", [["applicants","id1",person]],true);

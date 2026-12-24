@@ -1,3 +1,4 @@
+import { SYNC_INTERVAL_MS } from "../../lib/syncInterval";
 import { queueReferenceChange } from '../../data/local/referenceQueue';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../auth/auth';
@@ -11,7 +12,7 @@ export function useInstitutionPrepositions() {
   const queryKey = ['institution-prepositions', user?.id ?? ''];
   const query = useQuery({
     queryKey, enabled:Boolean(user), initialData:readInstitutionPrepositions, initialDataUpdatedAt:0,
-    staleTime:30_000, refetchOnReconnect:'always' as const, refetchOnWindowFocus:true,
+    staleTime: remote ? SYNC_INTERVAL_MS : 30_000, refetchOnReconnect:'always' as const, refetchOnWindowFocus:true,
     queryFn:async ({ signal }) => {
       const local = readInstitutionPrepositions();
       if (local) client.setQueryData(queryKey, local);

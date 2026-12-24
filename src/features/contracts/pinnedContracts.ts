@@ -1,3 +1,4 @@
+import { SYNC_INTERVAL_MS } from "../../lib/syncInterval";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getSupabaseClient } from "../../data/supabase/supabaseClient";
 import { useAuth } from "../auth/auth";
@@ -43,9 +44,9 @@ export function usePinnedContracts() {
     },
     initialData: () => overlayPendingPins(userId, readPinnedContracts(userId)),
     initialDataUpdatedAt: 0,
-    staleTime: 0,
+    staleTime: remote ? SYNC_INTERVAL_MS : 0,
     networkMode: "always",
-    refetchOnMount: "always",
+    refetchOnMount: remote ? true : "always",
     refetchOnReconnect: "always",
     refetchOnWindowFocus: true,
     retry: false

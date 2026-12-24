@@ -1,3 +1,5 @@
+import { selectDb } from "../../data/local/localDb";
+import { SYNC_INTERVAL_MS } from "../../lib/syncInterval";
 import { NavigationScope, navigationScope, usePageScroll } from "../../lib/navigationState";
 import { useSyncOverview } from "../../features/sync/useSyncOverview";
 import { useDrafts } from "../../features/settings/draftsApi";
@@ -25,6 +27,27 @@ const SIDEBAR_W_KEY = "sidebar-width";
 const DEFAULT_W = 280;
 const MIN_W = 200;
 const MAX_W = 480;
+
+const workspaceQueries = [
+  "contracts", "contract", "contract-lists", "nif-lookup", "identification", "dossiers",
+  "tags", "suggestions", "task_contract_suggestions"
+];
+const referenceQueries = { salary: "salary-grid", prepositions: "institution-prepositions", ministers: "ministers" };
+function pendingReferences(workspaceId: string) {
+  return selectDb(db => {
+    const keys = new Set<string>();
+    for (const item of db.outbox) {
+      if (item.syncedAt || item.workspaceId !== workspaceId) continue;
+      if (item.type === "pin.set") keys.add("pinned-contracts");
+      const scope = item.payload.scope;
+      if (item.type === "reference.change" && (scope === "salary" || scope === "prepositions" || scope === "ministers")) {
+        keys.add(referenceQueries[scope]);
+      }
+    }
+    return [...keys];
+  });
+}
+const manualQueries = [...Object.values(referenceQueries), "pinned-contracts", "contract-drafts", "contract-roadmaps", "dossier-roadmaps", "person-attachments"];
 
 export function AppLayout() {
   useMinisters();
@@ -67,7 +90,7 @@ export function AppLayout() {
   const [syncState, setSyncState] = useState(() => getSupabaseSyncState(workspaceId));
   const synchronizationRunning = useRef(false);
   const forcedSynchronizationPending = useRef(false);
-  const synchronizationNeedsRetry = useRef(false);
+  const nextCheck = useRef({ workspaceId: "", at: 0, retryDelay: 0 });
 
   const overview = useSyncOverview(syncState);
 
@@ -76,123 +99,117 @@ export function AppLayout() {
     setSyncState(getSupabaseSyncState(workspaceId));
   }, [workspaceId]);
 
-  const synchronize = useCallback(async (force = false, verify = false) => {
-    if (!isSupabase || !workspaceId || !navigator.onLine) {
-      refreshSyncState();
-      return;
-    }
+  const invalidate = useCallback((keys: string[]) => Promise.all(
+    keys.map(key => queryClient.invalidateQueries({ queryKey: [key] }, { cancelRefetch: false }))
+  ), [queryClient]);
+
+  const synchronize = useCallback(async (mode: "upload" | "check" | "manual") => {
+    if (!isSupabase || !workspaceId || !navigator.onLine || isLocked) return;
+    const force = mode === "manual";
     if (synchronizationRunning.current) {
       if (force) forcedSynchronizationPending.current = true;
       return;
     }
     synchronizationRunning.current = true;
     try {
-      // Upload first; a failure downloading the full snapshot must not hide ACKs.
       const current = getSupabaseSyncState(workspaceId);
-      const hadPendingChanges = current.pendingCount > 0;
-      // Avoid decrypting the entire database just to poll an empty queue.
-      if (force || hadPendingChanges || !current.incremental) await syncSupabaseOutbox();
-      if (hadPendingChanges) void Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["contracts"] }),
-        queryClient.invalidateQueries({ queryKey: ["contract"] }),
-        queryClient.invalidateQueries({ queryKey: ["contract-lists"] }),
-        queryClient.invalidateQueries({ queryKey: ["nif-lookup"] }),
-        queryClient.invalidateQueries({ queryKey: ["identification"] }),
-        queryClient.invalidateQueries({ queryKey: ["dossiers"] }),
-        queryClient.invalidateQueries({ queryKey: ["tags"] }),
-        queryClient.invalidateQueries({ queryKey: ["pinned-contracts"] }),
-        queryClient.invalidateQueries({ queryKey: ["suggestions"] }),
-        queryClient.invalidateQueries({ queryKey: ["salary-grid"] }),
-        queryClient.invalidateQueries({ queryKey: ["institution-prepositions"] }),
-        queryClient.invalidateQueries({ queryKey: ["ministers"] })
-      ]);
-      const refreshed = await syncSupabaseWorkspace(workspaceId, {
-        force, verify: verify || synchronizationNeedsRetry.current
-      });
-      if (refreshed) {
-        void Promise.all([
-          queryClient.invalidateQueries({ queryKey: ["contracts"] }),
-          queryClient.invalidateQueries({ queryKey: ["contract"] }),
-          queryClient.invalidateQueries({ queryKey: ["nif-lookup"] }),
-          queryClient.invalidateQueries({ queryKey: ["suggestions"] }),
-          queryClient.invalidateQueries({ queryKey: ["task_contract_suggestions"] }),
-          queryClient.invalidateQueries({ queryKey: ["dossiers"] }),
-          queryClient.invalidateQueries({ queryKey: ["identification"] }),
-          queryClient.invalidateQueries({ queryKey: ["tags"] }),
-          queryClient.invalidateQueries({ queryKey: ["contract-lists"] })
-        ]);
-      }
-      synchronizationNeedsRetry.current = false;
+      const hasChanges = current.pendingCount > 0;
+      const affected = hasChanges && !force ? pendingReferences(workspaceId) : [];
+      if (hasChanges || force || !current.incremental) await syncSupabaseOutbox();
+      // A local save must reach the server promptly, without downloading the
+      // workspace again or postponing the next scheduled read.
+      if (hasChanges) void invalidate([...workspaceQueries, ...affected]);
+      if (mode === "upload") return;
+
+      const refreshed = await syncSupabaseWorkspace(workspaceId, { force, verify: !force });
+      nextCheck.current = { workspaceId, at: Date.now() + SYNC_INTERVAL_MS, retryDelay: 0 };
+      if (refreshed || force) await invalidate(workspaceQueries);
+      if (force) await invalidate(manualQueries);
     } catch (error) {
-      synchronizationNeedsRetry.current = true;
+      if (mode !== "upload") {
+        // A failed download may already have transferred part of a large snapshot.
+        const previous = nextCheck.current.workspaceId === workspaceId ? nextCheck.current.retryDelay : 0;
+        const retryDelay = Math.min(SYNC_INTERVAL_MS, previous ? previous * 2 : 30_000);
+        nextCheck.current = { workspaceId, at: Date.now() + retryDelay, retryDelay };
+      }
       console.error("Synchronisation hors ligne impossible.", error);
+      if (force) throw error;
     } finally {
       synchronizationRunning.current = false;
       refreshSyncState();
       if (forcedSynchronizationPending.current) {
         forcedSynchronizationPending.current = false;
-        void synchronize(true);
+        await synchronize("manual");
       }
     }
-  }, [isSupabase, queryClient, refreshSyncState, workspaceId]);
+  }, [isSupabase, isLocked, workspaceId, refreshSyncState, invalidate]);
 
   useEffect(() => {
+    let checkTimer: number | undefined;
+    let queuedTimer: number | undefined;
+    let disposed = false;
+    const active = () => isSupabase && !isLocked && !!workspaceId && navigator.onLine;
+    const schedule = () => {
+      if (disposed || !active() || document.visibilityState !== "visible") return;
+      const current = getSupabaseSyncState(workspaceId);
+      const remaining = deadline(current.lastCheckedAt) - Date.now();
+      // Pending writes keep their own retry schedule even when downloads back off.
+      const delay = current.pendingCount ? Math.min(30_000, remaining) : remaining;
+      window.clearTimeout(checkTimer);
+      checkTimer = window.setTimeout(() => void checkWhenDue(), Math.max(1000, delay));
+    };
+    const deadline = (checkedAt?: string) => {
+      const last = Date.parse(checkedAt ?? "");
+      if (nextCheck.current.workspaceId === workspaceId && nextCheck.current.retryDelay) return nextCheck.current.at;
+      return Math.max(
+        nextCheck.current.workspaceId === workspaceId ? nextCheck.current.at : 0,
+        last <= Date.now() ? last + SYNC_INTERVAL_MS : 0
+      );
+    };
+    const checkWhenDue = async (reconnected = false) => {
+      window.clearTimeout(checkTimer);
+      if (!active() || document.visibilityState !== "visible") return;
+      const current = getSupabaseSyncState(workspaceId);
+      if (reconnected || deadline(current.lastCheckedAt) <= Date.now()) {
+        await synchronize("check");
+      } else if (current.pendingCount) {
+        await synchronize("upload");
+      }
+      schedule();
+    };
     const handleOnline = () => {
       setIsOnline(true);
-      void synchronize(false, true);
+      if (document.visibilityState === "visible") void checkWhenDue(true);
+      else if (active() && getSupabaseSyncState(workspaceId).pendingCount) void synchronize("upload");
     };
-    const handleOffline = () => refreshSyncState();
-    let queuedTimer: number | undefined;
     const handleSyncState = (event: Event) => {
       refreshSyncState();
-      // IndexedDB was refreshed by another tab. Its revision may already match
-      // the server, so a subsequent sync will not invalidate these queries.
-      if ((event as CustomEvent).detail?.external) {
-        void Promise.all([
-          "contracts", "contract", "contract-lists", "nif-lookup", "identification",
-          "dossiers", "tags", "suggestions", "task_contract_suggestions"
-        ].map(key => queryClient.invalidateQueries({ queryKey: [key] })));
-      }
-      if ((event as CustomEvent).detail?.queued && navigator.onLine) {
+      const detail = (event as CustomEvent).detail;
+      if (detail?.external) void invalidate(workspaceQueries);
+      if (detail?.queued && active()) {
         window.clearTimeout(queuedTimer);
-        queuedTimer = window.setTimeout(() => void synchronize(false), 1000);
+        queuedTimer = window.setTimeout(() => void synchronize("upload").then(schedule), 1000);
       }
     };
-    // Local reads no longer poll the server. Check its revision even when the
-    // outbox is empty so other devices' changes reach an idle open page.
-    const retryTimer = window.setInterval(() => {
-      if (!isSupabase || !navigator.onLine || document.visibilityState !== "visible" || synchronizationRunning.current) return;
-      if (!getSupabaseSyncState(workspaceId).isSyncing) void synchronize(false, true);
-    }, 30_000);
-    const handleVisibility = () => {
-      if (document.visibilityState === "visible" && navigator.onLine) {
-        void synchronize(false, true);
-      }
-    };
-
+    const handleVisibility = () => { void checkWhenDue(); };
     window.addEventListener("online", handleOnline);
-    window.addEventListener("offline", handleOffline);
+    window.addEventListener("offline", refreshSyncState);
     window.addEventListener("contribution-offline-sync", handleSyncState);
     document.addEventListener("visibilitychange", handleVisibility);
     window.addEventListener("focus", handleVisibility);
-
     refreshSyncState();
-    // Let the local page render before checking for changes on other devices.
-    const initialSyncTimer = navigator.onLine
-      ? window.setTimeout(() => void synchronize(false, true), 750)
-      : null;
-
+    if (active()) checkTimer = window.setTimeout(() => void checkWhenDue(), 750);
     return () => {
-      window.clearInterval(retryTimer);
+      disposed = true;
+      window.clearTimeout(checkTimer);
       window.clearTimeout(queuedTimer);
-      if (initialSyncTimer !== null) window.clearTimeout(initialSyncTimer);
       window.removeEventListener("online", handleOnline);
-      window.removeEventListener("offline", handleOffline);
+      window.removeEventListener("offline", refreshSyncState);
       window.removeEventListener("contribution-offline-sync", handleSyncState);
       document.removeEventListener("visibilitychange", handleVisibility);
       window.removeEventListener("focus", handleVisibility);
     };
-  }, [isSupabase, queryClient, refreshSyncState, synchronize, workspaceId]);
+  }, [isSupabase, isLocked, refreshSyncState, synchronize, workspaceId, invalidate]);
 
   useEffect(() => {
     if (inContractSheet) return;
@@ -277,7 +294,7 @@ export function AppLayout() {
         isResizing={isResizing}
         isOnline={isOnline}
         syncState={overview.state}
-        onSync={async () => { await Promise.all([synchronize(true), syncMagnets(), overview.refresh()]); }}
+        onSync={async () => { await Promise.all([synchronize("manual"), syncMagnets(), overview.refresh()]); }}
       />
       <NavigationScope.Provider key={scope} value={scope}>
         <div className="main" ref={mainRef}>

@@ -1,3 +1,4 @@
+import { SYNC_INTERVAL_MS } from "../../lib/syncInterval";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../auth/auth";
 import { getDataProvider } from "../../data/dataProvider";
@@ -20,11 +21,11 @@ export function useRoadmapPages(enabled: boolean, contracts = false) {
     enabled: enabled && !!user,
     queryFn: () => refreshRoadmaps(user!, contracts),
     networkMode: "always",
-    staleTime: 0,
+    staleTime: usesSupabase ? SYNC_INTERVAL_MS : 0,
     retry: false,
     refetchOnReconnect: "always",
     refetchOnWindowFocus: true,
-    refetchInterval: 30_000
+    refetchInterval: usesSupabase ? SYNC_INTERVAL_MS : 30_000
   });
   function saved(target: RoadmapTarget, ids: string[]) {
     // Show the saved pages immediately, even on a slow mobile connection.

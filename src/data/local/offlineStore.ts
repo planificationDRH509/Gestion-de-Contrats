@@ -492,6 +492,7 @@ export function setWorkspaceSyncMetadata(
     snapshotVersion?: number;
     remoteRevision?: string | null;
     lastSyncedAt?: string | null;
+    lastCheckedAt?: string;
     lastFullSyncedAt?: string | null;
     lastTrashSyncedAt?: string | null;
     lastError?: string | null;
@@ -637,6 +638,7 @@ export function replaceWorkspaceCache(
     // A skipped, still-pending edit must be revisited once the server has acknowledged it.
     if (!pending.length && identityRevision === identityCacheRevision) metadata.remoteRevision = cursor.after;
     metadata.lastSyncedAt = now();
+    metadata.lastCheckedAt = metadata.lastSyncedAt;
     metadata.lastError = pending.find(item => item.lastError)?.lastError ?? null;
   }
   saveDb(db, { cacheOnly: true });

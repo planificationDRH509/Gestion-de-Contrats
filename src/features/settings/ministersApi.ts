@@ -1,3 +1,4 @@
+import { SYNC_INTERVAL_MS } from "../../lib/syncInterval";
 import { queueReferenceChange } from '../../data/local/referenceQueue';
 import type { ReferencePatch } from '../../data/local/referenceOverlay';
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -16,7 +17,8 @@ export function useMinisters() {
   const query = useQuery<MinisterRegistry>({
     queryKey, enabled: Boolean(user) && !isLocked,
     initialData: readMinistersCache, initialDataUpdatedAt: 0,
-    staleTime: 10_000, refetchInterval: 30_000, refetchOnReconnect: "always", refetchOnWindowFocus: "always",
+    staleTime: remote ? SYNC_INTERVAL_MS : 10_000, refetchInterval: remote ? SYNC_INTERVAL_MS : 30_000,
+    refetchOnReconnect: "always", refetchOnWindowFocus: remote ? true : "always",
     queryFn: async ({ signal }) => {
       const local = readMinistersCache();
       if (local) client.setQueryData(queryKey, local);

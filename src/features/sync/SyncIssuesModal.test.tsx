@@ -131,7 +131,7 @@ it("refreshes the list when another synchronization resolves an error", () => {
 it("allows reading errors offline and disables the server actions", () => {
   show({ isOnline: false });
   expect(screen.getByRole("status")).toHaveTextContent("Hors ligne");
-  expect(screen.getByRole("button", { name: "Synchroniser" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Actualiser maintenant" })).toBeDisabled();
   expect(screen.getAllByRole("button", { name: "Réessayer" }).every(button => (button as HTMLButtonElement).disabled)).toBe(true);
   expect(screen.getByRole("button", { name: "Fermer" })).toBeEnabled();
 });
@@ -143,7 +143,7 @@ it("permits manual synchronization with no errors and restores focus when closed
   trigger.focus();
   const view = show();
   expect(screen.getByText("Aucune erreur de synchronisation.")).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Synchroniser" }));
+  fireEvent.click(screen.getByRole("button", { name: "Actualiser maintenant" }));
   await waitFor(() => expect(mocks.sync).toHaveBeenCalledOnce());
   view.unmount();
   expect(trigger).toHaveFocus();

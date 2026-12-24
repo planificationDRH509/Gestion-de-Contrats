@@ -1,5 +1,6 @@
+import { SYNC_INTERVAL_MS } from '../../lib/syncInterval';
 import type { AuthUser } from '../auth/auth';
-import { manageAttachments, type Attachment, type AttachmentPerson } from './attachmentsRepository';
+import { manageAttachments, remoteAttachments, type Attachment, type AttachmentPerson } from './attachmentsRepository';
 
 export function personAttachmentsQuery(user: AuthUser | null, person: AttachmentPerson) {
   return {
@@ -7,7 +8,7 @@ export function personAttachmentsQuery(user: AuthUser | null, person: Attachment
     enabled: !!user,
     retry: false,
     networkMode: 'always' as const,
-    staleTime: 30_000,
+    staleTime: remoteAttachments ? SYNC_INTERVAL_MS : 30_000,
     queryFn: async () => await manageAttachments(user!, person, 'list') as Attachment[]
   };
 }

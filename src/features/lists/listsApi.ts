@@ -1,3 +1,4 @@
+import { SYNC_INTERVAL_MS } from "../../lib/syncInterval";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getSupabaseClient } from "../../data/supabase/supabaseClient";
 import { sqliteApiRequest } from "../../data/local/sqliteApiClient";
@@ -46,7 +47,7 @@ export function useContractLists() {
       ? () => readCachedContractLists(user.workspaceId) : undefined,
     initialDataUpdatedAt: 0,
     staleTime: 0, refetchOnMount: "always", refetchOnWindowFocus: true,
-    refetchOnReconnect: "always", refetchInterval: 30_000, retry: false
+    refetchOnReconnect: "always", refetchInterval: remote ? SYNC_INTERVAL_MS : 30_000, retry: false
   });
 }
 export function useListOperation() {

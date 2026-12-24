@@ -1,3 +1,4 @@
+import { SYNC_INTERVAL_MS } from "../../lib/syncInterval";
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { useAuth } from '../auth/auth';
@@ -15,7 +16,8 @@ export function useDrafts() {
   const query = useQuery<DraftRegistry>({
     queryKey, enabled: Boolean(user) && !isLocked && !readOnly,
     initialData: readDraftsCache, initialDataUpdatedAt: 0,
-    staleTime: 10000, refetchInterval: 30000, refetchOnReconnect: 'always', refetchOnWindowFocus: 'always',
+    staleTime: remote ? SYNC_INTERVAL_MS : 10_000, refetchInterval: remote ? SYNC_INTERVAL_MS : 30_000,
+    refetchOnReconnect: 'always', refetchOnWindowFocus: remote ? true : 'always',
     queryFn: async ({ signal }) => {
       const local = readDraftsCache();
       if (!navigator.onLine && local) return local;

@@ -1,3 +1,4 @@
+import { SYNC_INTERVAL_MS } from "../../lib/syncInterval";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "../auth/auth";
 import { synchronizeImportReports } from "./contractImportReportSync";
@@ -9,13 +10,13 @@ export function useImportReportSync() {
     queryKey: ["import-report-sync", user?.workspaceId, user?.id],
     enabled,
     networkMode: "online",
-    staleTime: 0,
+    staleTime: SYNC_INTERVAL_MS,
     queryFn: async () => {
       await synchronizeImportReports({ workspaceId: user!.workspaceId, userId: user!.id });
       return Date.now();
     },
-    refetchInterval: enabled ? 60_000 : false,
-    refetchOnMount: "always",
+    refetchInterval: enabled ? SYNC_INTERVAL_MS : false,
+    refetchOnMount: true,
     refetchOnReconnect: "always",
     refetchOnWindowFocus: true,
     retry: 1

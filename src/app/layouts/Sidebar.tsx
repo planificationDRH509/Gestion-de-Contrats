@@ -259,10 +259,18 @@ function SidebarFooter({ user, collapsed, mode, isOnline, isLocked, syncState, o
             </div>
           )}
           
-          <div className="sidebar-mode">
-            <span className={`sidebar-mode-dot${(mode === "supabase" ? synchronized : isOnline) ? " is-online" : ""}`} />
-            {mode === "supabase" && synchronized ? "Données synchronisées" : "Données locales"}
-          </div>
+          {mode === "supabase" ? (
+            <button type="button" className="sidebar-mode" disabled={isLocked}
+              aria-haspopup="dialog" aria-expanded={issuesOpen && !isLocked} onClick={() => setIssuesOpen(true)}>
+              <span className={`sidebar-mode-dot${synchronized ? " is-online" : ""}`} />
+              {synchronized ? "Données synchronisées" : "Données locales"}
+            </button>
+          ) : (
+            <div className="sidebar-mode">
+              <span className={`sidebar-mode-dot${isOnline ? " is-online" : ""}`} />
+              Données locales
+            </div>
+          )}
         </div>
       ) : (
         <button

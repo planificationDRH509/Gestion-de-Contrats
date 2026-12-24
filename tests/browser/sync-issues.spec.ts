@@ -105,7 +105,7 @@ test('resolves individual synchronization errors and continues dependent uploads
   // The initial synchronization refreshes both rejections and their dependents.
   // Confirm against that version, not against the preloaded error messages.
   await expect(dialog.getByText(/En attente de la résolution d’une action liée/)).toHaveCount(2);
-  await expect(dialog.getByRole('button', { name: 'Synchroniser', exact: true })).toBeEnabled();
+  await expect(dialog.getByRole('button', { name: 'Actualiser maintenant', exact: true })).toBeEnabled();
   await page.screenshot({ path: '/tmp/contribution-sync-issues-errors.png' });
   await page.setViewportSize({ width: 768, height: 844 });
   const bounds = await dialog.boundingBox();
@@ -134,4 +134,59 @@ test('resolves individual synchronization errors and continues dependent uploads
   await card.click();
   await expect(dialog.getByRole('article')).toHaveCount(0);
   expect(errors).toEqual([]);
+});
+
+test('refreshes from either sidebar status using the last cursor, including after reload', async ({ page }) => {
+  const cursors: (string | null)[] = [];
+  const fullReads: string[] = [];
+  const workspaceId = 'workspace_default';
+  await page.addInitScript(workspaceId => {
+    const now = new Date().toISOString();
+    localStorage.setItem('contribution_auth', JSON.stringify({
+      id: 'manual', username: 'agent', name: 'Agent', workspaceId, role: 'agent', taskSessionToken: 'fixture'
+    }));
+    localStorage.setItem('contribution_last_activity', String(Date.now()));
+    localStorage.setItem('contribution_local_db', JSON.stringify({
+      workspaces: [{ id: workspaceId, name: 'Test', createdAt: now, updatedAt: now }],
+      contracts: [], applicants: [], dossiers: [], tags: [], contractTags: [], printJobs: [], outbox: [],
+      contractLists: [], cachedListWorkspaces: [workspaceId],
+      syncMetadata: { [workspaceId]: { snapshotVersion: 1, remoteRevision: 'v2:test:1',
+        lastFullSyncedAt: now, lastTrashSyncedAt: now, lastSyncedAt: now } }
+    }));
+  }, workspaceId);
+  await page.route('**/*.supabase.co/**', async route => {
+    const request = route.request();
+    const table = new URL(request.url()).pathname.split('/').at(-1)!;
+    let data: unknown = [];
+    if (table === 'app_users') data = { role: 'agent', is_suspended: false };
+    if (table === 'read_restriction_snapshot') data = { revision: 'empty', rows: [] };
+    if (table === 'contrat' || table === 'identification') fullReads.push(table);
+    if (table === 'offline_workspace_changes') {
+      const cursor = request.postDataJSON().p_cursor;
+      cursors.push(cursor);
+      data = { cursor: 'v2:test:2', more: false, changes: cursor === 'v2:test:1'
+        ? [['dossiers', 'new', { id: 'new', workspace_id: workspaceId, created_by: 'manual', name: 'Actualisation immédiate',
+          created_at: '2026-12-01', updated_at: '2026-12-01' }]] : [] };
+    }
+    await route.fulfill({ json: data });
+  });
+  await page.goto('http://127.0.0.1:5179/app/dossiers');
+  const dialog = page.getByRole('dialog', { name: 'Synchronisation' });
+  const button = dialog.getByRole('button', { name: 'Actualiser maintenant' });
+  await page.locator('.sidebar-mode').click();
+  await expect(button).toBeEnabled();
+  expect(cursors).toEqual([]);
+  await button.click();
+  await expect(button).toBeEnabled();
+  await dialog.getByRole('button', { name: 'Fermer' }).click();
+  expect(cursors).toEqual(['v2:test:1']);
+  await expect(page.getByText('Actualisation immédiate').first()).toBeVisible();
+  await page.reload();
+  await expect(page.getByText('Actualisation immédiate').first()).toBeVisible();
+  await page.locator('.offline-sync-card').click();
+  await expect(button).toBeEnabled();
+  await button.click();
+  await expect(button).toBeEnabled();
+  expect(cursors).toEqual(['v2:test:1', 'v2:test:2']);
+  expect(fullReads).toEqual([]);
 });

@@ -1,3 +1,4 @@
+import { SYNC_INTERVAL_MS } from "../../lib/syncInterval";
 import { flushPrivateTaskOutbox } from "./privateTaskSync";
 import type { ChecklistChange } from "./taskChecklist";
 import {
@@ -194,9 +195,9 @@ export function usePrivateTasks() {
       }
     },
     enabled: Boolean(user?.id && user.taskSessionToken),
-    staleTime: 0,
-    refetchInterval: isOffline() ? false : 15_000,
-    refetchOnMount: "always",
+    staleTime: SYNC_INTERVAL_MS,
+    refetchInterval: isOffline() ? false : SYNC_INTERVAL_MS,
+    refetchOnMount: true,
     refetchOnReconnect: "always",
     refetchOnWindowFocus: true
   });

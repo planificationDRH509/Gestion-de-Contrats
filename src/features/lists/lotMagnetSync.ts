@@ -1,3 +1,4 @@
+import { SYNC_INTERVAL_MS } from "../../lib/syncInterval";
 import { useCallback, useEffect, useRef } from "react";
 import { z } from "zod";
 import { sqliteApiRequest } from "../../data/local/sqliteApiClient";
@@ -119,10 +120,12 @@ export async function syncLotMagnets(scope: Scope, store = storeFor(scope)) {
 
 export function useLotMagnetSync(workspaceId: string, userId: string, viewingLots: boolean) {
   const retry = useRef(false);
+  const lastCheck = useRef(0);
   const run = useCallback(async () => {
     if (!workspaceId || !userId) return;
     if (!navigator.onLine) { retry.current = true; return; }
     try {
+      lastCheck.current = Date.now();
       await syncLotMagnets({ workspaceId, userId });
       retry.current = false;
     } catch (error) {
@@ -133,15 +136,17 @@ export function useLotMagnetSync(workspaceId: string, userId: string, viewingLot
   useEffect(() => {
     if (!workspaceId || !userId) return;
     let timer: number | undefined;
+    const remote = import.meta.env.VITE_DATA_PROVIDER === "supabase";
     const refresh = () => {
-      if ((viewingLots || retry.current) && document.visibilityState === "visible") void run();
+      if (document.visibilityState !== "visible") return;
+      if (retry.current || (viewingLots && (!remote || Date.now() - lastCheck.current >= SYNC_INTERVAL_MS))) void run();
     };
     const edited = () => {
       window.clearTimeout(timer);
       timer = window.setTimeout(run, 250);
     };
     void run();
-    const interval = window.setInterval(refresh, 30_000);
+    const interval = window.setInterval(refresh, remote ? SYNC_INTERVAL_MS : 30_000);
     window.addEventListener("lot-magnets-edited", edited);
     window.addEventListener("online", run);
     document.addEventListener("visibilitychange", refresh);

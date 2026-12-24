@@ -11,7 +11,7 @@
 - Après 15 minutes d'inactivité, le déverrouillage vérifie d'abord l'empreinte locale du mot de passe, même avec Internet, et conserve le jeton de session existant. Le serveur intervient si cette vérification locale n'est pas disponible. La limite d'essais, les suspensions connues et les contrôles de compte en arrière-plan restent actifs.
 - Les opérations de tâches envoyées sont immuables. Les modifications faites pendant l'envoi restent dans la file. Le serveur conserve un reçu par opération pour empêcher les doublons après une réponse perdue.
 - La synchronisation des tâches fonctionne aussi lorsque leur page n'est pas ouverte. L'historique des impressions est mis en attente et envoyé avec un identifiant stable.
-- « Disponible hors ligne » nécessite un premier téléchargement complet. Avec la migration de synchronisation incrémentale, les vérifications suivantes récupèrent uniquement les changements, y compris les suppressions et les relations. Une actualisation forcée ou un changement de révision incompatible demande un nouvel instantané complet.
+- « Disponible hors ligne » nécessite un premier téléchargement complet. Avec la migration de synchronisation incrémentale, les vérifications suivantes récupèrent uniquement les changements, y compris les suppressions et les relations. Le bouton « Actualiser maintenant » lance immédiatement cette vérification. Une copie incomplète ou une révision incompatible nécessite un nouveau téléchargement complet.
 - Les requêtes Supabase ont un délai maximal de 15 secondes ; les erreurs de programmation ne sont plus toutes assimilées à une panne réseau.
 
 ## Import et synchronisation incrémentale
@@ -52,7 +52,7 @@ Les contrats actifs (recherche, filtres, pagination et sélection multiple), ide
 
 Les créations et modifications courantes, imports, changements d’état/durée/dossier, suppressions récupérables, étiquettes, tâches et épingles sont enregistrés localement avant toute synchronisation. La réponse attend la persistance locale, pas le réseau. Les tâches déchiffrées et les référentiels en cache s’affichent pendant leur actualisation distante.
 
-Lorsque la page est visible et que l’appareil est en ligne, l’application vérifie les changements toutes les 30 secondes. La vérification se déclenche aussi au retour de la connexion et à la réouverture de l’onglet.
+Lorsque la page est visible et que l’appareil est en ligne, l’application vérifie les changements toutes les 30 minutes. Le retour dans un onglet ne déclenche la lecture que si elle est due. La reconnexion et l’action « Actualiser maintenant » dans l’état de synchronisation permettent de vérifier les changements sans attendre. Les modifications locales restent envoyées dès que possible. Les contrôles de sécurité des comptes conservent leur fréquence.
 
 Les modifications indépendantes d’une même fiche, d’un contrat ou d’un dossier sont fusionnées en comparant chaque champ à sa valeur d’origine. Pour un même champ, la modification la plus récente l’emporte et le serveur garde sa valeur à égalité. Les changements de NIF ambigus nécessitent une résolution explicite. Le compteur inclut les opérations de l’espace, les tâches privées, les rapports d’import et les restrictions. Les données privées restent dans leur stockage distinct.
 

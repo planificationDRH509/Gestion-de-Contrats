@@ -28,6 +28,7 @@ export type LocalSyncMetadata = {
   snapshotVersion?: number;
   remoteRevision?: string | null;
   lastSyncedAt?: string | null;
+  lastCheckedAt?: string;
   lastFullSyncedAt?: string | null;
   lastTrashSyncedAt?: string | null;
   lastError?: string | null;
