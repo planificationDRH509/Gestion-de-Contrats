@@ -9,8 +9,10 @@ for (const touch of [false, true]) {
       const date = new Date();
       const workspaceId = 'workspace_default';
       const user = { id: 'menu-user', workspaceId, name: 'Test', username: 'test', role: 'admin', taskSessionToken: 'fixture' };
+      const postIt = { id: 'urgent', workspaceId, name: 'Urgent', color: '#df3355', createdAt: date.toISOString(), updatedAt: date.toISOString() };
       const contract = {
         id: 'contract1', workspaceId, createdBy: user.id, firstName: 'Marie', lastName: 'Jean',
+        tags: [postIt],
         gender: 'Femme', address: 'Delmas', position: 'Infirmière', assignment: 'Direction',
         status: 'saisie', nif: '1234567890', ninu: '9876543211', annee_fiscale: getFiscalYearForDate(date), durationMonths: 6,
         salaryNumber: 35000, salaryText: 'Trente-cinq mille', createdAt: date.toISOString(), updatedAt: date.toISOString()
@@ -24,7 +26,9 @@ for (const touch of [false, true]) {
         const assigned = { ...contract, id: 'contract2', firstName: 'Paul', lastName: 'Louis', nif: '1234567891', ninu: '9876543210',
           position: 'Responsable de la planification et du suivi', assignment: 'Direction départementale de la santé de l’Ouest',
           dossierId: dossier.id, documentAlerts: [{ document: 'CV', status: 'missing' }] };
-        localStorage.setItem('contribution_local_db', JSON.stringify({ contracts: [contract, assigned], dossiers: [dossier] }));
+        const contracts = [contract, assigned];
+        localStorage.setItem('contribution_local_db', JSON.stringify({ contracts, dossiers: [dossier], tags: contract.tags,
+          contractTags: contracts.map(row => ({ contractId: row.id, tagId: contract.tags[0].id, createdAt: row.createdAt })) }));
       }, { user, contract });
       await page.route('**/*.supabase.co/**', route => route.abort('internetdisconnected'));
       await page.goto('http://127.0.0.1:5179/app/contrats');
@@ -41,7 +45,7 @@ for (const touch of [false, true]) {
       const sort = button('Trier');
       if (touch) await activate(toolbar.getByRole('button', { name: /Filtres/ }));
       await checkToggle(sort);
-      await checkToggle(toolbar.getByRole('button', { name: 'Hashtag' }));
+      await checkToggle(toolbar.getByRole('button', { name: 'Post-it' }));
       await activate(sort);
       await activate(page.getByRole('searchbox', { name: 'Rechercher par nom, NIF ou NINU' }));
       await expect(menu).toBeHidden();
@@ -125,11 +129,13 @@ for (const touch of [false, true]) {
         await page.setViewportSize({ width: 1120, height: 1000 });
       }
       const dossier = card.getByRole('button', { name: 'Ajouter au dossier' });
-      const tags = card.getByRole('button', { name: 'Ajouter un hashtag au contrat de Marie Jean' });
+      const tags = card.getByRole('button', { name: 'Ajouter un Post-it au contrat de Marie Jean' });
       await expect(dossier).toHaveText('Dossier');
       const stepArea = touch ? '.contracts-main' : '.contracts-actions';
       await expect(card.locator(stepArea).getByRole('button', { name: 'Saisie' })).toBeVisible();
-      if (!touch) await expect(card.locator('.contracts-badges .contract-step + .dossier-badge')).toBeVisible();
+      if (!touch) await expect(card.locator('.contracts-badges .contract-step ~ .dossier-badge')).toBeVisible();
+      await expect(card.locator('.contracts-badges + .contract-post-its .post-it')).toHaveText('Urgent');
+      await expect(card.locator('.contract-post-its + .icon-actions .contract-tag-add')).toBeVisible();
       await expect(card.locator('.contracts-actions').getByRole('button', { name: 'Ajouter au dossier' })).toBeVisible();
       const picker = page.getByRole('dialog', { name: 'Déplacer 1 contrat' });
       await activate(dossier);
@@ -140,7 +146,8 @@ for (const touch of [false, true]) {
       const actions = card.getByRole('button', { name: 'Actions autorisées' });
       await activate(actions);
       await expect(menu.getByRole('menuitem', { name: 'Alertes' })).toBeEnabled();
-      await expect(menu.getByRole('menuitem')).toHaveCount(4);
+      await expect(menu.getByRole('menuitem', { name: 'Téléphone' })).toBeEnabled();
+      await expect(menu.getByRole('menuitem')).toHaveCount(5);
       await expect(menu.getByRole('menuitem', { name: 'Afficher les informations' })).toBeEnabled();
       await expect(menu.getByRole('menuitem', { name: 'Lettre d’affectation' })).toBeDisabled();
       await expect(menu.getByRole('menuitem', { name: 'Supprimer le contrat…' })).toBeEnabled();
@@ -160,7 +167,7 @@ for (const touch of [false, true]) {
       await expect(picker.getByRole('button', { name: 'Retirer du dossier Campagne' })).toBeEnabled();
       await activate(picker.getByRole('button', { name: 'Fermer', exact: true }));
       await expect(assignedCard.locator(stepArea).getByRole('button', { name: 'Saisie' })).toBeVisible();
-      if (!touch) await expect(assignedCard.locator('.contracts-badges .contract-step + .dossier-badge')).toBeVisible();
+      if (!touch) await expect(assignedCard.locator('.contracts-badges .contract-step ~ .dossier-badge')).toBeVisible();
       if (!touch) {
         await expect(assignedCard.locator('.contract-pay-label')).toBeHidden();
         await expect(assignedCard.getByRole('img', { name: 'Salaire' })).toBeVisible();
@@ -227,14 +234,15 @@ for (const touch of [false, true]) {
       await activate(assignedActions);
       await expect(menu.getByRole('menuitem', { name: 'Alertes (1)', exact: true })).toBeEnabled();
       await expect(menu.getByRole('menuitem', { name: 'Changer de dossier' })).toBeEnabled();
-      await expect(menu.getByRole('menuitem')).toHaveCount(5);
+      await expect(menu.getByRole('menuitem', { name: 'Téléphone' })).toBeEnabled();
+      await expect(menu.getByRole('menuitem')).toHaveCount(6);
       for (const name of ['Attribuer à un dossier', 'Créer un dossier…', 'Retirer du dossier']) {
         await expect(menu.getByRole('menuitem', { name })).toHaveCount(0);
       }
       await activate(assignedActions);
       await expect(menu).toBeHidden();
       await activate(tags);
-      await expect(menu.getByText('Hashtags du contrat')).toBeVisible();
+      await expect(menu.getByText('Post-it du contrat')).toBeVisible();
       await activate(tags);
       await expect(menu).toBeHidden();
 
@@ -242,6 +250,7 @@ for (const touch of [false, true]) {
       if (!touch) {
         await card.getByText('Marie Jean', { exact: true }).click({ button: 'right' });
         await expect(menu.getByRole('menuitem', { name: 'Attribuer à un dossier' })).toBeVisible();
+        await expect(menu.getByRole('menuitem', { name: 'Téléphone' })).toHaveCount(0);
         await page.keyboard.press('Escape');
         await expect(menu).toBeHidden();
       }
@@ -255,7 +264,7 @@ for (const touch of [false, true]) {
       await expect(menu.getByText("Changer l’étape")).toBeVisible();
       await activate(selectionStatus);
       await expect(menu).toBeHidden();
-      for (const trigger of [button('Gérer les hashtags de la sélection'), button('Exporter la sélection')]) {
+      for (const trigger of [button('Gérer les Post-it de la sélection'), button('Exporter la sélection')]) {
         await checkToggle(trigger);
       }
 

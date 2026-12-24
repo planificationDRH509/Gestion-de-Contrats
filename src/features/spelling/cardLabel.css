@@ -1,0 +1,16 @@
+@media screen {
+  .contract-spelling-error { color: #c52230; }
+  [data-theme="dark"] .contract-spelling-error { color: #ff8088; }
+  .contract-spelling-error.is-space { white-space: pre-wrap; border-bottom: 2px solid currentColor; }
+  .contract-spelling-button {
+    padding: 0;
+    background: none;
+    border: 0;
+    font: inherit;
+    letter-spacing: inherit;
+    text-align: inherit;
+    color: inherit;
+    cursor: pointer;
+  }
+  .contract-spelling-button:hover .contract-spelling-error { text-decoration: underline; }
+}

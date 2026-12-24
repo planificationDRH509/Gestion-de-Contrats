@@ -20,6 +20,7 @@ type Props = {
   onStatus: () => void;
   alertsLabel?: string;
   onAlerts?: () => void;
+  onPhone?: () => void;
   onTags: () => void;
   onLetter: () => void;
   deleteDisabled?: boolean;
@@ -45,6 +46,7 @@ export function ContractActionsMenu(props: Props) {
   const changeLot = card && props.cardLot && can("contracts.edit");
   const showStatus = !card && can("contracts.change_status");
   const showAlerts = singleAvailable && props.onAlerts;
+  const onPhone = card && can("contracts.edit") ? props.onPhone : undefined;
   const showTags = !card && can("contracts.edit");
   const onDuration = can("contracts.edit") ? props.onDuration : undefined;
   const showPrint = !card && props.documentActionsAvailable !== false && can("contracts.print");
@@ -75,11 +77,12 @@ export function ContractActionsMenu(props: Props) {
       <Action icon="create_new_folder" label="Créer un dossier…" onClick={props.onNewDossier} />
       <Action icon="folder_off" label="Retirer du dossier" onClick={props.onRemoveDossier} />
     </div>}
-    {(showStatus || showTags || onDuration || showAlerts) && <div className="contract-menu-group" role="group" aria-label="Suivi">
+    {(showStatus || showTags || onDuration || showAlerts || onPhone) && <div className="contract-menu-group" role="group" aria-label="Suivi">
       <div className="contract-menu-label">Suivi</div>
       {showAlerts && <Action icon="warning" label={props.alertsLabel ?? "Alertes"} onClick={showAlerts} />}
+      {onPhone && <Action icon="phone" label="Téléphone" onClick={onPhone} />}
       {showStatus && <Action icon="rule" label="Changer l’étape" submenu onClick={props.onStatus} />}
-      {showTags && <Action icon="tag" label={single ? "Ajouter un hashtag" : "Gérer les hashtags"} submenu onClick={props.onTags} />}
+      {showTags && <Action icon="sticky_note_2" label={single ? "Ajouter un Post-it" : "Gérer les Post-it"} submenu onClick={props.onTags} />}
       {onDuration && <Action icon="timer" label="Modifier la durée" submenu onClick={onDuration} />}
     </div>}
     {(singleAvailable || showPrint || (can("contracts.export") && props.onExport)) && <div className="contract-menu-group" role="group" aria-label="Documents">
@@ -97,5 +100,5 @@ export function ContractActionsMenu(props: Props) {
 
 /** Right-clicking a selected card keeps the entire selection as the action scope. */
 export function contractContextTargets(id: string, selected: string[], selectionScope: boolean) {
-  return selectionScope ? [...selected] : [id];
+  return selectionScope ? selected : [id];
 }

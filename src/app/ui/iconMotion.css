@@ -1,0 +1,137 @@
+@media screen and (prefers-reduced-motion: no-preference) {
+  /* Keep the hit area and the text still, including during a press. */
+  :is(.nav-item, .mobile-navigation > *, .sidebar-toggle-hamburger, .toolbar-action-button,
+      .icon-btn, .contract-pin-button, .dossiers-icon-button, .lists-icon-button, .task-icon-button,
+      .dx-star, .btn, .contracts-import):not(:disabled) {
+    > :is(.nav-icon, .lucide, .filter-sliders, .material-symbols-rounded):not(.is-spinning) {
+      transition: scale 190ms cubic-bezier(.22, 1.5, .4, 1);
+    }
+    &:active > :is(.nav-icon, .lucide, .filter-sliders, .material-symbols-rounded):not(.is-spinning) {
+      scale: .86;
+      transition-duration: 65ms;
+    }
+  }
+
+  /* Each drawing moves once. On a phone, selection also works without hover. */
+  :is(.nav-item, .mobile-navigation > *):is(:hover, :focus-visible) > .nav-icon,
+  .mobile-navigation > :is([aria-current], [aria-expanded="true"]) > .nav-icon {
+    .icon-ink {
+      stroke-dasharray: 1;
+      animation: icon-write 290ms ease-out backwards;
+    }
+    .icon-ink + .icon-ink { animation-delay: 100ms; }
+    .icon-flap {
+      transform-origin: 12px 20px;
+      animation: icon-open 440ms ease-in-out;
+    }
+    .icon-folder-edge {
+      transform-origin: 20px 10px;
+      animation: icon-reveal-edge 440ms ease-in-out;
+    }
+    .icon-lid {
+      transform-origin: 12px 6px;
+      animation: icon-unbox 440ms ease-in-out;
+    }
+    .icon-bars path {
+      transform-origin: 50% 15.5px;
+      animation: icon-chart 340ms ease-in-out;
+    }
+    .icon-bars path:nth-child(2) { animation-delay: 55ms; }
+    .icon-bars path:nth-child(3) { animation-delay: 110ms; }
+    .icon-plus {
+      transform-origin: center;
+      animation: icon-turn 350ms cubic-bezier(.25, .8, .4, 1.3);
+    }
+    .icon-head { animation: icon-lift 360ms ease-in-out; }
+    &.nav-icon-badge {
+      transform-origin: 50% 15%;
+      animation: icon-swing 460ms ease-out;
+    }
+    &.lucide-settings {
+      --turn: 60deg;
+      animation: icon-turn 440ms cubic-bezier(.3, .1, .2, 1);
+    }
+  }
+
+  .sidebar-toggle-hamburger:is(:hover, :focus-visible) > span {
+    animation: icon-collapse 360ms ease-in-out;
+  }
+  .sidebar.collapsed .sidebar-toggle-hamburger { --slide: 3px; }
+
+  /* The position of each slider follows the open/closed state. */
+  .filter-sliders g path {
+    transition: transform 270ms cubic-bezier(.25, 1.25, .4, 1);
+  }
+  .filter-sliders g path:last-child { transition-delay: 40ms; }
+  @media (hover: hover) {
+    [aria-expanded="false"]:is(:hover, :focus-visible) > .filter-sliders g path:first-child { transform: translateX(-2px); }
+    [aria-expanded="false"]:is(:hover, :focus-visible) > .filter-sliders g path:last-child { transform: translateX(2px); }
+  }
+  [aria-expanded="true"] > .filter-sliders g path:first-child { transform: translateX(-8px); }
+  [aria-expanded="true"] > .filter-sliders g path:last-child { transform: translateX(8px); }
+  .view-pill-unified > .lucide-chevron-down,
+  .mobile-contract-chevron { transition: transform 200ms ease-out; }
+  .view-pill-unified[aria-expanded="true"] > .lucide-chevron-down { transform: rotate(180deg); }
+
+  :is(.search-field-unified, .dossiers-search, .lists-search, .tasks-search-field,
+      .global-contract-search-input-row, .sug-search-field):focus-within
+      > :is(.lucide-search, .material-symbols-rounded):first-child {
+    animation: icon-search 420ms ease-in-out;
+  }
+
+  :is(button:enabled, a):is(:hover, :focus-visible) {
+    > .lucide-eye circle { animation: icon-look 470ms ease-in-out; }
+    > .lucide-printer rect {
+      transform-origin: 50% 14px;
+      animation: icon-print 420ms ease-in-out;
+    }
+    > .lucide-pencil { animation: icon-pencil 450ms ease-in-out; }
+    > .lucide-ellipsis-vertical circle { animation: icon-dot 250ms ease-in-out; }
+    > .lucide-ellipsis-vertical circle:first-child { animation-delay: 60ms; }
+    > .lucide-ellipsis-vertical circle:last-child { animation-delay: 120ms; }
+    > :is(.lucide-sticky-note, .lucide-star, .lucide-pin, .lucide-paperclip),
+    &.person-attachments-trigger > .material-symbols-rounded {
+      animation: icon-swing 400ms ease-out;
+    }
+    > :is(.lucide-message-square, .lucide-folder-plus, .lucide-list-plus, .lucide-camera),
+    &:is(.contracts-import, .toolbar-action-button[aria-pressed], .lists-icon-button,
+        .task-icon-button, .selection-bar-button, .tasks-sections button) > .material-symbols-rounded:first-child,
+    > .settings-card-icon { animation: icon-lift 340ms ease-out; }
+    > .lucide-arrow-down-wide-narrow,
+    &.contract-step > .lucide-chevron-down { animation: icon-down 330ms ease-in-out; }
+    > .lucide-plus,
+    &:is(.contracts-new-button, .tasks-create, .lists-page-heading .btn-primary) > .material-symbols-rounded {
+      animation: icon-turn 340ms cubic-bezier(.25, .8, .4, 1.3);
+    }
+    &.contracts-reset-button > .material-symbols-rounded {
+      --turn: -360deg;
+      animation: icon-turn 440ms ease-out;
+    }
+  }
+
+  @keyframes icon-write { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+  @keyframes icon-open { 45%, 60% { transform: skewX(-19deg) scaleY(.7); } }
+  @keyframes icon-reveal-edge {
+    0%, 100% { transform: scaleY(0); opacity: 1; }
+    45%, 60% { transform: scaleY(1); opacity: 1; }
+  }
+  @keyframes icon-unbox { 45%, 60% { transform: translateY(-2.6px) rotate(-3deg); } }
+  @keyframes icon-collapse { 45% { translate: var(--slide, -3px) 0; } }
+  @keyframes icon-chart { 35% { transform: scaleY(.25); } 78% { transform: scaleY(1.13); } }
+  @keyframes icon-turn { to { rotate: var(--turn, 90deg); } }
+  @keyframes icon-swing { 30% { rotate: -15deg; } 65% { rotate: 8deg; } }
+  @keyframes icon-lift { 42% { translate: 0 -2px; } 74% { translate: 0 .6px; } }
+  @keyframes icon-down { 45% { translate: 0 2.5px; } }
+  @keyframes icon-search {
+    35% { translate: -1px -1px; rotate: -16deg; scale: 1.12; }
+    70% { translate: 1px 0; rotate: 7deg; }
+  }
+  @keyframes icon-look { 28% { transform: translateX(-2.5px); } 68% { transform: translateX(2.5px); } }
+  @keyframes icon-print { 36% { transform: scaleY(.48); } 78% { transform: scaleY(1.08); } }
+  @keyframes icon-pencil {
+    25% { translate: -2px 0; rotate: -12deg; }
+    50% { translate: 0 -2px; }
+    75% { translate: 2px 0; rotate: 7deg; }
+  }
+  @keyframes icon-dot { 50% { transform: translateX(3px); } }
+}

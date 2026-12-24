@@ -1,13 +1,12 @@
 import { useSessionState } from "../../lib/navigationState";
 import { usesSalaryGridDraft } from "./contractDraftSelection";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { PanelLeftClose, PanelLeftOpen, Plus } from "lucide-react";
 import { printContractList } from "./printContractList";
-import { useBlocker, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth/auth";
 import { useContractsByIds } from "./contractsApi";
 import { useContractPrint } from "./useContractPrint";
-import type { PrintOptions } from "./PrintStatusProvider";
 import {
   ContractDocuments,
   CONTRACT_PAGES,
@@ -16,10 +15,10 @@ import {
 import { sortContracts } from "../../lib/contractSorting";
 import { PrintAddContractsDialog } from "./PrintAddContractsDialog";
 import { PrintContractIndexItem } from "./PrintContractIndexItem";
+import { PrintStepUndo } from "./PrintStepUndo";
 
 export function ContractsPrintPage() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const resumePrint: PrintOptions | undefined = useLocation().state?.resumePrint;
   const navigate = useNavigate();
   const { user } = useAuth();
   const workspaceId = user?.workspaceId ?? "";
@@ -38,14 +37,6 @@ export function ContractsPrintPage() {
   const [excludedIds, setExcludedIds] = useState<Set<string>>(() => new Set());
   const [activeContractId, setActiveContractId] = useState<string | null>(null);
 
-  useLayoutEffect(() => {
-    if (!resumePrint) return;
-    setPageSelection(resumePrint.pageSelection);
-    setForceLegacyDraft(resumePrint.forceLegacyDraft);
-    setExcludedIds(new Set());
-    if (documentsRef.current) documentsRef.current.scrollTop = 0;
-  }, [resumePrint, setPageSelection]);
-
   const idsParam = searchParams.get("ids") ?? "";
   const ids = useMemo(() => idsParam.split(",").map((id) => id.trim()).filter(Boolean), [idsParam]);
   const { data, isLoading } = useContractsByIds(ids, workspaceId);
@@ -53,16 +44,7 @@ export function ContractsPrintPage() {
   const orderedContracts = useMemo(() => sortContracts(data ?? [], "name_asc"), [data]);
 
   const printableContracts = useMemo(() => orderedContracts.filter(contract => !excludedIds.has(contract.id)), [orderedContracts, excludedIds]);
-  const { documentsReady, recordPrint, hasPendingPrint, confirmPrintStatus } = useContractPrint(printableContracts, pageSelection, forceLegacyDraft);
-  const blocker = useBlocker(({ currentLocation, nextLocation }) =>
-    currentLocation.pathname !== nextLocation.pathname && hasPendingPrint()
-  );
-
-  useEffect(() => {
-    if (blocker.state !== "blocked") return;
-    confirmPrintStatus();
-    blocker.proceed();
-  }, [blocker, confirmPrintStatus]);
+  const { documentsReady, recordPrint, printStep } = useContractPrint(printableContracts, pageSelection, forceLegacyDraft);
 
   useEffect(() => {
     if (addedBatchRef.current !== `${workspaceId}:${idsParam}`) setExcludedIds(new Set());
@@ -239,7 +221,8 @@ export function ContractsPrintPage() {
               Ancien modèle
             </button>
           )}
-          <button className="btn btn-primary" onClick={handlePrint} disabled={!documentsReady || pageSelection.length === 0 || printableContracts.length === 0}>
+          <PrintStepUndo {...printStep} />
+          <button className="btn btn-primary" onClick={handlePrint} disabled={printStep.isPending || !documentsReady || pageSelection.length === 0 || printableContracts.length === 0}>
             Imprimer
           </button>
         </div>

@@ -1,4 +1,5 @@
 import { outboxKeys } from "./outboxDependencies";
+import { legacyPartialStatus, normalizePrintStatus } from "../contractPrintStatus";
 import { migrateLegacyDraft } from "../../lib/drafts";
 import { withBrowserLock } from "../../lib/browserLock";
 import { migrateLegacyContract } from "../../features/settings/ministersCache";
@@ -213,6 +214,7 @@ function normalizeDb(value: LocalDb): LocalDb {
     contracts: Array.isArray(value.contracts)
       ? value.contracts.map((contract) => ({
           ...migrateLegacyDraft(migrateLegacyContract(contract)),
+          status: normalizePrintStatus(contract.status),
           salaryText: numberToFrenchWords(contract.salaryNumber),
           dossierId: resolveDossierId(value, contract.workspaceId, contract.dossierId),
           durationMonths: contract.durationMonths ?? 12,
@@ -240,10 +242,19 @@ function normalizeDb(value: LocalDb): LocalDb {
     printJobs: Array.isArray(value.printJobs) ? value.printJobs : [],
     outbox: Array.isArray(value.outbox) ? value.outbox.flatMap((item, index) => {
       item = { ...item, sequence: item.sequence ?? index };
-      // Legacy bulk edits did not capture base versions. Split them so each can
-      // be compared and resolved independently instead of blindly replayed.
+      if (item.type === "contract.create" || item.type === "contract.update") {
+        const base = item.payload.baseContract as Record<string, unknown> | undefined;
+        for (const field of ["status", "previousStatus"]) {
+          if (item.payload[field] === legacyPartialStatus) item.payload = { ...item.payload, [field]: "imprime" };
+        }
+        if (base?.status === legacyPartialStatus) {
+          item.payload = { ...item.payload, baseContract: { ...base, status: "imprime" } };
+        }
+      }
       const p = item.payload;
       if (item.type === "contract.create") item = { ...item, payload: migrateLegacyDraft(migrateLegacyContract(p)) };
+      // Legacy bulk edits did not capture base versions. Split them so each can
+      // be compared and resolved independently instead of blindly replayed.
       if (item.type === "contract.update" && !p.id && !p.status && Array.isArray(p.contractIds)) {
         return p.contractIds.map((id, index) => ({ ...item, id: `${item.id}:${id}`,
           sequence: (item.sequence ?? 0) + index / (p.contractIds as unknown[]).length,

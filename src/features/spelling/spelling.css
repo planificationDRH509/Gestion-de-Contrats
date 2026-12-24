@@ -1,0 +1,55 @@
+.spelling-page { container-type: inline-size; }
+.spelling-total, .spelling-partial, .spelling-empty { font-size: 13px; color: var(--ink-muted); }
+.spelling-partial { font-weight: 600; color: var(--ink); }
+.spelling-empty { text-align: center; padding: 36px 0; }
+.spelling-toolbar, .spelling-filters, .spelling-kind, .spelling-filters button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.spelling-toolbar { justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+.spelling-filters { gap: 4px; padding: 4px; background: var(--panel-muted); border-radius: 12px; }
+.spelling-filters button {
+  border: 0;
+  padding: 8px 12px;
+  border-radius: 9px;
+  color: var(--ink-muted);
+  background: transparent;
+  cursor: pointer;
+  font: 600 13px var(--font-body);
+}
+.spelling-filters button:hover { color: var(--ink); }
+.spelling-filters button[aria-pressed="true"] { background: var(--panel); color: var(--ink); box-shadow: var(--shadow); }
+.spelling-filters button span { font-size: 12px; font-variant-numeric: tabular-nums; opacity: .85; }
+.spelling-search { position: relative; flex: 1 1 200px; max-width: 345px; }
+.spelling-search svg { position: absolute; top: calc(50% - 8px); left: 12px; color: var(--ink-muted); }
+.spelling-search .input { width: 100%; padding-left: 36px; }
+.spelling-table { border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
+.spelling-table table { width: 100%; table-layout: fixed; border-collapse: collapse; text-align: left; }
+.spelling-table th, .spelling-table td { padding: 15px 18px; overflow-wrap: anywhere; }
+.spelling-table th { font-size: 12px; font-weight: 600; background: var(--panel-muted); }
+.spelling-table th:last-child { width: 21%; }
+.spelling-table td { vertical-align: top; border-top: 1px solid var(--border); font-size: 14px; line-height: 1.55; }
+.spelling-table tbody tr:hover { background: var(--panel-muted); }
+.spelling-label { white-space: pre-wrap; }
+.spelling-label mark {
+  color: inherit;
+  font-weight: 600;
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+  border-radius: 3px;
+}
+.spelling-table td:nth-child(2) mark { background: color-mix(in srgb, var(--success) 18%, transparent); }
+.spelling-table small { display: block; margin-top: 4px; font-size: 12px; color: var(--ink-muted); }
+.spelling-kind { font-weight: 500; font-size: 13px; }
+.spelling-kind svg { flex: none; color: var(--ink-muted); }
+@container (max-width: 720px) {
+  .spelling-search { max-width: 100%; }
+  .spelling-table th, .spelling-table td { padding: 12px 10px; }
+  .spelling-table th:last-child { width: 26%; }
+  .spelling-kind svg { display: none; }
+  .spelling-page .section-header { flex-wrap: wrap; gap: 6px; }
+}
+@container (max-width: 410px) {
+  .spelling-filters, .spelling-filters button { gap: 3px; }
+  .spelling-filters button { padding-inline: 5px; font-size: 12px; }
+}

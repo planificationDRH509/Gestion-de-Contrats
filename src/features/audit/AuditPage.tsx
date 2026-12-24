@@ -1,4 +1,3 @@
-import { commentText } from "../../lib/comments";
 import { useSessionState } from "../../lib/navigationState";
 import { AnimatedCount, ResultRows } from "../../app/ui/resultMotion";
 import { useMemo } from "react";
@@ -9,7 +8,7 @@ import type {
   ContractAuditAction,
   ContractAuditChange
 } from "../../data/types";
-import { CONTRACT_AUDIT_FIELD_LABELS } from "../../lib/contractAudit";
+import { ACTION_LABELS, describeChanges, displayActorName } from "./auditDisplay";
 import { useAuth } from "../auth/auth";
 import { useAppUsers } from "../auth/usersApi";
 import { useContractsList } from "../contracts/contractsApi";
@@ -23,62 +22,6 @@ type AuditEvent = {
   actor: AuditActor;
   changes: ContractAuditChange[];
 };
-
-const ACTION_LABELS: Record<ContractAuditAction, string> = {
-  creation: "Création",
-  modification: "Modification",
-  status: "Changement d’étape",
-  dossier: "Changement de dossier",
-  duration: "Changement de durée",
-  comment: "Commentaire",
-  deletion: "Suppression",
-  restoration: "Restauration"
-};
-
-const STATUS_LABELS: Record<string, string> = {
-  draft: "Brouillon",
-  final: "Final",
-  saisie: "Saisie",
-  liste: "En lot",
-  correction: "Correction",
-  impression_partiel: "Impression partielle",
-  imprime: "Imprimé",
-  signe: "Signé",
-  transfere: "Transféré",
-  classe: "Classé"
-};
-
-function formatValue(field: string, value: ContractAuditChange["newValue"]) {
-  if (value === null || value === "") return "Vide";
-  if (field === "commentaire") return commentText(String(value));
-  if (field === "status") return STATUS_LABELS[String(value)] ?? String(value);
-  if (field === "salaryNumber") {
-    return `${Number(value).toLocaleString("fr-HT")} HTG`;
-  }
-  if (field === "durationMonths") return `${value} mois`;
-  return String(value);
-}
-
-function describeChanges(changes: ContractAuditChange[]) {
-  if (changes.length === 0) return "Enregistrement initial";
-  return changes.map((change) => {
-    const label = CONTRACT_AUDIT_FIELD_LABELS[change.field] ?? change.field;
-    if (change.previousValue === null && change.newValue === null) {
-      return label;
-    }
-    return `${label} : ${formatValue(change.field, change.previousValue)} → ${formatValue(change.field, change.newValue)}`;
-  }).join(" · ");
-}
-
-function displayActorName(actor: AuditActor, usersById: Map<string, string>) {
-  const mappedName = actor.id ? usersById.get(actor.id) : null;
-  if (mappedName) return mappedName;
-  const rawName = actor.name.trim();
-  if (/^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(rawName)) {
-    return `Ancien utilisateur · ${rawName.slice(0, 8)}`;
-  }
-  return rawName || "Utilisateur inconnu";
-}
 
 export function AuditPage() {
   const { user } = useAuth();

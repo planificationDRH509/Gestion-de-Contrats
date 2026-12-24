@@ -9,6 +9,25 @@ beforeEach(() => {
 });
 
 describe("LocalContractRepository", () => {
+  it("reads legacy partial prints as printed in cached records and pending edits", async () => {
+    const db = loadDb();
+    const at = "2026-10-01T00:00:00Z";
+    const legacy = { id: "legacy", workspaceId: "workspace_default", status: "impression_partiel", createdAt: at, updatedAt: at };
+    db.contracts.push(legacy as unknown as typeof db.contracts[number]);
+    db.outbox.push(
+      { id: "print", type: "contract.update", workspaceId: legacy.workspaceId, createdAt: at,
+        payload: { contractIds: [legacy.id], status: legacy.status, previousStatus: "saisie" } },
+      { id: "edit", type: "contract.update", workspaceId: legacy.workspaceId, createdAt: at,
+        payload: { id: legacy.id, baseContract: legacy, position: "Analyste" } }
+    );
+    saveDb(db);
+    await flushLocalDbWrites();
+    const current = loadDb();
+    expect(current.contracts.find(row => row.id === legacy.id)?.status).toBe("imprime");
+    expect(current.outbox.find(item => item.id === "print")?.payload).toMatchObject({ status: "imprime", previousStatus: "saisie" });
+    expect(current.outbox.find(item => item.id === "edit")?.payload).toMatchObject({ baseContract: { status: "imprime" } });
+  });
+
   it("filters on pending institution edits and keeps linked or embedded tags in order", async () => {
     const workspaceId = "workspace_read";
     const at = "2026-10-01T00:00:00Z";

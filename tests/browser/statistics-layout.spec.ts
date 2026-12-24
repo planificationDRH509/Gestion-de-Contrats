@@ -83,7 +83,7 @@ test('statistics uses the same filtered contracts for the summary, daily activit
   await expect(totalCard).not.toContainText('validés & signés');
   await expect(metric('Affectations')).toHaveText('2');
   await expect(metric('Collaborateurs')).toHaveText('10');
-  await expect(metric('En attente de signature')).toHaveText('4');
+  await expect(metric('En attente de signature')).toHaveText('7');
   await expect(summary.getByTitle('1 800 000 HTG')).toBeVisible();
   await expect(locations.locator('h4')).toHaveText(['Ouest10', 'Nord2']);
   await expect(locations.locator('dt')).toHaveText(['Delmas', 'Cap-Haïtien']);

@@ -1066,7 +1066,7 @@ function ContractEntry({ preselectedDossierId, unsavedDraftKey }: { preselectedD
           <div className="field contract-compact-field contract-dossier-field span-2">
             <div className="field-inline-actions">
               <select
-                className="select"
+                className="select filing-select"
                 aria-label="Dossier facultatif"
                 {...dossierField}
                 disabled={isSubmitting || fieldsLockedByNif}

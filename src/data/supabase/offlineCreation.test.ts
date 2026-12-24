@@ -12,8 +12,8 @@ import { loadDb } from "../local/localDb";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CreateContractInput, Dossier, UpsertApplicantInput } from "../types";
 import { createSupabaseProvider, syncSupabaseOutbox, syncSupabaseWorkspace, getSupabaseSyncState } from "./supabaseProvider";
-import { cacheApplicant, cacheContracts, getPendingOutbox, isOfflineFailure, replaceWorkspaceCache, setWorkspaceSyncMetadata, upsertApplicantOffline } from "../local/offlineStore";
-import { LocalContractRepository } from "../local/localContractRepository";
+import { cacheApplicant, cacheContracts, getPendingOutbox, isOfflineFailure, recordApplicantSyncAcknowledgement, replaceWorkspaceCache, setWorkspaceSyncMetadata, upsertApplicantOffline } from "../local/offlineStore";
+import { LocalContractRepository, updateContractWithApplicantOffline } from "../local/localContractRepository";
 import { mutateContractListOffline } from "../local/localListRepository";
 
 const mock = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn() }));
@@ -383,6 +383,48 @@ describe("offline contract creation and replay", () => {
 });
 
 describe("offline status changes", () => {
+  it("treats a legacy partial print as printed and synchronizes correction with the edit", async () => {
+    const provider = createSupabaseProvider();
+    const row = { ...contractRow("legacy"), status: "impression_partiel" };
+    mock.from.mockReturnValue(reply(row));
+    expect((await provider.contracts.getById("legacy"))?.status).toBe("imprime");
+    online(false);
+    const edited = await provider.contracts.update({ id: "legacy", position: "Archiviste" });
+    expect(edited.status).toBe("correction");
+    expect(getPendingOutbox()[0].payload).toMatchObject({
+      position: "Archiviste", status: "correction", baseContract: { status: "imprime" }
+    });
+    const update = reply({ ...row, titre: "Archiviste", status: "correction" });
+    mock.from.mockReset().mockReturnValueOnce(reply(row)).mockReturnValueOnce(update);
+    online(true);
+    await syncSupabaseOutbox();
+    expect(update.update).toHaveBeenCalledWith(expect.objectContaining({ titre: "Archiviste", status: "correction" }));
+    expect(getPendingOutbox()).toEqual([]);
+  });
+
+  it("keeps the printed step for notes and unchanged values but corrects a changed duration", async () => {
+    const id = seed();
+    const repo = new LocalContractRepository();
+    await repo.updateStatus(input.workspaceId, [id], "imprime");
+    const annotated = await repo.update({ id, position: input.position, commentaire: "À vérifier" });
+    expect(annotated.status).toBe("imprime");
+    expect(await repo.updateDuration(input.workspaceId, [id], 12)).toBe(0);
+    expect((await repo.getById(id))?.status).toBe("imprime");
+    expect(await repo.updateDuration(input.workspaceId, [id], 6)).toBe(1);
+    expect((await repo.getById(id))?.status).toBe("correction");
+    expect(getPendingOutbox().slice(-1)[0].payload).toMatchObject({ id, durationMonths: 6, status: "correction" });
+  });
+
+  it("detects an identity-only edit even after the linked applicant has been updated", async () => {
+    const id = seed("printed-identity");
+    const timestamp = "2026-09-16T10:00:00Z";
+    cacheApplicant({ ...applicant, id: applicant.nif!, createdAt: timestamp, updatedAt: timestamp });
+    const repo = new LocalContractRepository();
+    await repo.updateStatus(input.workspaceId, [id], "imprime");
+    const edited = await updateContractWithApplicantOffline({ id }, { ...applicant, id: applicant.nif!, address: "Tabarre" });
+    expect(edited).toMatchObject({ address: "Tabarre", status: "correction" });
+  });
+
   it("uploads only fields changed offline and checks the remote version", async () => {
     const provider = createSupabaseProvider();
     const row = { ...contractRow("editable"), updated_at: "2026-09-16T10:00:00Z" };
@@ -495,6 +537,9 @@ describe("offline status changes", () => {
 
   it("keeps the newest remote state and removes the obsolete queued transition", async () => {
     const id = seed();
+    // A previously synchronized identity edit must not hide the result of this print.
+    const timestamp = "2026-09-16T10:00:00Z";
+    recordApplicantSyncAcknowledgement({ ...applicant, id: applicant.nif!, createdAt: timestamp, updatedAt: timestamp }, []);
     await new LocalContractRepository().updateStatus(input.workspaceId, [id], "imprime");
     const modifiedAt = new Date(Date.parse(getPendingOutbox()[0].modifiedAt!) + 1000).toISOString();
     const remote = reply({ ...contractRow(id), status: "signe", modified_at: modifiedAt });
@@ -537,7 +582,7 @@ describe("offline status changes", () => {
     mock.from.mockReturnValueOnce(reply(contractRow(id))).mockReturnValueOnce(firstUpdate)
       .mockReturnValueOnce(reply(printed)).mockReturnValueOnce(secondUpdate);
     await syncSupabaseOutbox();
-    expect(secondUpdate.eq).toHaveBeenCalledWith("status", "imprime");
+    expect(secondUpdate.in).toHaveBeenCalledWith("status", ["imprime", "impression_partiel"]);
     expect(getPendingOutbox()).toHaveLength(0);
     expect(await repo.getById(id)).toMatchObject({ status: "signe" });
   });
@@ -588,7 +633,7 @@ describe("sync recovery", () => {
       return chain;
     });
     if (loseReply) {
-      await expect(syncSupabaseOutbox()).rejects.toThrow(/ajouter le hashtag/);
+      await expect(syncSupabaseOutbox()).rejects.toThrow(/ajouter le Post-it/);
       expect(getPendingOutbox()).toMatchObject([{ type: 'tag.assign', failureKind: 'temporary' }]);
     }
     await syncSupabaseOutbox();

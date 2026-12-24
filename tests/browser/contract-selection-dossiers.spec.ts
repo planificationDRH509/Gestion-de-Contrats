@@ -49,6 +49,8 @@ test('removes a dossier only from its selected contracts across pages', async ({
   await expect(menu.getByRole('button', { name: 'Retirer du dossier Archives' })).toBeVisible();
   await menu.getByRole('button', { name: 'Retirer du dossier Campagne' }).click();
   await expect(menu).toBeHidden();
+  await expect(checkbox(25)).not.toBeChecked();
+  await page.getByRole('button', { name: 'Resélectionner (3)' }).click();
   await expect(checkbox(25)).toBeChecked();
   await expect(card(25)).not.toContainText('Campagne');
 
@@ -60,7 +62,7 @@ test('removes a dossier only from its selected contracts across pages', async ({
   expect(await menu.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   await page.reload();
   await expect(card(25)).toBeVisible();
-  await page.getByRole('button', { name: 'Première page' }).click();
+  await page.getByLabel('Aller à la page', { exact: true }).selectOption('1');
   await expect(card(0)).not.toContainText('Campagne');
   await expect(card(1)).toContainText('Campagne');
   await expect(card(2)).toContainText('Archives');
@@ -79,7 +81,7 @@ test('creates a subfolder, assigns the selection immediately and finds the path 
   await dialog.getByRole('button', { name: 'Créer le sous-dossier' }).click();
   await expect(dialog).toHaveCount(0);
   await expect(card(25)).toContainText('Campagne / Équipe de suivi');
-  await page.getByRole('button', { name: 'Première page' }).click();
+  await page.getByLabel('Aller à la page', { exact: true }).selectOption('1');
   await expect(card(0)).toContainText('Campagne / Équipe de suivi');
   await expect(card(1).getByRole('button', { name: 'Filtrer par dossier' })).toHaveText('Campagne');
   await card(2).getByRole('button', { name: 'Filtrer par dossier' }).dblclick();

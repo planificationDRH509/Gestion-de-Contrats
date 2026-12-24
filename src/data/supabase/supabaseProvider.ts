@@ -21,6 +21,7 @@ import { applicantConflictMessage, applicantDatabaseConflictMessage } from "../a
 import { DEPARTMENTS, inferInstitutionType, normalizeInstitution } from '../../lib/institutions';
 import { numberToFrenchWords } from "../../lib/numberToFrenchWords";
 import { OfflineConflict, mergedEditTime, mergeOfflinePatch, contractEditFields, dossierEditFields } from "./offlineConflict";
+import { normalizePrintStatus, printedStatuses } from "../contractPrintStatus";
 import { flushLocalDbWrites, refreshLocalDb, getLocalStorageError, loadDb, saveDb, selectDb } from "../local/localDb";
 import { withBrowserLock } from "../../lib/browserLock";
 import { outboxKeys, outboxWriteKeys, discardableContractChanges } from "../local/outboxDependencies";
@@ -170,7 +171,7 @@ function mapContract(row: any): Contract {
     workspaceId: row.workspace_id,
     dossierId: row.dossier_id,
     applicantId: row.nif,
-    status: row.status as Contract["status"],
+    status: normalizePrintStatus(row.status) as Contract["status"],
     gender: (ident.sexe as Contract["gender"]) || "Homme",
     firstName: ident.prenom || "",
     lastName: ident.nom || "",
@@ -785,13 +786,15 @@ class SupabaseContractRepository implements ContractRepository {
     const requiresClientFiltering =
       Boolean(params.fiscalYear) || hasDateFilter || Boolean(params.query?.trim()) || requiresClientSorting;
 
+    const tagIds = params.tagId ? [params.tagId] : params.tagIds;
     let query;
-    if (params.tagId) {
+    if (tagIds?.length) {
+      // Filter through a separate join so the card and offline cache keep every Post-it.
       query = client
         .from("contrat")
-        .select("*, identification!inner(nom,prenom,sexe,ninu,adresse), contract_tags!inner(tag_id, tags(*))", { count: "exact" })
+        .select("*, identification!inner(nom,prenom,sexe,ninu,adresse), contract_tags(tags(*)), matching_tags:contract_tags!inner(tag_id)", { count: "exact" })
         .eq("workspace_id", params.workspaceId)
-        .eq("contract_tags.tag_id", params.tagId);
+        .in("matching_tags.tag_id", tagIds);
     } else {
       query = client
         .from("contrat")
@@ -822,7 +825,7 @@ class SupabaseContractRepository implements ContractRepository {
     }
 
     if (params.status) {
-      query = query.eq("status", params.status);
+      query = params.status === "imprime" ? query.in("status", printedStatuses) : query.eq("status", params.status);
     }
 
     if (params.assignments && params.assignments.length > 0) {
@@ -1092,8 +1095,8 @@ class SupabaseContractRepository implements ContractRepository {
     let update = getSupabaseClient().from("contrat")
       .update({ status, deleted_at: null, historique_saisie: serializeContractAudit(auditHistory), modified_at: changedAt } as any)
       .eq("workspace_id", workspaceId)
-      .eq("id_contrat", id)
-      .eq("status", existing.status);
+      .eq("id_contrat", id);
+    update = existing.status === "imprime" ? update.in("status", printedStatuses) : update.eq("status", existing.status);
     update = existing.remoteUpdatedAt === null ? update.is("updated_at", null)
       : update.eq("updated_at", existing.remoteUpdatedAt ?? existing.updatedAt);
     const { data, error } = await update.select("*, identification(*), contract_tags(tags(*))").maybeSingle();
@@ -1265,7 +1268,7 @@ class SupabaseTagRepository implements TagRepository {
       .order("id", { ascending: true });
     const data = await fetchAllPages(async (from, to) => {
       const { data, error, count } = await query.range(from, to);
-      if (error || !data) throw repositoryError("Impossible de charger les hashtags.", error);
+      if (error || !data) throw repositoryError("Impossible de charger les Post-it.", error);
       return { items: data, total: count };
     });
     return data.map(mapTag);
@@ -1275,7 +1278,7 @@ class SupabaseTagRepository implements TagRepository {
     const client = getSupabaseClient();
     const name = normalizeTagName(input.name);
     if (!name) {
-      throw new Error("Le nom du hashtag est obligatoire.");
+      throw new Error("Le nom du Post-it est obligatoire.");
     }
 
     const { data: existing, error: existingError } = await (client
@@ -1287,7 +1290,7 @@ class SupabaseTagRepository implements TagRepository {
       .limit(1)
       .maybeSingle();
     if (existingError) {
-      throw repositoryError("Impossible de vérifier le hashtag.", existingError);
+      throw repositoryError("Impossible de vérifier le Post-it.", existingError);
     }
     if (existing) {
       return mapTag(existing);
@@ -1307,7 +1310,7 @@ class SupabaseTagRepository implements TagRepository {
       .single();
 
     if (error || !data) {
-      throw repositoryError("Impossible de créer le hashtag.", error);
+      throw repositoryError("Impossible de créer le Post-it.", error);
     }
     return mapTag(data);
   }
@@ -1324,7 +1327,7 @@ class SupabaseTagRepository implements TagRepository {
       }) as any);
 
     if (error) {
-      throw repositoryError("Impossible d'ajouter le hashtag au contrat.", error);
+      throw repositoryError("Impossible d'ajouter le Post-it au contrat.", error);
     }
   }
 
@@ -1338,7 +1341,7 @@ class SupabaseTagRepository implements TagRepository {
       .eq("tag_id", tagId);
 
     if (error) {
-      throw repositoryError("Impossible de retirer le hashtag du contrat.", error);
+      throw repositoryError("Impossible de retirer le Post-it du contrat.", error);
     }
   }
 }
@@ -1772,6 +1775,7 @@ function syncPendingOutbox() {
       }
       let syncedContract: Contract | undefined;
       const syncedContracts: Contract[] = [];
+      const identityRevision = captureIdentityCacheRevision();
       let syncedDossier: Dossier | undefined;
       let syncedApplicant: Applicant | undefined;
       let syncedApplicantFromId: string | undefined;
@@ -1962,7 +1966,7 @@ function syncPendingOutbox() {
         }
         removeOutboxItem(item.id);
         if (syncedContract) cacheContract(syncedContract);
-        syncedContracts.forEach(cacheContract);
+        cacheContracts(syncedContracts, identityRevision);
         if (syncedDossier) cacheDossier(syncedDossier);
         if (syncedApplicant) {
           if (syncedApplicantSourceId && syncedApplicantSourceId !== syncedApplicant.id) {
@@ -2097,7 +2101,7 @@ export async function readSyncResolutionRecord(kind: "contract" | "applicant" | 
   else if (kind === "dossier") record = await new SupabaseDossierRepository().getById(id, true);
   else {
     const { data, error } = await getSupabaseClient().from("tags").select("*").eq("id", id).eq("workspace_id", workspaceId).maybeSingle();
-    if (error) throw repositoryError("Impossible de charger le hashtag.", error);
+    if (error) throw repositoryError("Impossible de charger le Post-it.", error);
     record = data ? mapTag(data) : null;
   }
   if (record && record.workspaceId !== workspaceId) throw new Error("Donnée inaccessible dans cet espace.");
@@ -2429,7 +2433,7 @@ class OfflineFirstContractRepository implements ContractRepository {
       const pendingBefore = getPendingContractIds();
       const remoteResult = await this.remote.list(params);
       cacheContracts(remoteResult.items, revision);
-      if (params.deletionState === "deleted" && params.all && !params.query && !params.includeIds && !params.status && params.dossierId === undefined && params.dossierIds === undefined && !params.onlyMine && !params.createdByIds?.length && !params.fiscalYear && (!params.dateFilterMode || params.dateFilterMode === "all") && !params.tagId && !params.assignments?.length && !params.positions?.length && !params.durations?.length && !params.excludeIds?.length) {
+      if (params.deletionState === "deleted" && params.all && !params.query && !params.includeIds && !params.status && params.dossierId === undefined && params.dossierIds === undefined && !params.onlyMine && !params.createdByIds?.length && !params.fiscalYear && (!params.dateFilterMode || params.dateFilterMode === "all") && !params.tagId && !params.tagIds?.length && !params.assignments?.length && !params.positions?.length && !params.durations?.length && !params.excludeIds?.length) {
         setWorkspaceSyncMetadata(params.workspaceId, { lastTrashSyncedAt: new Date().toISOString() });
         await flushLocalDbWrites();
       }

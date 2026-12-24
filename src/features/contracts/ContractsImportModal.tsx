@@ -789,7 +789,7 @@ ${stored} → ${validEntered}`)) return;
               <label className="form-label">
                 Dossier
                 <select
-                  className="select"
+                  className="select filing-select"
                   disabled={busy}
                   aria-label="Dossier"
                   value={selectedDossierId}

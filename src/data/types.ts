@@ -106,7 +106,6 @@ export type ContractStatus =
   | "liste"
   | "saisie" 
   | "correction" 
-  | "impression_partiel" 
   | "imprime" 
   | "signe" 
   | "transfere" 
@@ -245,6 +244,7 @@ export type ContractListParams = {
   dateFilterStart?: string;
   dateFilterEnd?: string;
   tagId?: string;
+  tagIds?: string[];
   assignments?: string[];
   positions?: string[];
   durations?: number[];

@@ -1,3 +1,4 @@
+import { normalizePrintStatus } from "../../data/contractPrintStatus";
 import { useSupabaseRestriction } from "../../data/supabase/serviceRestriction";
 import { contractViewKey, type ContractCursor, type ReturnRow } from "./ContractPager";
 import { ContractExtraFilters, allDossiers, extraFilterChips, multiFilter, type DossierFilter } from "./ContractExtraFilters";
@@ -5,14 +6,17 @@ import { ContractDateFields } from "./ContractDateFields";
 import { contractExtraMatcher, emptyExtraFilters, invertContractMatches, salaryBounds, type ExtraFilters } from "./contractFilterCriteria";
 import { useContractSelection } from "./useContractSelection";
 import { useContractCardEdit } from "./ContractCardEdit";
+import { useCardSpelling } from "../spelling/localSpelling";
 import { NavigationScope, useSessionState } from "../../lib/navigationState";
-import { AnimatedCount, ResultRows, useSearchSnapshot } from "../../app/ui/resultMotion";
+import { AnimatedCount, useSearchSnapshot } from "../../app/ui/resultMotion";
+import { ContractGroupRows, scrollToContractGroup, useContractGroupOffset } from "./ContractGroupRows";
+import { FilterIcon } from "../../app/ui/AnimatedIcons";
 import {
   ArrowDownWideNarrow, ArrowLeftRight, Camera, X, BriefcaseBusiness, CalendarDays, Check, Clock3, EllipsisVertical,
-  Eye, Folder, FolderPlus, Hash, Landmark, Layers, ListFilter, ListPlus, Map as MapIcon, MapPin,
-  MessageSquare, Pencil, Pin, Printer, Search, SlidersHorizontal
+  Eye, Folder, FolderPlus, Landmark, Layers, ListFilter, ListPlus, Map as MapIcon, MapPin,
+  MessageSquare, Pencil, Pin, Printer, Search, StickyNote, Undo2
 } from "lucide-react";
-import { ContractCardSummary, getContractStatusLabel, useContractStepInFooter } from "./ContractCardSummary";
+import { ContractCardSummary, getContractStatusLabel, STATUS_MENU_OPTIONS, useContractStepInFooter } from "./ContractCardSummary";
 import { MobileContract } from "./MobileContract";
 import { useRestrictions } from "../restrictions/RestrictionRegistry";
 import { useFiscalYearFilter } from "../../lib/useFiscalYearFilter";
@@ -38,7 +42,8 @@ import {
 } from "./contractsApi";
 import { useAppUsers } from "../auth/usersApi";
 import { Contract, ContractDateFilterMode, ContractSort, ContractStatus, Tag } from "../../data/types";
-import { Pagination } from "../../app/components/Pagination";
+import { POST_IT_MAX_LENGTH } from "../../data/repositories/TagRepository";
+import { Pagination, PaginationShortcut, ScrollToEdge } from "../../app/components/Pagination";
 import { formatCurrency } from "../../lib/format";
 import { getDataProvider } from "../../data/dataProvider";
 import { DossierRoadmap, RoadmapButton } from "../dossiers/DossierRoadmap";
@@ -53,13 +58,15 @@ import {
   isPastFiscalYear
 } from "../../lib/contractDateFilters";
 import { useFiscalYear } from "../settings/settingsApi";
-import { dossierTrail, getDossierColor } from "../../lib/dossier";
+import { dossierTrail, getDossierColor, paletteColorForId } from "../../lib/dossier";
 import { createExcelClipboardText, createExcelWorkbookBlob, type ExcelCellValue } from "../../lib/excelExport";
 import { PersonAttachmentsDialog } from "../attachments/PersonAttachmentsDialog";
 import { PersonAttachmentsButton } from "../attachments/PersonAttachmentsButton";
 import { alertsMenuLabel, SavedContractAlertsDialog } from "./ContractAlertsDialog";
 import { contractAlertCount } from "../../lib/contractDocumentAlerts";
 import { ContractCommentModal } from "./ContractCommentModal";
+import { ContractPhoneDialog } from "./ContractPhoneDialog";
+import { ContractCardDetails } from "./ContractCardDetails";
 import { ContractsImportModal } from "./ContractsImportModal";
 import { TagBadge } from "./TagBadge";
 import { formatInstitutionAssignment } from "../institutions/institutionPrepositions";
@@ -91,11 +98,11 @@ import { useContractLists } from "../lists/listsApi";
 import { listError, listName } from "../lists/listModel";
 import { ContractActionsMenu, contractContextTargets } from "./ContractActionsMenu";
 import { ListAssignmentDialog } from "../lists/ListAssignmentDialog";
+import { LotCover, lotStyle } from "../lists/LotCover";
 import { useIsMobileViewport } from "../../lib/useIsMobileViewport";
 import { ContractsScopeButton } from "./ContractsScopeButton";
 import { useWiderContractSearch } from "./useWiderContractSearch";
 
-type SelectionView = { page: number; pageSize: number; scrollTop: number };
 type ContractMenuView = "main" | "status" | "export" | "tags" | "duration";
 type ContractMenu = { id: string; scope?: "selection" } & (
   { trigger: HTMLButtonElement } | { trigger?: undefined; x: number; y: number }
@@ -118,23 +125,7 @@ const DATE_FILTER_OPTIONS = [
 
 const STATUS_FILTER_OPTIONS: { id: ContractStatus; label: string }[] = [
   { id: "liste", label: "En lot" },
-  { id: "saisie", label: "Saisie" },
-  { id: "correction", label: "Correction" },
-  { id: "impression_partiel", label: "Imp. Part." },
-  { id: "imprime", label: "Imprimé" },
-  { id: "signe", label: "Signé" },
-  { id: "transfere", label: "Transféré" },
-  { id: "classe", label: "Classé" }
-];
-
-const STATUS_MENU_OPTIONS: { id: ContractStatus; label: string }[] = [
-  { id: "saisie", label: "Saisie" },
-  { id: "correction", label: "Correction" },
-  { id: "impression_partiel", label: "Imp. Part." },
-  { id: "imprime", label: "Imprimé" },
-  { id: "signe", label: "Signé" },
-  { id: "transfere", label: "Transféré" },
-  { id: "classe", label: "Classé" }
+  ...STATUS_MENU_OPTIONS
 ];
 
 type LotView = { id: string; ids?: string[]; fiscalYear: string };
@@ -187,6 +178,7 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
   }
   const restrictions = useRestrictions();
   const workspaceId = user?.workspaceId ?? "";
+  const spelling = useCardSpelling(workspaceId);
   const userId = user?.id ?? "";
   const pinnedContracts = usePinnedContracts();
   const { fiscalYear } = useFiscalYear();
@@ -195,7 +187,8 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
   const currentFiscalYear = getFiscalYearForDate(new Date());
 
   const [showAll, setShowAll] = useSessionState("ContractsListPage.showAll", () => Boolean(dossier || lot) || localStorage.getItem("contracts_view_all") === "true");
-  const [statusFilter, setStatusFilter] = useSessionState<ContractStatus | "all">("ContractsListPage.statusFilter", "all");
+  const [storedStatus, setStatusFilter] = useSessionState<ContractStatus | "all">("ContractsListPage.statusFilter", "all");
+  const statusFilter = normalizePrintStatus(storedStatus);
   const [storedDossier, setDossierFilter] = useSessionState<DossierFilter | string | null>("ContractsListPage.dossierFilterId", dossier ?? null);
   // Existing sessions and links from the Dossiers page contain a single ID.
   const folder = useMemo<DossierFilter>(() => typeof storedDossier === "string"
@@ -212,7 +205,9 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
   const [dateFilterDate, setDateFilterDate] = useSessionState("ContractsListPage.dateFilterDate", () => getTodayDateInputValue());
   const [dateFilterStart, setDateFilterStart] = useSessionState("ContractsListPage.dateFilterStart", () => getTodayDateInputValue());
   const [dateFilterEnd, setDateFilterEnd] = useSessionState("ContractsListPage.dateFilterEnd", () => getTodayDateInputValue());
-  const [tagFilterId, setTagFilterId] = useSessionState<string | null>("ContractsListPage.tagFilterId", null);
+  const [storedTagIds, setTagFilterIds] = useSessionState<string[] | string | null>("ContractsListPage.tagFilterId", null);
+  // Older sessions store a single Post-it ID.
+  const tagFilterIds = useMemo(() => typeof storedTagIds === "string" ? [storedTagIds] : storedTagIds ?? [], [storedTagIds]);
   const [selectedAssignments, setSelectedAssignments] = useSessionState<string[]>("ContractsListPage.selectedAssignments", []);
   const [selectedPositions, setSelectedPositions] = useSessionState<string[]>("ContractsListPage.selectedPositions", []);
   const [selectedDurations, setSelectedDurations] = useSessionState<string[]>("ContractsListPage.selectedDurations", []);
@@ -233,9 +228,34 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
   const [sort, setSort] = useSessionState<ContractSort>("ContractsListPage.sort", "createdAt_desc");
   const [page, setPage] = useSessionState("ContractsListPage.page", 1);
   const [pageSize, setPageSize] = useSessionState("ContractsListPage.pageSize", readContractsPageSize);
-  const [savedSelectionView, setSelectionView] = useSessionState<SelectionView | null>("contracts.selectionView", null);
-  const selectionView = isMobile ? null : savedSelectionView;
   const pageRef = useRef<HTMLDivElement>(null);
+  const headerRef = useRef<HTMLElement>(null);
+  const expandToolbar = () => {
+    const header = headerRef.current;
+    if (header?.dataset.size === "compact") header.dataset.size = "full";
+  };
+  useEffect(() => {
+    const header = headerRef.current;
+    const main = header?.closest(".main");
+    if (isMobile || !header || !main) return;
+
+    let lastTop = main.scrollTop;
+    const onScroll = () => {
+      const top = Math.max(0, main.scrollTop);
+      // Ignore small trackpad reversals without re-rendering the list.
+      if (top > 32 && Math.abs(top - lastTop) < 6) return;
+      if (top <= 32 || top < lastTop) expandToolbar();
+      else if (header.dataset.size !== "compact" && !header.matches(':hover, :has(:focus-visible, [aria-haspopup][aria-expanded="true"])')) {
+        header.dataset.size = "compact";
+      }
+      lastTop = top;
+    };
+    main.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      main.removeEventListener("scroll", onScroll);
+      delete header.dataset.size;
+    };
+  }, [isMobile]);
   const [selectingResults, setSelectingResults] = useState(false);
   const resultSelectionRequest = useRef<AbortController | null>(null);
   const selectPageCheckbox = useRef<HTMLInputElement>(null);
@@ -254,17 +274,18 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
   const [tagSearch, setTagSearch] = useState("");
   const [expandedIds, setExpandedIds] = useSessionState<string[]>("ContractsListPage.expandedIds", []);
   const [alertsContract, setAlertsContract] = useState<Contract | null>(null);
+  const [phoneContract, setPhoneContract] = useState<Contract | null>(null);
   const [commentOpen, setCommentOpen] = useSessionState<string | null>("ContractsListPage.commentOpen", null);
   const [importOpen, setImportOpen] = useState(false);
-  const contextMenuRef = useRef<HTMLDivElement>(null);
-  const hashtagFilterRef = useRef<HTMLButtonElement>(null);
+  const contextMenuRef = useRef<HTMLDivElement | null>(null);
+  const tagFilterRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    function openHashtagFilter(event: KeyboardEvent) {
+    function openTagFilter(event: KeyboardEvent) {
       // Use the character produced by the keyboard layout, including AltGr and Option.
       if (event.key !== "#" || event.defaultPrevented || event.repeat || event.isComposing ||
           event.metaKey || (event.ctrlKey && !event.altKey && !event.getModifierState("AltGraph"))) return;
-      const trigger = hashtagFilterRef.current;
+      const trigger = tagFilterRef.current;
       if (!trigger || document.querySelector('dialog[open], [aria-modal="true"]')) return;
       const target = event.target;
       if (target instanceof HTMLElement && (target.isContentEditable ||
@@ -274,8 +295,8 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
       trigger.focus();
       trigger.click();
     }
-    window.addEventListener("keydown", openHashtagFilter);
-    return () => window.removeEventListener("keydown", openHashtagFilter);
+    window.addEventListener("keydown", openTagFilter);
+    return () => window.removeEventListener("keydown", openTagFilter);
   }, []);
 
   // A new click in Dossiers or Lots starts a filtered list. Back and reload restore the visit.
@@ -325,7 +346,7 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
       observer?.disconnect();
       document.removeEventListener("scroll", position, true);
     };
-  }, [contextMenu, menuView, menuMode]);
+  }, [contextMenu, menuView, menuMode, tagFilterIds.length]);
 
   useEffect(() => {
     if (!contextMenu) return;
@@ -357,6 +378,7 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
   };
 
   function handlePageSizeChange(nextPageSize: number) {
+    pageRef.current?.closest(".main")?.scrollTo({ top: 0 });
     if (selectionView) {
       setSelectionView({ ...selectionView, page: 1, pageSize: nextPageSize });
       return;
@@ -409,10 +431,13 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
     [institutionsData, selectedAssignments, selectedCommunes, selectedDepartments]
   );
 
-  const lotLabels = useMemo(() => new Map((listsQuery.data ?? []).map(lot => [
-    lot.id, `${listName(lot)} · ${lot.visaNumber || lot.id.slice(0, 8)}`
+  const lotChoices = useMemo(() => new Map((listsQuery.data ?? []).map(lot => [
+    lot.id, { name: listName(lot), reference: lot.visaNumber || lot.id.slice(0, 8), sealed: Boolean(lot.sealedAt) }
   ])), [listsQuery.data]);
-  const lotLabel = (id: string) => lotLabels.get(id) ?? id;
+  const lotLabel = (id: string) => {
+    const choice = lotChoices.get(id);
+    return choice ? `${choice.name} · ${choice.reference}` : id;
+  };
   const lotContractIds = useMemo(() => {
     if (!selectedLotIds.length) return undefined;
     const selectedLots = new Set(selectedLotIds);
@@ -441,7 +466,8 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
     dateFilterDate: dateFilterMode === "day" ? dateFilterDate : undefined,
     dateFilterStart: dateFilterMode === "range" ? dateFilterStart : undefined,
     dateFilterEnd: dateFilterMode === "range" ? dateFilterEnd : undefined,
-    tagId: tagFilterId ?? undefined,
+    tagId: tagFilterIds.length === 1 ? tagFilterIds[0] : undefined,
+    tagIds: tagFilterIds.length > 1 ? tagFilterIds : undefined,
     assignments: effectiveAssignments,
     positions: selectedPositions.length > 0 ? selectedPositions : undefined,
     durations: selectedDurations.length > 0 ? selectedDurations.map(value => Number.parseInt(value, 10)) : undefined
@@ -464,7 +490,7 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
     showAll,
     sort,
     statusFilter,
-    tagFilterId,
+    tagFilterIds,
     userId,
     workspaceId
   ]);
@@ -495,7 +521,7 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
   const listFilterCount = [selectedAssignments, selectedDepartments, selectedCommunes, selectedPositions,
     selectedDurations, selectedLotIds].filter(values => values.length).length
     + Number(statusFilter !== "all") + Number(dateFilterMode !== "all") + Number(Boolean(folder.mode));
-  const hasListFilters = Boolean(listFilterCount || selectedUserIds.length || tagFilterId || query.trim());
+  const hasListFilters = Boolean(listFilterCount || selectedUserIds.length || tagFilterIds.length || query.trim());
   const canInvert = hasListFilters || hasExtra;
   const inverted = canInvert && invertFilters;
   useEffect(() => {
@@ -505,7 +531,7 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
   const needsAll = hasExtra || inverted;
   const extraKey = needsAll ? JSON.stringify({ extra: hasExtra ? extra : undefined, inverted }) : undefined;
   const missingReference = extra.restrictions && !restrictions.downloaded ? "Liste de restriction indisponible."
-    : extra.salaryMode === "outside" && !salaryGridData ? "Grille salariale indisponible."
+    : (extra.salaryMode === "outside" || extra.anomaly === "salary") && !salaryGridData ? "Grille salariale indisponible."
     : inverted && selectedLotIds.length && !listsQuery.data ? "Lots indisponibles."
     : inverted && (selectedDepartments.length || selectedCommunes.length) && !institutionsQuery.data
       ? "Institutions indisponibles." : undefined;
@@ -535,25 +561,30 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
     const { invalidMin, invalidMax } = salaryBounds(extra);
     if (invalidMin || invalidMax) return [];
     const matches = hasExtra ? baseData.items.filter(contractExtraMatcher(extra, {
-      restrictions: restrictions.byNif, grid: salaryGridData
+      restrictions: restrictions.byNif, grid: salaryGridData, spelling
     })) : baseData.items;
     return inverted ? invertContractMatches((yearData ?? baseData).items, matches) : matches;
-  }, [baseData, needsAll, hasExtra, extra, restrictions.byNif, salaryGridData, inverted, yearData]);
+  }, [baseData, needsAll, hasExtra, extra, restrictions.byNif, salaryGridData, spelling, inverted, yearData]);
   const filteredData = useMemo(() => scopedItems ? {
     items: scopedItems.slice((page - 1) * pageSize, page * pageSize), total: scopedItems.length, page, pageSize
   } : baseData, [baseData, scopedItems, page, pageSize]);
   const wider = useWiderContractSearch(queryParams, filteredData, query, scopedItems, extraKey);
   const filterKey = JSON.stringify({
-    query: query.trim(), showAll, selectedUserIds, statusFilter, folder, selectedLotIds,
+    view: contractViewKey(dossier, lot?.id), query: query.trim(), showAll, selectedUserIds, statusFilter, folder, selectedLotIds,
     fiscalYearFilter, dateFilterMode, day: queryParams.dateFilterDate, start: queryParams.dateFilterStart,
-    end: queryParams.dateFilterEnd, tagFilterId, selectedAssignments, selectedDepartments, selectedCommunes,
-    selectedPositions, selectedDurations, extraKey, expanded: wider.expanded
+    end: queryParams.dateFilterEnd, tagFilterId: queryParams.tagId ?? queryParams.tagIds ?? null,
+    selectedAssignments, selectedDepartments, selectedCommunes,
+    selectedPositions, selectedDurations, extraKey
   });
   const filtersLoading = (selectedLotIds.length && !listsQuery.data) ||
     ((selectedCommunes.length || selectedDepartments.length) && loadingInstitutions);
-  const [selected, setSelected, verifyingSelection] = useContractSelection(workspaceId,
+  const {
+    selected, setSelected, verifyingSelection, view, setSelectionView,
+    paused, resumeSelection, pauseSelection, finishSelection, forgetDeleted
+  } = useContractSelection(workspaceId, filterKey, pageSize,
     Boolean(result.data && !result.isPlaceholderData && !isFetching),
     Math.max(result.dataUpdatedAt ?? 0, yearResult?.dataUpdatedAt ?? 0));
+  const selectionView = isMobile ? null : view;
   const hasSelection = selected.length > 0;
   const roadmaps = useRoadmapPages(true, true);
   const pagesByContract = useMemo(() => {
@@ -570,6 +601,7 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
   const [roadmap, setRoadmap] = useState<{ ids: string[]; name: string; single?: boolean } | null>(null);
   const [phoneSelection, setPhoneSelection] = useState<string[]>([]);
   const selectingPages = isMobile && can("contracts.edit") && phoneSelection.length > 0;
+  useContractGroupOffset(pageRef, isMobile, selectingPages);
   function roadmapControl(contract: Contract) {
     const { id } = contract;
     const name = (contract.firstName + " " + contract.lastName).trim();
@@ -579,13 +611,14 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
         checked={phoneSelection.includes(id)} onChange={() => setPhoneSelection(previous =>
           previous.includes(id) ? previous.filter(value => value !== id) : [...previous, id])} />
     </label>;
-    if (!can("contracts.edit") && !pages.length) return null;
-    return <RoadmapButton name={name} pages={pages} canAdd={can("contracts.edit")}
+    const showCamera = isMobile && can("contracts.edit");
+    if (!showCamera && !pages.length) return null;
+    return <RoadmapButton name={name} pages={pages} canAdd={showCamera}
       onClick={() => setRoadmap({ ids: [id], name, single: true })} />;
   }
   function openSharedRoadmap(ids: string[]) {
     setContextMenu(null);
-    setRoadmap({ ids: [...ids], name: ids.length + (ids.length === 1 ? " contrat" : " contrats") });
+    setRoadmap({ ids, name: ids.length + (ids.length === 1 ? " contrat" : " contrats") });
   }
   const isBulkTagContext = contextMenu?.scope === "selection";
   const selectionTagsOpen = isBulkTagContext && menuView === "tags";
@@ -626,8 +659,17 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
   useLayoutEffect(() => {
     setSelectingResults(false);
     return () => { resultSelectionRequest.current?.abort(); };
-  }, [filterKey, selected, showingSelection]);
-  useLayoutEffect(() => { setContextMenu(null); }, [filterKey, isMobile]);
+  }, [filterKey, wider.expanded, selected, showingSelection]);
+  useLayoutEffect(() => {
+    setContextMenu(menu => menu?.id === "tag-filter-trigger" ? menu : null);
+  }, [filterKey, wider.expanded]);
+  useLayoutEffect(() => { setContextMenu(null); }, [isMobile]);
+  useLayoutEffect(() => {
+    if (hasSelection) return;
+    setContextMenu(menu => menu?.scope === "selection" ? null : menu);
+    setBulkComment("");
+    setBulkDuration("");
+  }, [hasSelection]);
   const { data: listData, pending: listPending } = useSearchSnapshot(
     { data: wider.data, isFetching, isPlaceholderData: result.isPlaceholderData, isError },
     JSON.stringify({ ...queryParams, extraKey }),
@@ -704,7 +746,25 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
   }, [appUsers]);
 
   const items = data?.items ?? [];
-  const cardEdit = useContractCardEdit(!isMobile && can("contracts.edit"), items, salaryGrid, institutionsData);
+  const cardEdit = useContractCardEdit(!isMobile && can("contracts.edit"), items, salaryGrid, institutionsData, {
+    spelling, addresses: addressesData, lists: listsByContract, onBlocked: setActionError,
+    showAddress: id => { if (!isExpanded(id)) toggleExpanded(id); }
+  });
+  const pendingGroup = useRef<number>();
+  function changePage(page: number, groupStart?: number) {
+    if (!cardEdit.leavePage()) return;
+    pendingGroup.current = groupStart;
+    if (groupStart === undefined) pageRef.current?.closest(".main")?.scrollTo({ top: 0 });
+    if (selectionView) setSelectionView({ ...selectionView, page });
+    else if (wider.expanded && !wider.failed) wider.setPage(page);
+    else setPage(page);
+  }
+  useLayoutEffect(() => {
+    if (!data || pending || pendingGroup.current === undefined) return;
+    scrollToContractGroup(pendingGroup.current);
+    pendingGroup.current = undefined;
+  }, [data, pending]);
+
   const rowRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (!returnRow || !data || pending || (!selectionView && (wider.loading || isFetching))) return;
@@ -779,20 +839,35 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
   const selectedIds = useMemo(() => new Set(selected), [selected]);
   const pageSelected = items.length > 0 && items.every(contract => selectedIds.has(contract.id));
   const canExtendPage = !selectionView && data && data.total > items.length && pageSelected && !pending && !wider.loading && !deleteContracts.isPending;
-  // Hidden checks can make the selection as large as the result set without covering it.
-  const countQueries = canExtendPage && selected.length >= data.total && !allMatches ? [{
-    queryKey: ["contracts", "checkedMatches", queryParams, selected],
+  // Other pages count as matches. Only warn for contracts outside the entire result set.
+  const offPage = useMemo(() => {
+    if (!selected.length || showingSelection || !data) return [];
+    const visible = new Set(data.items.map(contract => contract.id));
+    return selected.filter(id => !visible.has(id));
+  }, [data, selected, showingSelection]);
+  const otherMatches = useMemo(() => {
+    if (!offPage.length || data?.total === data?.items.length) return 0;
+    if (!allMatches) return undefined;
+    const matching = new Set(allMatches.map(contract => contract.id));
+    return offPage.filter(id => matching.has(id)).length;
+  }, [offPage, data, allMatches]);
+  // Checking another visible row should not refetch all the previous pages.
+  const countQueries = otherMatches === undefined && !pending && !wider.loading && !filtersLoading ? [{
+    queryKey: ["contracts", "checkedMatches", { ...queryParams, page: 1, pageSize: 1 }, offPage],
     queryFn: async () => {
-      const includeIds = queryParams.includeIds?.filter(id => selectedIds.has(id)) ?? selected;
+      const lotIds = queryParams.includeIds && new Set(queryParams.includeIds);
+      const includeIds = lotIds ? offPage.filter(id => lotIds.has(id)) : offPage;
+      if (!includeIds.length) return 0;
       return (await fetchContractsList({ ...queryParams, includeIds, page: 1, pageSize: 1 })).total;
     },
+    gcTime: 0,
     networkMode: "always" as const,
     retry: false
   }] : [];
   const [checkedMatches] = useQueries({ queries: countQueries });
-  const canSelectResults = canExtendPage && (selected.length < data.total || (allMatches
-    ? allMatches.some(contract => !selectedIds.has(contract.id))
-    : checkedMatches?.isError || (checkedMatches?.data !== undefined && checkedMatches.data < data.total)));
+  const offPageMatches = otherMatches ?? checkedMatches?.data;
+  const outsideCount = pending || wider.loading || offPageMatches === undefined ? 0 : offPage.length - offPageMatches;
+  const canSelectResults = canExtendPage && (checkedMatches?.isError || selected.length - outsideCount < data.total);
   const dossiersById = useMemo(
     () => new Map(dossiers.map((dossier) => [dossier.id, dossier])),
     [dossiers]
@@ -800,18 +875,26 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
   const advancedFilterCount = extraChips.length + listFilterCount;
   const isTodayFilterActive = dateFilterMode === "day" && dateFilterDate === getTodayDateInputValue();
   const hasActiveFilters = canInvert || fiscalYearFilter !== currentFiscalYear;
+  const activeDossier = folder.ids.length === 1 ? dossiersById.get(folder.ids[0]) : undefined;
   const folderSummary = !folder.mode ? "" : folder.mode === "without" ? "Sans dossier"
     : !folder.ids.length ? "Avec dossier" : folder.ids.length > 1 ? folder.ids.length + " dossiers"
     : "Dossier · " + (dossierTrail(dossiersById, folder.ids[0]).map(item => item.name).join(" / ") || "Sélection");
-  const hasFilterChips = Boolean(tagFilterId) || (!showAdvancedFilters && (folder.mode || hasExtra ||
+  const hasFilterChips = tagFilterIds.length > 0 || (!showAdvancedFilters && (folder.mode || hasExtra ||
     [selectedAssignments, selectedPositions, selectedDurations, selectedDepartments, selectedCommunes, selectedLotIds]
       .some(values => values.length > 0)));
 
-  function applyHashtagFilter(tagId: string | null) {
+  function applyTagFilters(ids: string[]) {
     setSelectionView(null);
-    setTagFilterId(tagId);
+    setTagFilterIds(ids);
     setPage(1);
-    setContextMenu(null);
+  }
+
+  function toggleTagFilter(id: string) {
+    applyTagFilters(tagFilterIds.includes(id) ? tagFilterIds.filter(value => value !== id) : [...tagFilterIds, id]);
+  }
+
+  function applyTagFilter(id: string) {
+    applyTagFilters([id]);
   }
 
   function applyLotFilter(ids: string[]) {
@@ -838,7 +921,7 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
     setStatusFilter("all");
     setDossierFilter(allDossiers);
     setSelectedLotIds([]);
-    setTagFilterId(null);
+    setTagFilterIds(null);
     setDateFilterMode("all");
     setFiscalYearFilter(currentFiscalYear);
     setDateFilterDate(today);
@@ -1057,6 +1140,7 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
       link.click();
       link.remove();
       URL.revokeObjectURL(url);
+      finishSelection(selected);
     } catch (error) {
       console.error(error);
       setActionError("Impossible d'exporter les contrats en Excel.");
@@ -1078,6 +1162,7 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
           ? buildExportRowsFromContracts(selectedContracts, positionsData, institutionsData, addressesData)
           : await buildExportRows();
       await copyTextToClipboard(createExcelClipboardText(rows));
+      finishSelection(selected);
       setActionMessage(`${selected.length} contrat(s) copié(s). Collez maintenant dans Excel.`);
     } catch (error) {
       console.error(error);
@@ -1090,7 +1175,7 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
     setContextMenu(null);
     setActionMessage(null);
     setActionError(null);
-    setDossierPicker({ ids: [...ids], initialMode });
+    setDossierPicker({ ids, initialMode });
   }
 
   async function removeFromDossiers() {
@@ -1107,6 +1192,7 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
       const contractIds = records.filter(contract => contract.dossierId).map(contract => contract.id);
       const count = contractIds.length
         ? await assignToDossier.mutateAsync({ workspaceId, contractIds, dossierId: null }) : 0;
+      if (count === contractIds.length) finishSelection(contextTargetIds);
       setActionMessage(`${count} contrat(s) retiré(s) de leur dossier.`);
     } catch {
       setActionError("Impossible de modifier le dossier des contrats sélectionnés.");
@@ -1125,6 +1211,7 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
         status: newStatus
       });
       const label = getContractStatusLabel(newStatus);
+      finishSelection(ids);
       setActionMessage(`${updatedCount} contrat(s) passé(s) à l’étape "${label}".${syncOnline ? "" : " Changement enregistré sur cet appareil ; synchronisation au retour de la connexion."}`);
     } catch (error) {
       console.error(error);
@@ -1140,8 +1227,8 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
     try {
       const saved = await appendComments.mutateAsync({ workspaceId, ids: selected, text });
       const missed = selected.length - saved.size;
+      finishSelection(selected, selected.filter(id => !saved.has(id)));
       if (missed) {
-        setSelected(current => current.filter(id => !saved.has(id)));
         setActionError(`Commentaire non ajouté à ${missed} contrat(s). Vous pouvez réessayer.`);
         return;
       }
@@ -1165,7 +1252,7 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
       });
       setActionMessage(`${selected.length} contrat(s) mis à jour avec une durée de ${bulkDuration} mois.`);
       setBulkDuration("");
-      setSelected([]);
+      finishSelection(selected);
       setContextMenu(null);
     } catch (error) {
       console.error(error);
@@ -1212,10 +1299,10 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
     const contractIds = contextTagTargetIds.filter(id =>
       action === "remove" ? assignedIds?.has(id) : !assignedIds?.has(id)
     );
-    return changeTagsOnContracts(tag, action, contractIds);
+    return changeTagsOnContracts(tag, action, contractIds, contextTagTargetIds);
   }
 
-  async function changeTagsOnContracts(tag: Tag, action: "add" | "remove", contractIds: string[]) {
+  async function changeTagsOnContracts(tag: Tag, action: "add" | "remove", contractIds: string[], targets = contractIds) {
     if (!can("contracts.edit") || contractIds.length === 0) return;
     setActionMessage(null);
     setActionError(null);
@@ -1223,14 +1310,15 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
     const results = await changeTag.mutateAsync({ action, workspaceId, contractIds, tagId: tag.id });
     const failureCount = results.filter((result) => result.status === "rejected").length;
     const successCount = contractIds.length - failureCount;
+    finishSelection(targets, contractIds.filter((_, index) => results[index].status === "rejected"));
 
     if (failureCount === 0) {
       setContextMenu(null);
       setTagSearch("");
       const count = `${successCount} contrat${successCount > 1 ? "s" : ""}`;
       setActionMessage(action === "remove"
-        ? `Hashtag « ${tag.name} » retiré de ${count}.`
-        : `Hashtag « ${tag.name} » ajouté à ${count}.`);
+        ? `Post-it « ${tag.name} » retiré de ${count}.`
+        : `Post-it « ${tag.name} » ajouté à ${count}.`);
       return;
     }
 
@@ -1239,8 +1327,8 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
     });
     const failures = `${failureCount} contrat${failureCount > 1 ? "s" : ""} sur ${contractIds.length}.`;
     setActionError(action === "remove"
-      ? `Impossible de retirer le hashtag « ${tag.name} » de ${failures}`
-      : `Impossible d’ajouter le hashtag « ${tag.name} » à ${failures}`);
+      ? `Impossible de retirer le Post-it « ${tag.name} » de ${failures}`
+      : `Impossible d’ajouter le Post-it « ${tag.name} » à ${failures}`);
   }
 
   async function handleCreateAndAssignTag() {
@@ -1266,7 +1354,7 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
       await handleChangeTag(newTag, "add");
     } catch (error) {
       console.error(error);
-      setActionError("Impossible de créer et d'ajouter le hashtag.");
+      setActionError("Impossible de créer et d'ajouter le Post-it.");
     }
   }
 
@@ -1379,7 +1467,7 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
       for (const id of pinnedContracts.ids) {
         if (deleted.has(id)) pinnedContracts.forget(id);
       }
-      setSelected(previous => previous.filter(id => !deleted.has(id)));
+      forgetDeleted(deleted);
     }
     const failed = ids.length - deleted.size;
     if (failed) {
@@ -1400,6 +1488,18 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
     );
   }
 
+  const pagination = data && {
+    page: data.page,
+    pageSize: data.pageSize,
+    total: data.total,
+    onPageChange: changePage,
+    pageSizeOptions: isMobile ? undefined : CONTRACT_PAGE_SIZE_OPTIONS,
+    onPageSizeChange: (size: number) => { if (cardEdit.leavePage()) handlePageSizeChange(size); }
+  };
+  const canPaginate = pagination && pagination.total > (pagination.pageSizeOptions?.[0] ?? pagination.pageSize);
+  // Keep the shortcut on the requested page while the list displays its previous snapshot.
+  const loadingPage = pending && !selectionView && !wider.expanded;
+
   return (
     <div ref={pageRef} className="page-container contracts-page">
       {roadmap && <DossierRoadmap contractIds={roadmap.ids} name={roadmap.name} workspaceId={workspaceId}
@@ -1410,6 +1510,7 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
         } : undefined}
         onClose={() => setRoadmap(null)} onSaved={ids => {
           roadmaps.saved(roadmap.ids, ids);
+          finishSelection(roadmap.ids);
           setRoadmap(null);
           setPhoneSelection([]);
           setActionMessage("Feuille de route enregistrée.");
@@ -1422,7 +1523,8 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
       </div>}
       {cardEdit.guard}
       {listsQuery.isError && <p className="list-notice" role="status">Lots non actualisés : {listError(listsQuery.error)} <button className="btn btn-outline" onClick={() => void listsQuery.refetch()}>Réessayer</button></p>}
-      <header className="section-header contracts-page-header">
+      <header ref={headerRef} className="section-header contracts-page-header"
+        onPointerEnter={expandToolbar} onPointerDown={expandToolbar} onFocus={expandToolbar}>
         <div className="toolbar-unified contracts-filter-toolbar">
           <div className={`contracts-controls-row${showingSelection ? " selection-only" : ""}`}>
             <div className={isMobile ? "mobile-contract-scope" : "view-switch-unified"} role="group" aria-label="Vue des contrats">
@@ -1445,11 +1547,16 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
                 aria-busy={selectionView ? pending : pending || isFetching || wider.loading}
               >
                 {data ? <AnimatedCount value={data.total} format={formatContractTotal} /> : "…"}
+                {canPaginate && <PaginationShortcut {...pagination}
+                  page={loadingPage ? page : pagination.page}
+                  pageSize={loadingPage ? pageSize : pagination.pageSize}
+                />}
               </span>
             </div>
             {!showingSelection && <>
               <div className={isMobile ? "mobile-contract-search" : "contracts-sort-search"}>
-                {(!isMobile || showAdvancedFilters) && <button type="button" className="toolbar-action-button contracts-sort-button" onClick={(e) => toggleContextMenu(e, "sort-trigger")}>
+                {(!isMobile || showAdvancedFilters) && <button type="button" className="toolbar-action-button contracts-sort-button"
+                  aria-haspopup="menu" aria-expanded={contextMenu?.id === "sort-trigger"} onClick={(e) => toggleContextMenu(e, "sort-trigger")}>
                   <ArrowDownWideNarrow size={16} aria-hidden="true" /><span>Trier</span>
                 </button>}
                 <div className="search-field-unified contracts-search-field">
@@ -1480,10 +1587,10 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
                 >
                   <span className="material-symbols-rounded" aria-hidden="true">today</span><span>Aujourd'hui</span>
                 </button>
-                <button ref={hashtagFilterRef} className={`toolbar-action-button ${tagFilterId ? "active" : ""}`}
+                <button ref={tagFilterRef} className={`toolbar-action-button ${tagFilterIds.length ? "active" : ""}`}
                   aria-keyshortcuts="#" aria-haspopup="menu" aria-expanded={contextMenu?.id === "tag-filter-trigger"}
                   onClick={event => toggleContextMenu(event, "tag-filter-trigger")}>
-                  <Hash size={16} aria-hidden="true" /><span>Hashtag</span>
+                  <StickyNote size={17} aria-hidden="true" /><span>Post-it</span>
                 </button>
                 </>}
                 <button
@@ -1492,7 +1599,7 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
                   aria-expanded={showAdvancedFilters}
                   aria-controls="contract-advanced-filters"
                 >
-                  <SlidersHorizontal size={16} aria-hidden="true" /><span>Filtres</span>
+                  <FilterIcon /><span>Filtres</span>
                   {advancedFilterCount > 0 && <span className="contract-filter-count">{advancedFilterCount}</span>}
                 </button>
                 {canInvert && (!isMobile || showAdvancedFilters || inverted) && <button
@@ -1574,7 +1681,14 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
                     </>
                   },
                   multiFilter(Layers, {
-                    label: "Lots", options: [...lotLabels.keys()], getOptionLabel: lotLabel, searchable: true,
+                    label: "Lots", options: [...lotChoices.keys()], getOptionLabel: lotLabel, searchable: true,
+                    renderOption: id => {
+                      const { name, reference, sealed } = lotChoices.get(id)!;
+                      return <span className="filing-choice" style={lotStyle(id)}>
+                        <LotCover sealed={sealed} decorative />
+                        <span className="filing-label"><strong>{name}</strong><small>{reference}</small></span>
+                      </span>;
+                    },
                     selectedValues: selectedLotIds, allOptionsLabel: "Tous",
                     onChange: applyLotFilter
                   }),
@@ -1616,8 +1730,11 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
               {!showAdvancedFilters && selectedLotIds.length > 0 && (
                 <button type="button" className="badge filter-pill" title="Retirer le filtre par lot"
                   onClick={() => applyLotFilter([])}>
-                  <span className="material-symbols-rounded" aria-hidden="true">inventory_2</span>
-                  {selectedLotIds.length === 1 ? lotLabel(selectedLotIds[0]) : `${selectedLotIds.length} lots`}
+                  <span className="material-symbols-rounded lot-filter-icon" aria-hidden="true"
+                    style={{ color: selectedLotIds.length === 1 ? paletteColorForId(selectedLotIds[0]) : undefined }}>inventory_2</span>
+                  <span className="contract-filter-chip-text">
+                    {selectedLotIds.length === 1 ? lotLabel(selectedLotIds[0]) : `${selectedLotIds.length} lots`}
+                  </span>
                   <span className="material-symbols-rounded" aria-hidden="true">close</span>
                 </button>
               )}
@@ -1628,24 +1745,26 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
                   onClick={() => changeDossierFilter(allDossiers)}
                   title="Retirer le filtre dossier"
                 >
-                  <Folder size={16} aria-hidden="true" />
+                  <Folder size={16} aria-hidden="true" fill={activeDossier ? "currentColor" : "none"}
+                    style={{ color: activeDossier && getDossierColor(activeDossier) }} />
                   <span className="contract-filter-chip-text">{folderSummary}</span>
                   <span className="material-symbols-rounded" aria-hidden="true">close</span>
                 </button>
               ) : null}
 
-              {tagFilterId ? (
+              {tagFilterIds.map(id => (
                 <button
+                  key={id}
                   type="button"
                   className="badge filter-pill"
-                  onClick={() => applyHashtagFilter(null)}
-                  title="Retirer le filtre hashtag"
+                  onClick={() => toggleTagFilter(id)}
+                  title="Retirer le filtre Post-it"
                 >
-                  <Hash size={16} aria-hidden="true" />
-                  {tags.find(t => t.id === tagFilterId)?.name ?? "Sélection"}
+                  <StickyNote size={16} aria-hidden="true" />
+                  {tags.find(t => t.id === id)?.name ?? "Sélection"}
                   <span className="material-symbols-rounded" aria-hidden="true">close</span>
                 </button>
-              ) : null}
+              ))}
 
               {!showAdvancedFilters && selectedAssignments.length > 0 ? (
                 <button
@@ -1813,12 +1932,15 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
                   </div>
                 </>
               )}
-              <ResultRows key={workspaceId + "/" + userId + "/" + showingSelection} empty={!pending && !isFetching && <div className="empty-state">Aucun contrat trouvé.</div>}>
+              {items.length > 0 && <ScrollToEdge />}
+              <ContractGroupRows key={workspaceId + "/" + userId + "/" + showingSelection}
+                data={data} params={queryParams} allMatches={allMatches} onPageChange={changePage}
+                empty={!pending && !isFetching && <div className="empty-state">Aucun contrat trouvé.</div>}>
                   {items.map((contract) => {
                     const edit = cardEdit.activeId === contract.id ? cardEdit : null;
                     const lot = listsByContract.get(contract.id);
                     const lotName = lot && listName(lot);
-                    if (isMobile) return <MobileContract key={contract.id} contract={contract} roadmap={roadmapControl(contract)} list={{
+                    if (isMobile) return <MobileContract key={contract.id} contract={contract} spelling={spelling} roadmap={roadmapControl(contract)} list={{
                       grid: salaryGridData, ministers: ministerRegistry, restrictions: restrictions.byNif,
                       creator: contract.createdBy ? userMap[contract.createdBy] : undefined,
                       year: fiscalYearFilter, lot: lotName,
@@ -1828,7 +1950,7 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
                           ? allDossiers : { mode: "with", ids: [contract.dossierId] });
                       },
                       onLot: () => { if (lot) applyLotFilter([lot.id]); },
-                      onTag: applyHashtagFilter
+                      onTag: applyTagFilter
                     }} />;
                     const canChangeLot = lot && !lot.sealedAt && !lotUnavailable && can("contracts.edit");
                     const hasComment = Boolean(contract.commentaire?.trim());
@@ -1846,6 +1968,7 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
                       >
                         <ContractCardSummary
                           contract={contract}
+                          spelling={spelling}
                           grid={salaryGridData}
                           restrictions={restrictions.byNif}
                           ministerRegistry={ministerRegistry}
@@ -1853,11 +1976,12 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
                           list={{
                             currentFiscalYear,
                             edit,
-                            onDoubleClick: event => cardEdit.start(event, contract),
+                            canEdit: can("contracts.edit") && !lot?.sealedAt,
+                            onEditField: event => cardEdit.start(event, contract),
                             statusDisabled: contract.status === "liste" || !can("contracts.change_status"),
                             onStatusClick: event => toggleContextMenu(event, contract.id, "status"),
                             tagsDisabled: changeTag.isPending || createTag.isPending,
-                            onFilterTag: applyHashtagFilter,
+                            onFilterTag: applyTagFilter,
                             onRemoveTag: can("contracts.edit")
                               ? tag => void changeTagsOnContracts(tag, "remove", [contract.id])
                               : undefined,
@@ -1908,8 +2032,8 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
                                       ? allDossiers : { mode: "with", ids: [contract.dossierId] });
                                   }, can("dossiers.manage") ? () => openDossierPicker([contract.id]) : undefined)}
                                 >
-                                  <Folder size={15} aria-hidden="true"
-                                    color={dossiersById.has(contract.dossierId) ? getDossierColor(dossiersById.get(contract.dossierId)!) : undefined} />
+                                  <Folder size={15} aria-hidden="true" fill="currentColor"
+                                    style={{ color: dossiersById.has(contract.dossierId) ? getDossierColor(dossiersById.get(contract.dossierId)!) : undefined }} />
                                   {getDossierLabel(contract.dossierId)}
                                 </button>
                               ) : (
@@ -1930,7 +2054,8 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
                                 <span className={`badge list-contract-badge contract-lot ${lot.sealedAt ? "list-sealed" : ""}`}>
                                   <button type="button" aria-label={`Ouvrir le lot ${lotName}${lot.sealedAt ? " (scellé)" : ""}`}
                                     onClick={() => navigate(`/app/listes?liste=${lot.id}`)}>
-                                    <span className="material-symbols-rounded" aria-hidden="true">{lot.sealedAt ? "lock" : "inventory_2"}</span>
+                                    <span className="material-symbols-rounded" aria-hidden="true"
+                                      style={{ color: lot.sealedAt ? undefined : paletteColorForId(lot.id) }}>{lot.sealedAt ? "lock" : "inventory_2"}</span>
                                   </button>
                                   <button type="button" className="lot-filter" aria-label={`Filtrer par lot ${lotName}`}
                                     {...badgeActions(() => applyLotFilter([lot.id]), canChangeLot ? () => assignLot(contract.id) : undefined)}>
@@ -1952,11 +2077,11 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
                                     type="button"
                                     className="icon-btn contract-tag-add"
                                     onClick={event => toggleContextMenu(event, contract.id, "tags")}
-                                    aria-label={`Ajouter un hashtag au contrat de ${contract.firstName} ${contract.lastName}`}
+                                    aria-label={`Ajouter un Post-it au contrat de ${contract.firstName} ${contract.lastName}`}
                                     aria-haspopup="menu"
                                     aria-expanded={contextMenu?.id === contract.id && menuView === "tags" && !isBulkTagContext}
                                   >
-                                    <Hash size={17} aria-hidden="true" />
+                                    <StickyNote size={16} aria-hidden="true" />
                                   </button>
                                 )}
                                 {can("contracts.edit") ? (
@@ -2001,7 +2126,7 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
                                 ) : null}
                                 {can("contracts.edit") || contractAlertCount(contract) > 0 || can("contracts.change_status") || can("dossiers.manage") || can("contracts.delete") ? (
                                   <button
-                                    className="icon-btn"
+                                    className="icon-btn contract-more"
                                     onClick={(event) => toggleContextMenu(event, contract.id)}
                                     aria-label="Actions autorisées"
                                   >
@@ -2012,50 +2137,21 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
                             )
                           }}
                         >
-                          <div className="contracts-meta">
-                            <div>
-                              <span className="meta-label">Poste</span>
-                              <span data-contract-field="position">{edit?.input("position", true) ?? (contract.position || "—")}</span>
-                            </div>
-                            <div>
-                              <span className="meta-label">Affectation</span>
-                              <span data-contract-field="assignment">{edit?.input("assignment", true) ?? (contract.assignment || "—")}</span>
-                            </div>
-                            <div>
-                              <span className="meta-label">Adresse</span>
-                              <span data-contract-field="address">{edit?.input("address", true) ?? contract.address}</span>
-                            </div>
-                            <div>
-                              <span className="meta-label">Sexe</span>
-                              <span data-contract-field="gender">{edit?.input("gender", true) ?? contract.gender}</span>
-                            </div>
-                            <div>
-                              <span className="meta-label">Durée</span>
-                              <span data-contract-field="durationMonths">{edit?.input("durationMonths", true) ?? contract.durationMonths} mois</span>
-                            </div>
-                            <div>
-                              <span className="meta-label">Saisie</span>
-                              <span>{new Date(contract.createdAt).toLocaleDateString("fr-FR")}</span>
-                            </div>
-                            {contract.createdBy && (
-                              <div>
-                                <span className="meta-label">Saisi par</span>
-                                <span>{userMap[contract.createdBy] || "Utilisateur inconnu"}</span>
-                              </div>
-                            )}
-                          </div>
+                          {isExpanded(contract.id) && <ContractCardDetails
+                            contract={contract} edit={edit} userMap={userMap} getDossierLabel={getDossierLabel}
+                          />}
                         </ContractCardSummary>
                       </div>
                     );
                   })}
-              </ResultRows>
+              </ContractGroupRows>
               {!selectionView && !inverted && query.trim() && query.trim() === search.trim() && filteredData && !pending && !isError && (
                 <div className="contracts-search-more">
                   <button
                     type="button"
                     aria-expanded={wider.expanded}
                     aria-disabled={wider.loading}
-                    onClick={wider.loading ? undefined : wider.failed ? wider.retry : wider.toggle}
+                    onClick={wider.loading ? undefined : wider.failed ? wider.retry : () => { pauseSelection(); wider.toggle(); }}
                   >
                     <span className="material-symbols-rounded" aria-hidden="true">
                       {wider.failed ? "refresh" : wider.expanded ? "expand_less" : "expand_more"}
@@ -2066,11 +2162,17 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
                   {wider.extraCount === 0 && <span role="status">Aucun résultat supplémentaire.</span>}
                 </div>
               )}
+            </div>
+          )}
+          {/* Keep the Post-it filter focused while the result list is inert. */}
               {contextMenu && (!isMobile || contextMenu.id === "sort-trigger" || contextMenu.id === "tag-filter-trigger") && (
                 <div
-                  ref={contextMenuRef}
+                  ref={node => {
+                    contextMenuRef.current = node;
+                    if (node) node.inert = pending && contextMenu.id !== "tag-filter-trigger";
+                  }}
                   className="context-menu contracts-context-menu"
-                  aria-label={contextMenu.id === "tag-filter-trigger" ? "Filtrer par hashtag"
+                  aria-label={contextMenu.id === "tag-filter-trigger" ? "Filtrer par Post-it"
                     : contextMenu.scope === "selection" ? `Actions sur ${selected.length} contrats sélectionnés` : "Actions du contrat"}
                   onKeyDown={event => {
                     if (event.key === "Escape") { event.preventDefault(); contextMenu.trigger?.focus({ preventScroll: true }); setContextMenu(null); return; }
@@ -2098,30 +2200,27 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
                   {contextMenu.id === "tag-filter-trigger" ? (
                     <>
                       <div className="context-menu-header-main" style={{ padding: "8px 12px", borderBottom: "1px solid var(--border)", background: "var(--panel-muted)" }}>
-                        <div style={{ fontSize: "10px", textTransform: "uppercase", color: "var(--ink-muted)", fontWeight: 700, letterSpacing: "0.05em" }}>Filtrer par hashtag</div>
+                        <div style={{ fontSize: "10px", textTransform: "uppercase", color: "var(--ink-muted)", fontWeight: 700, letterSpacing: "0.05em" }}>Filtrer par Post-it</div>
                       </div>
-                      <div className="context-menu-scroll" style={{ padding: "4px" }}>
+                      <div className="context-menu-scroll contract-tag-filter-options">
                         <button
                           className="context-menu-item"
-                          onClick={() => applyHashtagFilter(null)}
-                          style={{ color: !tagFilterId ? "var(--accent)" : "inherit", fontWeight: !tagFilterId ? 600 : 400 }}
+                          onClick={() => applyTagFilters([])}
+                          aria-pressed={!tagFilterIds.length}
                         >
-                          <span className="material-symbols-rounded" aria-hidden="true" style={{ fontSize: "18px" }}>
-                            {!tagFilterId ? "radio_button_checked" : "radio_button_unchecked"}
-                          </span>
-                          Tous les hashtags
+                          <StickyNote size={17} aria-hidden="true" />
+                          Tous les Post-it
+                          {!tagFilterIds.length && <Check size={16} aria-hidden="true" />}
                         </button>
                         {tags.map((tag) => (
                           <button
                             key={tag.id}
                             className="context-menu-item"
-                            onClick={() => applyHashtagFilter(tag.id)}
-                            style={{ color: tagFilterId === tag.id ? "var(--accent)" : "inherit", fontWeight: tagFilterId === tag.id ? 600 : 400 }}
+                            onClick={() => toggleTagFilter(tag.id)}
+                            aria-pressed={tagFilterIds.includes(tag.id)}
                           >
-                            <span className="material-symbols-rounded" aria-hidden="true" style={{ fontSize: "18px", color: tag.color }}>
-                              {tagFilterId === tag.id ? "radio_button_checked" : "tag"}
-                            </span>
-                            {tag.name}
+                            <TagBadge tag={tag} />
+                            {tagFilterIds.includes(tag.id) && <Check size={16} aria-hidden="true" />}
                           </button>
                         ))}
                       </div>
@@ -2157,7 +2256,7 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
                     <>
                       <div className="context-menu-header-main contract-tag-menu-header">
                         <div>
-                          <span>{isBulkTagContext ? "Hashtags de la sélection" : "Hashtags du contrat"}</span>
+                          <span>{isBulkTagContext ? "Post-it de la sélection" : "Post-it du contrat"}</span>
                           <strong>
                             {isBulkTagContext
                               ? `${selected.length} contrat${selected.length === 1 ? " sélectionné" : "s sélectionnés"}`
@@ -2173,7 +2272,7 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
                             setContextMenu(null);
                             setTagSearch("");
                           }}
-                          aria-label="Fermer le menu des hashtags"
+                          aria-label="Fermer le menu des Post-it"
                         >
                           <span className="material-symbols-rounded">close</span>
                         </button>
@@ -2203,12 +2302,13 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
                           autoFocus
                           type="text"
                           value={tagSearch}
+                          maxLength={POST_IT_MAX_LENGTH}
                           onChange={(event) => {
                             setTagSearch(event.target.value);
                             setActionError(null);
                           }}
-                          placeholder="Rechercher ou créer un hashtag…"
-                          aria-label="Rechercher ou créer un hashtag"
+                          placeholder="Rechercher ou créer un Post-it…"
+                          aria-label="Rechercher ou créer un Post-it"
                         />
                         {tagSearch ? (
                           <button
@@ -2224,7 +2324,7 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
                       <div className="context-menu-scroll contract-tag-menu-options">
                         {tagSelectionIncomplete ? (
                           <div className="context-menu-empty" role="status">
-                            {selectedContractsQuery.isFetching ? "Chargement des hashtags…" : "Impossible de charger tous les contrats sélectionnés."}
+                            {selectedContractsQuery.isFetching ? "Chargement des Post-it…" : "Impossible de charger tous les contrats sélectionnés."}
                           </div>
                         ) : contextTagOptions.map((tag) => (
                           <button
@@ -2237,9 +2337,8 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
                               void handleChangeTag(tag, "add");
                             }}
                           >
-                            <Hash size={16} color={tag.color} aria-hidden="true" />
-                            <span>{tag.name}</span>
-                            <span className="material-symbols-rounded contract-tag-add-icon">
+                            <TagBadge tag={tag} />
+                            <span className="material-symbols-rounded contract-tag-add-icon" aria-hidden="true">
                               add
                             </span>
                           </button>
@@ -2252,18 +2351,16 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
                             disabled={tagActionsDisabled}
                             onClick={() => void handleCreateAndAssignTag()}
                           >
-                            <span className="material-symbols-rounded">
-                              {createTag.isPending || changeTag.isPending
-                                ? "progress_activity"
-                                : "tag"}
-                            </span>
+                            {createTag.isPending || changeTag.isPending
+                              ? <span className="material-symbols-rounded" aria-hidden="true">progress_activity</span>
+                              : <StickyNote size={17} aria-hidden="true" />}
                             Créer et ajouter « {tagSearch.trim()} »
                           </button>
                         ) : contextTagOptions.length === 0 && assignedTags.length === 0 ? (
                           <div className="context-menu-empty">
                             {tags.length === 0
-                              ? "Saisissez un nom pour créer le premier hashtag."
-                              : "Tous les hashtags disponibles sont déjà attribués."}
+                              ? "Saisissez un nom pour créer le premier Post-it."
+                              : "Tous les Post-it disponibles sont déjà attribués."}
                           </div>
                         ) : null}
                       </div>
@@ -2314,6 +2411,11 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
                       alertsLabel={alertsMenuLabel(contractAlertCount(contextContract))}
                       onAlerts={contextContract && (can("contracts.edit") || contractAlertCount(contextContract))
                         ? () => { setAlertsContract(contextContract); setContextMenu(null); } : undefined}
+                      onPhone={contextContract && contextMenu.id !== "selection-actions" ? () => {
+                        contextMenu.trigger?.focus({ preventScroll: true });
+                        setContextMenu(null);
+                        setPhoneContract(contextContract);
+                      } : undefined}
                       onTags={() => { setTagSearch(""); setMenuView("tags"); }}
                       onLetter={() => { if (contextContract) handleAssignmentLetter(contextContract); setContextMenu(null); }}
                       deleteDisabled={deleteContracts.isPending || selectingResults}
@@ -2414,34 +2516,29 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
                   )}
                 </div>
               )}
-            </div>
-          )}
-
-          {data && (!isMobile || data.total > data.pageSize || data.page > 1) ? (
-            <Pagination
-              page={data.page}
-              pageSize={data.pageSize}
-              total={data.total}
-              onPageChange={page => {
-                if (!cardEdit.leavePage()) return;
-                if (isMobile) pageRef.current?.closest(".main")?.scrollTo({ top: 0 });
-                if (selectionView) setSelectionView({ ...selectionView, page });
-                else if (wider.expanded && !wider.failed) wider.setPage(page);
-                else setPage(page);
-              }}
-              pageSizeOptions={isMobile ? undefined : CONTRACT_PAGE_SIZE_OPTIONS}
-              onPageSizeChange={size => { if (cardEdit.leavePage()) handlePageSizeChange(size); }}
-            />
+          {pagination && (!isMobile || canPaginate || pagination.page > 1) ? (
+            <Pagination {...pagination} />
           ) : null}
         </div>
       {!isMobile && <>
       {dossierPicker && <DossierPicker workspaceId={workspaceId} contractIds={dossierPicker.ids}
         initialMode={dossierPicker.initialMode} onClose={() => setDossierPicker(null)}
         onAssigned={id => {
+          finishSelection(dossierPicker.ids);
           setDossierPicker(null);
           setActionMessage(id ? "Affectation enregistrée." : "Retrait effectué.");
         }} />}
-      {listAssignmentIds && <ListAssignmentDialog contractIds={listAssignmentIds} initialMode={listAssignmentMode} onClose={() => setListAssignmentIds(null)} />}
+      {listAssignmentIds && <ListAssignmentDialog contractIds={listAssignmentIds} initialMode={listAssignmentMode}
+        onAssigned={() => finishSelection(listAssignmentIds)} onClose={() => setListAssignmentIds(null)} />}
+      {paused && <div className="selection-actions-shell selection-actions-compact selection-resume active no-print">
+        <button type="button" className="selection-resume-button" onClick={resumeSelection}>
+          <Undo2 size={15} aria-hidden="true" />
+          {paused.mode === "completed" ? `Resélectionner (${paused.ids.length})`
+            : paused.ids.length === 1 ? "Reprendre le contrat" : `Reprendre les ${paused.ids.length} contrats`}
+        </button>
+        <button type="button" className="icon-btn" onClick={() => setSelected([])}
+          title="Oublier la sélection" aria-label="Oublier la sélection"><X size={15} /></button>
+      </div>}
       {/* Floating Selection Actions Bar */}
       <div className={`selection-actions-shell selection-actions-compact ${hasSelection ? "active" : ""}`}>
             <div className="selection-actions-head">
@@ -2450,6 +2547,7 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
                   <button className="helper-text selection-counter-toggle" type="button"
                     aria-pressed={showingSelection} onClick={toggleSelectionView}>
                     {selected.length} sélectionné{selected.length > 1 ? "s" : ""}
+                    {outsideCount > 0 && <span className="selection-outside-count"> {outsideCount} hors filtre</span>}
                   </button>
                 </div>
                 {hasSelection && !isMobile && can("contracts.print") && (
@@ -2491,7 +2589,7 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
                   aria-label="Feuille de route de la sélection" onClick={() => openSharedRoadmap(selected)}>
                   <Camera size={17} />Feuille de route
                 </button>}
-                {can("contracts.edit") && <button className="btn btn-outline selection-bar-button" type="button" aria-label="Attribuer la sélection à un lot" aria-haspopup="dialog" onClick={() => { setContextMenu(null); setListAssignmentMode("assign"); setListAssignmentIds([...selected]); }}>
+                {can("contracts.edit") && <button className="btn btn-outline selection-bar-button" type="button" aria-label="Attribuer la sélection à un lot" aria-haspopup="dialog" onClick={() => { setContextMenu(null); setListAssignmentMode("assign"); setListAssignmentIds(selected); }}>
                   <span className="material-symbols-rounded" aria-hidden="true">inventory_2</span>Lots
                 </button>}
                 {can("dossiers.manage") && <button className="btn btn-outline selection-bar-button" type="button" aria-label="Changer le dossier de la sélection" aria-haspopup="dialog" onClick={() => openDossierPicker(selected)}>
@@ -2500,8 +2598,8 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
                 {can("contracts.change_status") && <button className="btn btn-outline selection-bar-button" type="button" aria-label="Changer l’étape de la sélection" aria-haspopup="menu" aria-expanded={contextMenu?.id === "selection-actions" && menuView === "status"} onClick={event => toggleContextMenu(event, "selection-actions", "status")}>
                   <span className="material-symbols-rounded" aria-hidden="true">rule</span>Étape<span className="material-symbols-rounded selection-bar-chevron" aria-hidden="true">expand_more</span>
                 </button>}
-                {can("contracts.edit") && <button className="btn btn-outline selection-bar-button" type="button" aria-label="Gérer les hashtags de la sélection" aria-haspopup="menu" aria-expanded={contextMenu?.id === "selection-actions" && menuView === "tags"} onClick={event => toggleContextMenu(event, "selection-actions", "tags")}>
-                  <span className="material-symbols-rounded" aria-hidden="true">tag</span>Hashtags<span className="material-symbols-rounded selection-bar-chevron" aria-hidden="true">expand_more</span>
+                {can("contracts.edit") && <button className="btn btn-outline selection-bar-button" type="button" aria-label="Gérer les Post-it de la sélection" aria-haspopup="menu" aria-expanded={contextMenu?.id === "selection-actions" && menuView === "tags"} onClick={event => toggleContextMenu(event, "selection-actions", "tags")}>
+                  <StickyNote size={17} aria-hidden="true" />Post-it<span className="material-symbols-rounded selection-bar-chevron" aria-hidden="true">expand_more</span>
                 </button>}
                 {can("contracts.edit") && <form className="selection-bar-duration" onSubmit={event => { event.preventDefault(); void handleApplyBulkDuration(); }}>
                   <input className="input" aria-label="Durée de la sélection en mois" type="number" min="1" max="12" required placeholder="—" value={bulkDuration} onChange={event => setBulkDuration(event.target.value ? Number(event.target.value) : "")} />
@@ -2538,6 +2636,7 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
           </div>
 
       {attachmentContract && <PersonAttachmentsDialog person={attachmentContract} onClose={() => setAttachmentContract(null)} />}
+      {phoneContract && can("contracts.edit") && <ContractPhoneDialog contract={phoneContract} onClose={() => setPhoneContract(null)} />}
       {alertsContract && <SavedContractAlertsDialog contract={alertsContract} readOnly={!can("contracts.edit")} onClose={() => setAlertsContract(null)} />}
       {activeCommentContract && <ContractCommentModal
         key={activeCommentContract.id}

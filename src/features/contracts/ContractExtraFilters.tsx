@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
-import { Banknote, Bell, Ban, Building2, FileText, Folder, MessageSquareText, Search, VenusAndMars, type LucideIcon } from "lucide-react";
+import { Banknote, Bell, Ban, Building2, Check, CircleAlert, FileText, Folder, MessageSquareText, Search, VenusAndMars, type LucideIcon } from "lucide-react";
 import type { ContractListParams, Dossier } from "../../data/types";
-import { useDossierChoices } from "../dossiers/DossierSelectOptions";
+import { DossierChoice, useDossierChoices } from "../dossiers/DossierSelectOptions";
 import { ContractFilterBar, type FilterItem } from "./ContractFilterBar";
 import type { SalaryGridEntry } from "../salary-grid/salaryGrid";
 import { ContractSalaryFilter } from "./ContractSalaryFilter";
@@ -11,11 +11,18 @@ import {
   alertReasons, categoryKey, reasonLabels, type ExtraFilters
 } from "./contractFilterCriteria";
 
+const anomalyLabels = {
+  any: "Toutes les anomalies",
+  salary: "Salaires hors grille",
+  spelling: "Fautes d’orthographe"
+};
+
 export function extraFilterChips(filters: ExtraFilters) {
   const chips: { label: string; clear: Partial<ExtraFilters> }[] = [];
   const { gender, comment, alerts, documents, reasons, restrictions, categories, salaryMode, minimum, maximum } = filters;
   const summary = (values: string[], plural: string) => values.length > 1 ? values.length + " " + plural : values[0];
   if (gender) chips.push({ label: gender, clear: { gender: "" } });
+  if (filters.anomaly) chips.push({ label: anomalyLabels[filters.anomaly], clear: { anomaly: "" } });
   if (comment.trim()) chips.push({ label: "Commentaire · " + comment.trim(), clear: { comment: "" } });
   if (alerts) chips.push({
     label: alerts === "without" ? "Sans alerte" : ["Avec alerte", summary(documents, "pièces"),
@@ -81,13 +88,14 @@ function Presence({ value, onChange, all = "Toutes" }: {
 
 function DossierOptions({ dossiers, filter, onChange }: DossierOptionsProps) {
   const groups = useDossierChoices(dossiers);
-  const paths = useMemo(() => new Map(groups.flatMap(group =>
-    group.items.map(({ dossier, path }) => [dossier.id, path] as const)
+  const choices = useMemo(() => new Map(groups.flatMap(group =>
+    group.items.map(item => [item.dossier.id, item] as const)
   )), [groups]);
   return <>
     <Presence value={filter.mode} all="Tous" onChange={mode => onChange({ mode, ids: [] })} />
     {filter.mode !== "without" && <MultiSelectOptions searchable compactActions label="Dossiers"
-      options={[...paths.keys()]} getOptionLabel={id => paths.get(id) ?? id}
+      options={[...choices.keys()]} getOptionLabel={id => choices.get(id)?.path ?? id}
+      renderOption={id => <DossierChoice {...choices.get(id)!} />}
       selectedValues={filter.ids} onChange={ids => onChange({ mode: ids.length ? "with" : "", ids })} />}
   </>;
 }
@@ -150,6 +158,16 @@ export function ContractExtraFilters({ filters, change, restrictionRows, restric
       label: "Alertes", icon: Bell, value: value("alerts"),
       clear: () => change({ alerts: "", documents: [], reasons: [] }),
       render: () => <AlertOptions filters={filters} change={change} />
+    },
+    {
+      label: "Anomalies", icon: CircleAlert, value: value("anomaly"),
+      clear: () => change({ anomaly: "" }),
+      render: () => (["any", "salary", "spelling"] as const).map(option =>
+        <button key={option} type="button" className="filter-group-option contract-anomaly-option"
+          disabled={option === "salary" && !grid} aria-pressed={filters.anomaly === option}
+          onClick={() => change({ anomaly: filters.anomaly === option ? "" : option })}>
+          {anomalyLabels[option]}{filters.anomaly === option && <Check size={16} aria-hidden="true" />}
+        </button>)
     },
     {
       label: "Restrictions", icon: Ban, value: value("restrictions"), disabled: !restrictionsReady && !filters.restrictions,

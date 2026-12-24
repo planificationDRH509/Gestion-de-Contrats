@@ -37,7 +37,7 @@ export class LocalTagRepository implements TagRepository {
     const db = loadDb();
     const name = normalizeTagName(input.name);
     if (!name) {
-      throw new Error("Le nom du hashtag est obligatoire.");
+      throw new Error("Le nom du Post-it est obligatoire.");
     }
 
     const existing = db.tags.find(
@@ -90,7 +90,7 @@ export class LocalTagRepository implements TagRepository {
       (item) => item.id === tagId && item.workspaceId === workspaceId && !item.deletedAt
     );
     if (!tag) {
-      throw new Error("Hashtag introuvable.");
+      throw new Error("Post-it introuvable.");
     }
 
     const exists = db.contractTags.some(

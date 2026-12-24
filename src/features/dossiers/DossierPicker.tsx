@@ -1,13 +1,12 @@
 import { useRef, useState } from "react";
-import { ChevronRight, Folder, FolderMinus, FolderPlus, Search, Star } from "lucide-react";
+import { ChevronRight, FolderMinus, FolderPlus, Search, Star } from "lucide-react";
 import { getDataProvider } from "../../data/dataProvider";
-import { getDossierColor } from "../../lib/dossier";
 import { useAuth } from "../auth/auth";
 import { useAssignContractsToDossier, useContractsByIds } from "../contracts/contractsApi";
 import { useDossiersList } from "./dossiersApi";
 import { DossierDialog } from "./DossierDialog";
 import { DossierForm } from "./DossierForm";
-import { useDossierChoices } from "./DossierSelectOptions";
+import { DossierChoice, useDossierChoices } from "./DossierSelectOptions";
 import "./dossierPicker.css";
 
 interface DossierPickerProps {
@@ -105,11 +104,11 @@ export function DossierPicker({ workspaceId, contractIds, sourceDossierId, initi
         <div role="alert" className="dossiers-error">Sélection indisponible. <button type="button" onClick={() => void contracts.refetch()}>Réessayer</button></div> :
         <>
           <div className="dossier-picker-results">
-            {choices.map(({ dossier, path, favorite }) =>
+            {choices.map(({ dossier, path, parents, favorite }) =>
               <button className="dossier-picker-row" type="button" key={dossier.id} disabled={busy}
+                aria-label={[path, dossier.status === "classified" && "Classé", favorite && "Favori"].filter(Boolean).join(" ")}
                 onClick={() => void move(dossier.id)}>
-                <Folder size={23} fill="currentColor" style={{ color: getDossierColor(dossier) }} aria-hidden="true" />
-                <span>{path}</span>
+                <DossierChoice dossier={dossier} parents={parents} />
                 {dossier.status === "classified" && <small>Classé</small>}
                 {favorite && <Star size={15} style={{ color: "var(--warning)" }} fill="currentColor" aria-label="Favori" />}
                 <ChevronRight size={16} aria-hidden="true" />

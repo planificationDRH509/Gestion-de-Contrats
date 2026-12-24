@@ -101,7 +101,9 @@ test("keeps filtered pages, bulk selection, navigation and wider search consiste
   await expect(page.getByRole("checkbox", { name: /Sélectionner Marie Exemple-43/ })).toBeChecked();
   await invert.click();
   await expect(count).toHaveText("26");
+  await page.getByRole("button", { name: "Reprendre les 34 contrats" }).click();
   await expect(page.locator(".selection-actions-head")).toContainText("34 sélectionnés");
+  await expect(page.locator(".selection-outside-count")).toHaveText("34 hors filtre");
   await expect(page.locator(".contracts-row input:checked")).toHaveCount(0);
   await page.getByRole("checkbox", { name: "Sélectionner cette page" }).check();
   await expect(page.locator(".selection-actions-head")).toContainText("59 sélectionnés");
@@ -137,6 +139,7 @@ test("keeps filtered pages, bulk selection, navigation and wider search consiste
   await expect(invert).toHaveCount(0);
   await expect(count).toHaveText("60");
   await expect(page.locator(".contracts-active-filters")).toHaveCount(0);
+  await page.getByRole("button", { name: "Reprendre les 60 contrats" }).click();
   await expect(page.locator(".selection-actions-head")).toContainText("60 sélectionnés");
   await expect(page.getByRole("checkbox", { name: "Sélectionner cette page" })).toBeChecked();
 });
@@ -289,6 +292,70 @@ test("filters folders before pagination and restores the selected paths on retur
   await expect(invert).toHaveCount(0);
 });
 
+test("filtre les anomalies des cartes avant pagination et les combine avec plusieurs Post-it", async ({ page }, testInfo) => {
+  const workspaceId = actor.workspaceId;
+  const tags = ["Urgent", "Archives"].map(name => ({
+    id: name, workspaceId, name, color: "#475569", createdAt: now.toISOString(), updatedAt: now.toISOString()
+  }));
+  const contracts = Array.from({ length: 27 }, (_, index) => ({
+    id: "contract-" + index, workspaceId, createdBy: actor.id, firstName: "Marie", lastName: "Test" + index,
+    gender: "Femme", nif: String(1234567800 + index), status: "saisie", durationMonths: 6, annee_fiscale: year,
+    createdAt: new Date(+now - index * 60000).toISOString(), updatedAt: now.toISOString(),
+    position: index === 0 ? "Medecin" : "Médecin",
+    assignment: [2, 26].includes(index) ? "Hopital Sainte-Marie" : "Hôpital Sainte-Marie",
+    salaryNumber: [2, 25].includes(index) ? 38000 : 35000,
+    tags: index === 0 ? tags : index === 25 ? [tags[0]] : index === 26 ? [tags[1]] : []
+  }));
+  await page.addInitScript(db => {
+    Object.defineProperty(navigator, "onLine", { get: () => false });
+    localStorage.setItem("contribution_local_db", JSON.stringify(db));
+    localStorage.setItem("contribution_salary_grid_v1:remote", JSON.stringify([{
+      id: "medecin", masculine: "Médecin", feminine: "Médecin", category: "Soins",
+      active: true, jobType: "Universitaire", aliases: [], salaries: [35000]
+    }]));
+  }, { contracts, tags });
+  await page.route("**/*.supabase.co/**", route => route.abort("internetdisconnected"));
+  await page.goto(url);
+  const names = page.locator(".contracts-row .contracts-name");
+  const { toggle, menu, shortcut, option } = compactFilters(page);
+  await expect(names).toHaveCount(25);
+  await toggle.click();
+  await shortcut("Anomalies").click();
+  await option("Toutes les anomalies").click();
+  await expect(names).toHaveText(["Marie Test0", "Marie Test2", "Marie Test25", "Marie Test26"]);
+  await expect(page.locator(".contracts-row:has(.contract-spelling-error)")).toHaveCount(3);
+  await page.screenshot({ path: testInfo.outputPath("anomalies.png") });
+  await option("Salaires hors grille").click();
+  await expect(names).toHaveText(["Marie Test2", "Marie Test25"]);
+  for (const amount of await page.locator(".contract-card-pay strong").all()) {
+    await expect(amount).toHaveCSS("color", "rgb(220, 38, 38)");
+  }
+  await option("Fautes d’orthographe").click();
+  await expect(names).toHaveText(["Marie Test0", "Marie Test2", "Marie Test26"]);
+  await page.getByRole("button", { name: "Post-it", exact: true }).click();
+  const postIts = page.getByRole("menu", { name: "Filtrer par Post-it" });
+  await postIts.getByRole("button", { name: "Urgent" }).click();
+  await postIts.getByRole("button", { name: "Archives" }).click();
+  await expect(names).toHaveText(["Marie Test0", "Marie Test26"]);
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 360, height: 800 });
+  await shortcut("Anomalies").click();
+  await expect(option("Fautes d’orthographe")).toHaveAttribute("aria-pressed", "true");
+  await expect(menu).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: testInfo.outputPath("anomalies-mobile.png") });
+  await option("Toutes les anomalies").click();
+  await expect(names).toHaveText(["Marie Test0", "Marie Test25", "Marie Test26"]);
+  await option("Salaires hors grille").click();
+  await expect(names).toHaveText(["Marie Test25"]);
+  await expect(page.locator(".mobile-contract .outside-grid")).toHaveCount(1);
+  await toggle.click();
+  await page.getByTitle("Retirer le filtre · Salaires hors grille").click();
+  await expect(names).toHaveCount(3);
+  await toggle.click();
+  await page.getByRole("button", { name: "Réinitialiser", exact: true }).click();
+  await expect(names).toHaveCount(25);
+});
+
 test("filters alerts, restrictions and salary with a responsive panel", async ({ page }, testInfo) => {
   const rows = [0, 1, 2].map(index => ({
     id_contrat: "c" + index, created_by: actor.id, workspace_id: actor.workspaceId, nif: "123-456-789-" + index,
@@ -395,7 +462,7 @@ test("filters alerts, restrictions and salary with a responsive panel", async ({
         });
     })).toBe(true);
     const shortcuts = panel.locator(".contracts-filter-shortcuts");
-    await expect(shortcuts.getByRole("button")).toHaveCount(8);
+    await expect(shortcuts.getByRole("button")).toHaveCount(9);
     await expect.poll(() => shortcuts.evaluate(node =>
       [...node.querySelectorAll("button")].every(button => button.scrollWidth <= button.clientWidth + 1)
     ), { message: "Largeur des raccourcis à " + width + " px" }).toBe(true);
@@ -407,7 +474,7 @@ test("filters alerts, restrictions and salary with a responsive panel", async ({
     await toolbar.scrollIntoViewIfNeeded();
     await page.locator(".contracts-filter-toolbar").screenshot({ path: testInfo.outputPath("filters-" + width + ".png") });
     const height = await panel.evaluate(node => node.offsetHeight);
-    for (const name of ["Alertes", "Restrictions", "Dossiers", "Salaire", "Commentaire"]) {
+    for (const name of ["Alertes", "Anomalies", "Restrictions", "Dossiers", "Salaire", "Commentaire"]) {
       await shortcut(name).click();
       await expect(menu).toHaveAccessibleName(name);
       await expect(menu).toBeInViewport({ ratio: 1 });

@@ -1,9 +1,10 @@
 import { CommentEditor, useCommentEditor } from "../../app/ui/CommentEditor";
 import { FormEvent, useMemo, useState } from "react";
 import { Dossier } from "../../data/types";
-import { dossierColors, dossierTrail, getDossierColor, normalizeDossierName } from "../../lib/dossier";
+import { dossierColors, getDossierColor, normalizeDossierName } from "../../lib/dossier";
 import { useCreateDossier, useUpdateDossier } from "./dossiersApi";
 import { DossierDialog } from "./DossierDialog";
+import { dossierChoice, DossierOption } from "./DossierSelectOptions";
 
 export function DossierForm({ workspaceId, dossier, dossiers, parentId, onClose, onSaved }: {
   workspaceId: string;
@@ -23,7 +24,7 @@ export function DossierForm({ workspaceId, dossier, dossiers, parentId, onClose,
     const items = (dossiers ?? []).filter(d => d.workspaceId === workspaceId && !d.deletedAt);
     const index = new Map(items.map(d => [d.id, d]));
     return items.filter(d => d.status !== "classified")
-      .map(d => ({ id: d.id, path: dossierTrail(index, d.id).map(item => item.name).join(" / ") }))
+      .map(d => dossierChoice(index, d))
       .sort((a, b) => a.path.localeCompare(b.path, "fr", { numeric: true }));
   }, [dossiers, workspaceId]);
   const [deadline, setDeadline] = useState(dossier?.deadlineDate ?? "");
@@ -47,7 +48,7 @@ export function DossierForm({ workspaceId, dossier, dossiers, parentId, onClose,
       setError("Un dossier avec ce nom existe déjà.");
       return;
     }
-    if (!dossier && parent && !parents.some(p => p.id === parent)) {
+    if (!dossier && parent && !parents.some(p => p.dossier.id === parent)) {
       setError("Le dossier parent n’est plus disponible.");
       return;
     }
@@ -80,13 +81,13 @@ export function DossierForm({ workspaceId, dossier, dossiers, parentId, onClose,
           </label>)}
         </div>
         {!dossier && parents.length > 0 && parentId === undefined && <label className="dossiers-field dossiers-field-full">Dossier parent
-          <select className="select" value={parent} onChange={e => setParent(e.target.value)}>
+          <select className="select filing-select" value={parent} onChange={e => setParent(e.target.value)}>
             <option value="">À la racine</option>
-            {parents.map(p => <option key={p.id} value={p.id}>{p.path}</option>)}
+            {parents.map(p => <DossierOption key={p.dossier.id} {...p} />)}
           </select>
         </label>}
         {!dossier && parentId && <div className="dossiers-parent-path dossiers-field-full">
-          <span className="material-symbols-rounded" aria-hidden="true">folder</span>{parents.find(p => p.id === parentId)?.path}
+          <span className="material-symbols-rounded" aria-hidden="true">folder</span>{parents.find(p => p.dossier.id === parentId)?.path}
         </div>}
         <details className="dossiers-form-options dossiers-field-full" open={Boolean(dossier)}>
           <summary>Options avancées <span className="material-symbols-rounded" aria-hidden="true">expand_more</span></summary>

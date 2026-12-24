@@ -318,7 +318,6 @@ export function ContractEditPage() {
         workspaceId: user.workspaceId,
         applicant,
         dossierId: values.dossierId?.trim() ? values.dossierId : null,
-        status: data.status,
         gender: values.gender as "Homme" | "Femme",
         firstName: formattedFirstName,
         lastName: formattedLastName,
@@ -608,13 +607,13 @@ export function ContractEditPage() {
 
           <div className="form-section-heading span-2">
             <span className="material-symbols-rounded">folder</span>
-            <div><h2>Classement</h2><p>Dossier, durée et hashtags de suivi.</p></div>
+            <div><h2>Classement</h2><p>Dossier, durée et Post-it de suivi.</p></div>
           </div>
 
           <div className="field span-2">
             <span>Dossier</span>
             <div className="field-inline-actions">
-              <select className="select" {...register("dossierId")} value={dossierIdValue ?? ""}>
+              <select className="select filing-select" {...register("dossierId")} value={dossierIdValue ?? ""}>
                 <DossierSelectOptions dossiers={dossiers} />
               </select>
               {can("dossiers.manage") ? (
@@ -650,7 +649,7 @@ export function ContractEditPage() {
           </label>
 
           <div className="field span-2" style={{ marginTop: "8px" }}>
-            <span>Hashtags</span>
+            <span>Post-it</span>
             <TagSelector 
               workspaceId={workspaceId}
               selectedTags={data?.tags || []}

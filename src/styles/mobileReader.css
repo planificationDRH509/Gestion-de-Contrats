@@ -10,7 +10,6 @@
     padding-bottom: 0;
     scroll-padding-bottom: 12px;
   }
-  .mobile-reader .print-resume-fab { display: none; }
   .mobile-reader .app-content {
     padding: 14px max(16px, env(safe-area-inset-right)) 20px max(16px, env(safe-area-inset-left));
   }
@@ -133,8 +132,6 @@
   .mobile-reader .contracts-controls-row .contract-filter-count { position: absolute; top: -6px; right: 0; }
   .mobile-reader .contracts-controls-row .contracts-invert-button { flex: 0 0 44px; }
   .mobile-reader .contracts-active-filters .filter-pill { max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
-  .mobile-reader .contracts-page .pagination { margin-top: 12px; }
-  .mobile-reader .contracts-page .pagination .btn { min-height: 44px; }
 
   /* Contract rows in the search results and in an open folder. */
   .mobile-reader .dc-panel { scroll-margin-top: 12px; }
@@ -239,7 +236,7 @@
   }
   .mobile-contract-links svg { flex: none; }
   .mobile-contract-links .badge { max-width: 100%; white-space: normal; }
-  .mobile-contract-links .hashtag-filter { min-height: 38px; overflow-wrap: anywhere; white-space: normal; }
+  .mobile-contract-links .post-it-filter { min-height: 38px; overflow-wrap: anywhere; white-space: normal; }
 
   .mobile-reader .dx-split { display: block; }
   .mobile-reader .dx-row { padding-inline: 2px; }

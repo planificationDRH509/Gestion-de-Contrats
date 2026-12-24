@@ -20,9 +20,9 @@ import {
 import { useAuth } from "../../features/auth/auth";
 import { PendingNifNotifications } from "../../features/lists/PendingListNifs";
 import { useLotMagnetSync } from "../../features/lists/lotMagnetSync";
-import { PrintStatusProvider } from "../../features/contracts/PrintStatusProvider";
 import { GlobalContractSearch } from "../components/GlobalContractSearch";
 import { SessionLockScreen } from "../../features/auth/SessionLockScreen";
+import { ContractSelectionSession } from "../../features/contracts/ContractSelectionSession";
 
 const SIDEBAR_KEY = "sidebar-collapsed";
 const SIDEBAR_W_KEY = "sidebar-width";
@@ -326,11 +326,9 @@ export function AppLayout() {
       <NavigationScope.Provider key={scope} value={scope}>
         <div className="main" ref={mainRef}>
           <main className="app-content" id="main-content" tabIndex={-1}>
-            <PrintStatusProvider>
-              {mobile && !isMobileSection(location.pathname)
-                ? <Navigate to="/app/contrats" replace />
-                : <Outlet context={setContractSheetMode} />}
-            </PrintStatusProvider>
+            {mobile && !isMobileSection(location.pathname)
+              ? <Navigate to="/app/contrats" replace />
+              : <ContractSelectionSession><Outlet context={setContractSheetMode} /></ContractSelectionSession>}
           </main>
         </div>
         {!mobile && !isLocked && !location.pathname.endsWith("/contrats/print") && <PendingNifNotifications />}

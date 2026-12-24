@@ -113,7 +113,6 @@ var ALLOWED_STATUSES = new Set([
     "saisie",
     "liste",
     "correction",
-    "impression_partiel",
     "imprime",
     "signe",
     "transfere",
@@ -644,7 +643,7 @@ function getDb() {
     var db = new DatabaseSync(filePath);
     db.exec("PRAGMA foreign_keys = ON;");
     db.exec("PRAGMA journal_mode = WAL;");
-    db.exec("\n    CREATE TABLE IF NOT EXISTS workspaces (\n      id TEXT PRIMARY KEY,\n      name TEXT NOT NULL,\n      created_at TEXT NOT NULL,\n      updated_at TEXT NOT NULL,\n      deleted_at TEXT\n    );\n\n    CREATE TABLE IF NOT EXISTS restriction_operations (\n      actor_id TEXT NOT NULL,\n      operation_id TEXT NOT NULL,\n      result TEXT NOT NULL,\n      PRIMARY KEY (actor_id, operation_id)\n    );\n\n    CREATE TABLE IF NOT EXISTS restriction_entries (\n      nif TEXT NOT NULL CHECK (nif GLOB '[0-9][0-9][0-9]-[0-9][0-9][0-9]-[0-9][0-9][0-9]-[0-9]'),\n      nom TEXT NOT NULL CHECK (trim(nom) <> ''),\n      prenom TEXT NOT NULL CHECK (trim(prenom) <> ''),\n      categorie TEXT NOT NULL CHECK (trim(categorie) <> ''),\n      category_key TEXT NOT NULL,\n      PRIMARY KEY (nif, category_key)\n    );\n\n    CREATE TABLE IF NOT EXISTS identification (\n      nif TEXT PRIMARY KEY,\n      nom TEXT NOT NULL,\n      prenom TEXT NOT NULL,\n      sexe TEXT NOT NULL CHECK (sexe IN ('Homme','Femme')),\n      ninu TEXT UNIQUE,\n      telephone TEXT,\n      adresse TEXT NOT NULL,\n      workspace_id TEXT NOT NULL DEFAULT 'workspace_default',\n      created_at TEXT NOT NULL,\n      updated_at TEXT NOT NULL,\n      deleted_at TEXT,\n      FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE\n    );\n\n    CREATE INDEX IF NOT EXISTS identification_workspace_idx\n      ON identification (workspace_id);\n\n    CREATE INDEX IF NOT EXISTS identification_name_idx\n      ON identification (workspace_id, nom, prenom);\n\n    CREATE INDEX IF NOT EXISTS identification_ninu_idx\n      ON identification (workspace_id, ninu);\n\n    CREATE TABLE IF NOT EXISTS dossiers (\n      id TEXT PRIMARY KEY,\n      workspace_id TEXT NOT NULL,\n      id_contrat TEXT,\n      name TEXT NOT NULL,\n      status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','classified')),\n      is_ephemeral INTEGER NOT NULL DEFAULT 0,\n      priority TEXT NOT NULL DEFAULT 'normal' CHECK (priority IN ('normal','urgence')),\n      contract_target_count INTEGER NOT NULL DEFAULT 0 CHECK (contract_target_count >= 0),\n      comment TEXT,\n      deadline_date TEXT,\n      focal_point TEXT,\n      roadmap_sheet_number TEXT,\n      default_duration_months INTEGER,\n      created_at TEXT NOT NULL,\n      updated_at TEXT NOT NULL,\n      deleted_at TEXT,\n      created_by TEXT,\n      FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE\n    );\n\n    CREATE UNIQUE INDEX IF NOT EXISTS dossiers_workspace_name_unique_idx\n      ON dossiers (workspace_id, name COLLATE NOCASE)\n      WHERE deleted_at IS NULL;\n\n    CREATE INDEX IF NOT EXISTS dossiers_workspace_idx\n      ON dossiers (workspace_id);\n\n    CREATE TABLE IF NOT EXISTS contract_roadmaps (\n      workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,\n      id TEXT NOT NULL,\n      contract_ids TEXT NOT NULL,\n      image TEXT NOT NULL,\n      PRIMARY KEY (workspace_id, id)\n    );\n\n    CREATE TABLE IF NOT EXISTS dossier_roadmaps (\n      dossier_id TEXT NOT NULL REFERENCES dossiers(id) ON DELETE CASCADE,\n      id TEXT NOT NULL,\n      image TEXT NOT NULL,\n      PRIMARY KEY (dossier_id, id)\n    );\n\n    CREATE TABLE IF NOT EXISTS contrat (\n      id_contrat TEXT PRIMARY KEY,\n      nif TEXT NOT NULL,\n      duree_contrat INTEGER NOT NULL DEFAULT 12,\n      annee_fiscale TEXT NOT NULL,\n      salaire_en_chiffre REAL NOT NULL,\n      titre TEXT NOT NULL,\n      lieu_affectation TEXT NOT NULL,\n      historique_saisie TEXT NOT NULL,\n      commentaire TEXT,\n      created_by TEXT,\n      workspace_id TEXT NOT NULL,\n      dossier_id TEXT,\n      status TEXT NOT NULL DEFAULT 'draft'\n        CHECK (status IN ('draft','final','saisie','liste','correction','impression_partiel','imprime','signe','transfere','classe')),\n      created_at TEXT NOT NULL,\n      updated_at TEXT NOT NULL,\n      deleted_at TEXT,\n      FOREIGN KEY (nif) REFERENCES identification(nif) ON DELETE RESTRICT ON UPDATE CASCADE,\n      FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE,\n      FOREIGN KEY (dossier_id) REFERENCES dossiers(id) ON DELETE SET NULL\n    );\n\n    CREATE INDEX IF NOT EXISTS contrat_workspace_idx\n      ON contrat (workspace_id);\n\n    CREATE INDEX IF NOT EXISTS contrat_nif_idx\n      ON contrat (workspace_id, nif);\n\n    CREATE INDEX IF NOT EXISTS contrat_dossier_idx\n      ON contrat (workspace_id, dossier_id);\n\n    CREATE TABLE IF NOT EXISTS tags (\n      id TEXT PRIMARY KEY,\n      workspace_id TEXT NOT NULL,\n      name TEXT NOT NULL,\n      color TEXT NOT NULL DEFAULT '#64748b',\n      created_at TEXT NOT NULL,\n      updated_at TEXT NOT NULL,\n      deleted_at TEXT,\n      created_by TEXT,\n      FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE\n    );\n\n    CREATE UNIQUE INDEX IF NOT EXISTS tags_workspace_name_unique_idx\n      ON tags (workspace_id, name COLLATE NOCASE)\n      WHERE deleted_at IS NULL;\n\n    CREATE INDEX IF NOT EXISTS tags_workspace_idx\n      ON tags (workspace_id);\n\n    CREATE TABLE IF NOT EXISTS contract_tags (\n      contract_id TEXT NOT NULL,\n      tag_id TEXT NOT NULL,\n      created_at TEXT NOT NULL,\n      PRIMARY KEY (contract_id, tag_id),\n      FOREIGN KEY (contract_id) REFERENCES contrat(id_contrat) ON DELETE CASCADE,\n      FOREIGN KEY (tag_id) REFERENCES tags(id) ON DELETE CASCADE\n    );\n\n    CREATE INDEX IF NOT EXISTS contract_tags_contract_id_idx\n      ON contract_tags (contract_id);\n\n    CREATE INDEX IF NOT EXISTS contract_tags_tag_id_idx\n      ON contract_tags (tag_id);\n\n    CREATE TABLE IF NOT EXISTS contract_print_jobs (\n      id TEXT PRIMARY KEY,\n      workspace_id TEXT NOT NULL,\n      contract_ids_json TEXT NOT NULL,\n      created_at TEXT NOT NULL,\n      printed_at TEXT,\n      FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE\n    );\n\n    CREATE TABLE IF NOT EXISTS autocompletion (\n      id TEXT PRIMARY KEY,\n      type TEXT NOT NULL CHECK (type IN ('address','position','institution')),\n      label TEXT NOT NULL,\n      salaries TEXT,\n      address_keywords TEXT,\n      department TEXT,\n      commune TEXT,\n      order_index INTEGER NOT NULL DEFAULT 0,\n      workspace_id TEXT NOT NULL,\n      created_at TEXT NOT NULL,\n      updated_at TEXT NOT NULL,\n      FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE\n    );\n\n    CREATE INDEX IF NOT EXISTS autocompletion_workspace_type_idx\n      ON autocompletion (workspace_id, type);\n  ");
+    db.exec("\n    CREATE TABLE IF NOT EXISTS workspaces (\n      id TEXT PRIMARY KEY,\n      name TEXT NOT NULL,\n      created_at TEXT NOT NULL,\n      updated_at TEXT NOT NULL,\n      deleted_at TEXT\n    );\n\n    CREATE TABLE IF NOT EXISTS restriction_operations (\n      actor_id TEXT NOT NULL,\n      operation_id TEXT NOT NULL,\n      result TEXT NOT NULL,\n      PRIMARY KEY (actor_id, operation_id)\n    );\n\n    CREATE TABLE IF NOT EXISTS restriction_entries (\n      nif TEXT NOT NULL CHECK (nif GLOB '[0-9][0-9][0-9]-[0-9][0-9][0-9]-[0-9][0-9][0-9]-[0-9]'),\n      nom TEXT NOT NULL CHECK (trim(nom) <> ''),\n      prenom TEXT NOT NULL CHECK (trim(prenom) <> ''),\n      categorie TEXT NOT NULL CHECK (trim(categorie) <> ''),\n      category_key TEXT NOT NULL,\n      PRIMARY KEY (nif, category_key)\n    );\n\n    CREATE TABLE IF NOT EXISTS identification (\n      nif TEXT PRIMARY KEY,\n      nom TEXT NOT NULL,\n      prenom TEXT NOT NULL,\n      sexe TEXT NOT NULL CHECK (sexe IN ('Homme','Femme')),\n      ninu TEXT UNIQUE,\n      telephone TEXT,\n      adresse TEXT NOT NULL,\n      workspace_id TEXT NOT NULL DEFAULT 'workspace_default',\n      created_at TEXT NOT NULL,\n      updated_at TEXT NOT NULL,\n      deleted_at TEXT,\n      FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE\n    );\n\n    CREATE INDEX IF NOT EXISTS identification_workspace_idx\n      ON identification (workspace_id);\n\n    CREATE INDEX IF NOT EXISTS identification_name_idx\n      ON identification (workspace_id, nom, prenom);\n\n    CREATE INDEX IF NOT EXISTS identification_ninu_idx\n      ON identification (workspace_id, ninu);\n\n    CREATE TABLE IF NOT EXISTS dossiers (\n      id TEXT PRIMARY KEY,\n      workspace_id TEXT NOT NULL,\n      id_contrat TEXT,\n      name TEXT NOT NULL,\n      status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','classified')),\n      is_ephemeral INTEGER NOT NULL DEFAULT 0,\n      priority TEXT NOT NULL DEFAULT 'normal' CHECK (priority IN ('normal','urgence')),\n      contract_target_count INTEGER NOT NULL DEFAULT 0 CHECK (contract_target_count >= 0),\n      comment TEXT,\n      deadline_date TEXT,\n      focal_point TEXT,\n      roadmap_sheet_number TEXT,\n      default_duration_months INTEGER,\n      created_at TEXT NOT NULL,\n      updated_at TEXT NOT NULL,\n      deleted_at TEXT,\n      created_by TEXT,\n      FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE\n    );\n\n    CREATE UNIQUE INDEX IF NOT EXISTS dossiers_workspace_name_unique_idx\n      ON dossiers (workspace_id, name COLLATE NOCASE)\n      WHERE deleted_at IS NULL;\n\n    CREATE INDEX IF NOT EXISTS dossiers_workspace_idx\n      ON dossiers (workspace_id);\n\n    CREATE TABLE IF NOT EXISTS contract_roadmaps (\n      workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,\n      id TEXT NOT NULL,\n      contract_ids TEXT NOT NULL,\n      image TEXT NOT NULL,\n      PRIMARY KEY (workspace_id, id)\n    );\n\n    CREATE TABLE IF NOT EXISTS dossier_roadmaps (\n      dossier_id TEXT NOT NULL REFERENCES dossiers(id) ON DELETE CASCADE,\n      id TEXT NOT NULL,\n      image TEXT NOT NULL,\n      PRIMARY KEY (dossier_id, id)\n    );\n\n    CREATE TABLE IF NOT EXISTS contrat (\n      id_contrat TEXT PRIMARY KEY,\n      nif TEXT NOT NULL,\n      duree_contrat INTEGER NOT NULL DEFAULT 12,\n      annee_fiscale TEXT NOT NULL,\n      salaire_en_chiffre REAL NOT NULL,\n      titre TEXT NOT NULL,\n      lieu_affectation TEXT NOT NULL,\n      historique_saisie TEXT NOT NULL,\n      commentaire TEXT,\n      created_by TEXT,\n      workspace_id TEXT NOT NULL,\n      dossier_id TEXT,\n      status TEXT NOT NULL DEFAULT 'draft'\n        CHECK (status IN ('draft','final','saisie','liste','correction','imprime','signe','transfere','classe')),\n      created_at TEXT NOT NULL,\n      updated_at TEXT NOT NULL,\n      deleted_at TEXT,\n      FOREIGN KEY (nif) REFERENCES identification(nif) ON DELETE RESTRICT ON UPDATE CASCADE,\n      FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE,\n      FOREIGN KEY (dossier_id) REFERENCES dossiers(id) ON DELETE SET NULL\n    );\n\n    CREATE INDEX IF NOT EXISTS contrat_workspace_idx\n      ON contrat (workspace_id);\n\n    CREATE INDEX IF NOT EXISTS contrat_nif_idx\n      ON contrat (workspace_id, nif);\n\n    CREATE INDEX IF NOT EXISTS contrat_dossier_idx\n      ON contrat (workspace_id, dossier_id);\n\n    CREATE TABLE IF NOT EXISTS tags (\n      id TEXT PRIMARY KEY,\n      workspace_id TEXT NOT NULL,\n      name TEXT NOT NULL,\n      color TEXT NOT NULL DEFAULT '#64748b',\n      created_at TEXT NOT NULL,\n      updated_at TEXT NOT NULL,\n      deleted_at TEXT,\n      created_by TEXT,\n      FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE\n    );\n\n    CREATE UNIQUE INDEX IF NOT EXISTS tags_workspace_name_unique_idx\n      ON tags (workspace_id, name COLLATE NOCASE)\n      WHERE deleted_at IS NULL;\n\n    CREATE INDEX IF NOT EXISTS tags_workspace_idx\n      ON tags (workspace_id);\n\n    CREATE TABLE IF NOT EXISTS contract_tags (\n      contract_id TEXT NOT NULL,\n      tag_id TEXT NOT NULL,\n      created_at TEXT NOT NULL,\n      PRIMARY KEY (contract_id, tag_id),\n      FOREIGN KEY (contract_id) REFERENCES contrat(id_contrat) ON DELETE CASCADE,\n      FOREIGN KEY (tag_id) REFERENCES tags(id) ON DELETE CASCADE\n    );\n\n    CREATE INDEX IF NOT EXISTS contract_tags_contract_id_idx\n      ON contract_tags (contract_id);\n\n    CREATE INDEX IF NOT EXISTS contract_tags_tag_id_idx\n      ON contract_tags (tag_id);\n\n    CREATE TABLE IF NOT EXISTS contract_print_jobs (\n      id TEXT PRIMARY KEY,\n      workspace_id TEXT NOT NULL,\n      contract_ids_json TEXT NOT NULL,\n      created_at TEXT NOT NULL,\n      printed_at TEXT,\n      FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE\n    );\n\n    CREATE TABLE IF NOT EXISTS autocompletion (\n      id TEXT PRIMARY KEY,\n      type TEXT NOT NULL CHECK (type IN ('address','position','institution')),\n      label TEXT NOT NULL,\n      salaries TEXT,\n      address_keywords TEXT,\n      department TEXT,\n      commune TEXT,\n      order_index INTEGER NOT NULL DEFAULT 0,\n      workspace_id TEXT NOT NULL,\n      created_at TEXT NOT NULL,\n      updated_at TEXT NOT NULL,\n      FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE\n    );\n\n    CREATE INDEX IF NOT EXISTS autocompletion_workspace_type_idx\n      ON autocompletion (workspace_id, type);\n  ");
     var ensureColumns = function (table, columns) {
         var info = db.prepare("PRAGMA table_info(".concat(table, ")")).all();
         var _loop_1 = function (column) {
@@ -802,6 +801,7 @@ function getDb() {
     initializeMinisters(db);
     initializeDrafts(db);
     initializeContractLists(db);
+    db.exec("UPDATE contrat SET status = 'imprime' WHERE status = 'impression_partiel'");
     db.exec("CREATE TABLE IF NOT EXISTS private_lot_magnets (\n    owner_id TEXT NOT NULL, workspace_id TEXT NOT NULL REFERENCES workspaces(id),\n    fiscal_year TEXT NOT NULL, revision TEXT NOT NULL, document TEXT NOT NULL,\n    PRIMARY KEY (owner_id, workspace_id, fiscal_year)\n  )");
     cachedDb = db;
     return db;
@@ -1141,9 +1141,77 @@ function handleRestrictions(req, res, db, url, method) {
         });
     });
 }
+// A card may change the person and the contract together. This runs in the
+// same transaction as the contract PATCH, including any linked printed rows.
+function saveCardIdentity(db, body, current, operator, at) {
+    var _a;
+    var next = body.cardIdentity;
+    var expected = body.expectedIdentity;
+    var workspace = asString(current.workspace_id);
+    var oldNif = asString(current.nif);
+    var row = db.prepare("SELECT * FROM identification WHERE nif=? AND workspace_id=? AND deleted_at IS NULL")
+        .get(oldNif, workspace);
+    if (!row || !expected || workspace !== body.workspaceId || workspace !== next.workspaceId ||
+        oldNif !== next.id || next.nif !== body.nif)
+        throw new HttpError(409, "La fiche d’identification a changé.");
+    var before = mapApplicant(row);
+    if (next.phone !== undefined && next.expectedUpdatedAt !== before.updatedAt) {
+        throw new HttpError(409, "La fiche d’identification a changé.");
+    }
+    var phone = next.phone === undefined ? before.phone : asNullableString(next.phone);
+    var fields = ["firstName", "lastName", "gender", "nif", "ninu", "address"];
+    var changes = [];
+    for (var _i = 0, fields_1 = fields; _i < fields_1.length; _i++) {
+        var field = fields_1[_i];
+        if (((_a = expected[field]) !== null && _a !== void 0 ? _a : null) !== before[field])
+            throw new HttpError(409, "La fiche d’identification a changé.");
+        var value = asNullableString(next[field]);
+        if (!value && field !== "ninu")
+            throw new HttpError(400, "Identité incomplète.");
+        if (value !== before[field])
+            changes.push({ field: field, previousValue: before[field], newValue: value });
+    }
+    if (next.gender !== "Homme" && next.gender !== "Femme")
+        throw new HttpError(400, "Le sexe est invalide.");
+    var nif = asString(next.nif);
+    var ninu = asNullableString(next.ninu);
+    if (db.prepare("SELECT 1 FROM identification WHERE nif<>? AND (nif=? OR ninu=?)").get(oldNif, nif, ninu)) {
+        throw new HttpError(409, "Ce NIF ou ce NINU appartient déjà à une autre personne.");
+    }
+    db.prepare("UPDATE identification SET nif=?, ninu=?, prenom=?, nom=?, sexe=?, adresse=?, telephone=?, updated_at=?\n    WHERE nif=? AND workspace_id=?").run(nif, ninu, asString(next.firstName), asString(next.lastName), next.gender, asString(next.address), phone, at, oldNif, workspace);
+    var titles = Array.isArray(body.linkedTitles) ? body.linkedTitles : [];
+    var linked = db.prepare("SELECT id_contrat, titre, status, historique_saisie FROM contrat\n    WHERE workspace_id=? AND nif=? AND id_contrat<>? AND deleted_at IS NULL").all(workspace, nif, asString(current.id_contrat));
+    var _loop_3 = function (other) {
+        var delta = __spreadArray([], changes, true);
+        var title = asString(other.titre);
+        if (before.gender !== next.gender) {
+            var match = titles.find(function (candidate) { return candidate.id === other.id_contrat; });
+            if (!match || match.previous !== title || !asString(match.position).trim()) {
+                throw new HttpError(409, "Un contrat lié a changé. Actualisez la carte.");
+            }
+            title = asString(match.position);
+            if (title !== other.titre)
+                delta.push({ field: "position", previousValue: asString(other.titre), newValue: title });
+        }
+        var status_1 = other.status === "imprime" && delta.length ? "correction" : asString(other.status);
+        if (status_1 !== other.status)
+            delta.push({ field: "status", previousValue: asString(other.status), newValue: status_1 });
+        if (status_1 === other.status && title === other.titre)
+            return "continue";
+        var history_1 = parseHistory(asNullableString(other.historique_saisie));
+        appendHistoryEntry(history_1, operator, "modification", delta, at);
+        db.prepare("UPDATE contrat SET titre=?, status=?, historique_saisie=?, updated_at=? WHERE id_contrat=?")
+            .run(title, status_1, JSON.stringify(history_1), at, other.id_contrat);
+    };
+    for (var _b = 0, linked_1 = linked; _b < linked_1.length; _b++) {
+        var other = linked_1[_b];
+        _loop_3(other);
+    }
+    return changes;
+}
 function handleApiRequest(req, res) {
     return __awaiter(this, void 0, void 0, function () {
-        var db, method, url, pathname, input, input, dump, timestamp, filename, rows, body, id, workspaceId, rows, body, workspaceId, name_2, color, existing, timestamp, id, row, body, workspaceId, contractId, tagId, contract, tag, body, workspaceId, contractId, tagId, workspaceId, rows, body, workspaceId, nifs, ninus, params_1, filters, placeholders, placeholders, rows, body, workspaceId, existingId, nif, ninu, hasPhone, phone, gender, firstName, lastName, address, timestamp, byNif, byNinu, byExistingId, target, previousNif, nifOwner, saved, body, id, workspaceId, workspaceId, nif, ninu, row, applicantByIdMatch, nif, row, workspaceId, rows, body, workspaceId, name_3, parentId, existing, timestamp, id, created, body, id, workspaceId, timestamp, dossierDeletion, unassigned, dossierByIdMatch, id, row, id, body, workspaceId, current, nextNameRaw, nextName, duplicate, timestamp, updated, body, payload_1, workspaceId, page, pageSize, items, included_1, excluded_1, creators_1, q_1, targetDossier_1, dossierIds_1, total, start, paged, body, workspaceId, ids, idSet_1, items, body, workspaceId, nif, identification, durationMonths, salaryNumber, position, assignment, status_1, timestamp, requestedFiscalYear, _a, id, fiscalYearLabel, fiscalYear, operator, history_1, createdRow, body, workspaceId, contractIds, timestamp, dossierId, operator, statement, updatedCount, _i, contractIds_1, contractId, current, previousDossierId, history_2, result, body, workspaceId, contractIds, status_2, timestamp, operator, statement, updatedCount, _b, contractIds_2, contractId, current, previousStatus, history_3, result, body, workspaceId, contractIds, durationMonths, timestamp, operator, statement, updatedCount, _c, contractIds_3, contractId, current, previousDuration, history_4, result, body, id, workspaceId, timestamp, current, history_5, operator, body, id, workspaceId, contract, duplicate, timestamp, history_6, body, id, workspaceId, result, contractByIdMatch, id, row, id, body, current, nextNif, linkedIdentification, nextStatus, nextDuration, nextSalaryNumber, nextTitle, nextAssignment, nextDossierId, previousIdentifiers, nextIdentifiers, previousAlerts, nextAlerts, nextComment, nextCreatedAt, timestamp, operator, history_7, changes_1, addChange, action, updatedRow, body, workspaceId, contractIds, timestamp, id, actor, body, workspaceId, id, result, actor, body, workspaceId, entry, rows, previous, label, prefix, timestamp, version, order, contracts, update, _d, contracts_1, contract, history_8, keywords, searchParams, workspaceId, rows, result_1, body, workspaceId_1, data, now_1, insertAuto_2, searchParams, nifParam, rawNif, nifFormatted, msppUrl, formData, msppRes, html, injectedStyle, err_1;
+        var db, method, url, pathname, input, input, dump, timestamp, filename, rows, body, id, workspaceId, rows, body, workspaceId, name_2, color, existing, timestamp, id, row, body, workspaceId, contractId, tagId, contract, tag, body, workspaceId, contractId, tagId, workspaceId, rows, body, workspaceId, nifs, ninus, params_1, filters, placeholders, placeholders, rows, body, workspaceId, existingId, nif, ninu, hasPhone, phone, gender, firstName, lastName, address, timestamp, byNif, byNinu, byExistingId, target, previousNif, nifOwner, saved, body, id, workspaceId, workspaceId, nif, ninu, row, applicantByIdMatch, nif, row, workspaceId, rows, body, workspaceId, name_3, parentId, existing, timestamp, id, created, body, id, workspaceId, timestamp, dossierDeletion, unassigned, dossierByIdMatch, id, row, id, body, workspaceId, current, nextNameRaw, nextName, duplicate, timestamp, updated, body, payload_1, workspaceId, page, pageSize, items, included_1, excluded_1, creators_1, q_1, targetDossier_1, dossierIds_1, tagIds_1, total, start, paged, body, workspaceId, ids, idSet_1, items, body, workspaceId, nif, identification, durationMonths, salaryNumber, position, assignment, status_2, timestamp, requestedFiscalYear, _a, id, fiscalYearLabel, fiscalYear, operator, history_2, createdRow, body, workspaceId, contractIds, timestamp, dossierId, operator, statement, updatedCount, _i, contractIds_1, contractId, current, previousDossierId, history_3, result, body, workspaceId, contractIds, status_3, timestamp, operator, statement, updatedCount, _b, contractIds_2, contractId, current, previousStatus, history_4, result, body, workspaceId, contractIds, durationMonths, timestamp, operator, statement, updatedCount, _c, contractIds_3, contractId, current, previousDuration, history_5, changes, status_4, result, body, id, workspaceId, timestamp, current, history_6, operator, body, id, workspaceId, contract, duplicate, timestamp, history_7, body, id, workspaceId, result, contractByIdMatch, id, row, id, body, current, nextNif, linkedIdentification, nextStatus, nextDuration, nextSalaryNumber, nextTitle, nextAssignment, nextDossierId, previousIdentifiers, nextIdentifiers, previousAlerts, nextAlerts, nextComment, nextCreatedAt, timestamp, operator, history_8, changes_1, addChange, nextFiscalYear, action, updatedRow, body, workspaceId, contractIds, timestamp, id, actor, body, workspaceId, id, result, actor, body, workspaceId, entry, rows, previous, label, prefix, timestamp, version, order, contracts, update, _d, contracts_1, contract, history_9, keywords, searchParams, workspaceId, rows, result_1, body, workspaceId_1, data, now_1, insertAuto_2, searchParams, nifParam, rawNif, nifFormatted, msppUrl, formData, msppRes, html, injectedStyle, err_1;
         var _e, _f, _g, _h, _j, _k, _l, _m, _o, _p, _q, _r, _s, _t, _u, _v, _w, _x, _y, _z, _0, _1, _2, _3, _4, _5, _6, _7, _8, _9, _10, _11, _12, _13, _14;
         return __generator(this, function (_15) {
             switch (_15.label) {
@@ -1245,7 +1313,7 @@ function handleApiRequest(req, res) {
                     name_2 = normalizeTagName(asString(body.name));
                     color = asString(body.color).trim() || tagColor(name_2);
                     if (!workspaceId || !name_2) {
-                        throw new HttpError(400, "workspaceId et nom du hashtag sont obligatoires.");
+                        throw new HttpError(400, "workspaceId et nom du Post-it sont obligatoires.");
                     }
                     existing = db
                         .prepare("\n        SELECT *\n        FROM tags\n        WHERE workspace_id = :workspace_id\n          AND name = :name COLLATE NOCASE\n          AND deleted_at IS NULL\n        LIMIT 1\n      ")
@@ -1286,7 +1354,7 @@ function handleApiRequest(req, res) {
                         .prepare("\n        SELECT id\n        FROM tags\n        WHERE id = :tag_id\n          AND workspace_id = :workspace_id\n          AND deleted_at IS NULL\n        LIMIT 1\n      ")
                         .get({ tag_id: tagId, workspace_id: workspaceId });
                     if (!contract || !tag) {
-                        throw new HttpError(404, "Contrat ou hashtag introuvable.");
+                        throw new HttpError(404, "Contrat ou Post-it introuvable.");
                     }
                     db.prepare("\n      INSERT OR IGNORE INTO contract_tags (contract_id, tag_id, created_at)\n      VALUES (:contract_id, :tag_id, :created_at)\n    ").run({
                         contract_id: contractId,
@@ -1734,8 +1802,9 @@ function handleApiRequest(req, res) {
                         dossierIds_1 = new Set(payload_1.dossierIds);
                         items = items.filter(function (item) { return item.dossierId != null && dossierIds_1.has(item.dossierId); });
                     }
-                    if (payload_1.tagId) {
-                        items = items.filter(function (item) { return item.tags.some(function (tag) { return tag.id === payload_1.tagId; }); });
+                    tagIds_1 = new Set(payload_1.tagId ? [payload_1.tagId] : payload_1.tagIds);
+                    if (tagIds_1.size) {
+                        items = items.filter(function (item) { return item.tags.some(function (tag) { return tagIds_1.has(tag.id); }); });
                     }
                     if (payload_1.assignments && payload_1.assignments.length > 0) {
                         items = items.filter(function (item) { return payload_1.assignments.includes(item.assignment); });
@@ -1822,11 +1891,11 @@ function handleApiRequest(req, res) {
                     salaryNumber = asNumber(body.salaryNumber, 0);
                     position = asString(body.position).trim();
                     assignment = asString(body.assignment).trim();
-                    status_1 = asString(body.status).trim() || "saisie";
+                    status_2 = asString(body.status).trim() || "saisie";
                     if (!position || !assignment) {
                         throw new HttpError(400, "Titre et lieu d'affectation sont obligatoires.");
                     }
-                    if (!ALLOWED_STATUSES.has(status_1)) {
+                    if (!ALLOWED_STATUSES.has(status_2)) {
                         throw new HttpError(400, "Statut de contrat invalide.");
                     }
                     timestamp = nowIso();
@@ -1834,7 +1903,7 @@ function handleApiRequest(req, res) {
                     _a = buildContractId(db, new Date(), requestedFiscalYear), id = _a.id, fiscalYearLabel = _a.fiscalYearLabel;
                     fiscalYear = fiscalYearLabel;
                     operator = operatorFromRequest(req);
-                    history_1 = {
+                    history_2 = {
                         version: 2,
                         createdAt: timestamp,
                         createdBy: operator,
@@ -1850,14 +1919,14 @@ function handleApiRequest(req, res) {
                         salaire_en_chiffre: salaryNumber,
                         titre: position,
                         lieu_affectation: assignment,
-                        historique_saisie: JSON.stringify(history_1),
+                        historique_saisie: JSON.stringify(history_2),
                         identifier_alerts: JSON.stringify(readIdentifierAlerts((_u = body.identifierAlerts) !== null && _u !== void 0 ? _u : [])),
                         document_alerts: JSON.stringify(readDocumentAlerts((_v = body.documentAlerts) !== null && _v !== void 0 ? _v : [])),
                         commentaire: asNullableString(body.commentaire),
                         created_by: (_x = (_w = asNullableString(body.createdBy)) !== null && _w !== void 0 ? _w : operator.id) !== null && _x !== void 0 ? _x : null,
                         workspace_id: workspaceId,
                         dossier_id: asNullableString(body.dossierId),
-                        status: status_1,
+                        status: status_2,
                         created_at: timestamp,
                         updated_at: timestamp
                     });
@@ -1898,15 +1967,15 @@ function handleApiRequest(req, res) {
                         previousDossierId = asNullableString(current.dossier_id);
                         if (previousDossierId === dossierId)
                             continue;
-                        history_2 = parseHistory(asNullableString(current.historique_saisie));
-                        appendHistoryEntry(history_2, operator, "dossier", [{
+                        history_3 = parseHistory(asNullableString(current.historique_saisie));
+                        appendHistoryEntry(history_3, operator, "dossier", [{
                                 field: "dossierId",
                                 previousValue: previousDossierId,
                                 newValue: dossierId
                             }], timestamp);
                         result = statement.run({
                             dossier_id: dossierId,
-                            historique_saisie: JSON.stringify(history_2),
+                            historique_saisie: JSON.stringify(history_3),
                             updated_at: timestamp,
                             id_contrat: contractId,
                             workspace_id: workspaceId
@@ -1924,7 +1993,7 @@ function handleApiRequest(req, res) {
                     contractIds = Array.isArray(body.contractIds)
                         ? body.contractIds.map(function (item) { return asString(item); }).filter(Boolean)
                         : [];
-                    status_2 = asString(body.status);
+                    status_3 = asString(body.status);
                     if (!workspaceId) {
                         throw new HttpError(400, "workspaceId est obligatoire.");
                     }
@@ -1932,7 +2001,7 @@ function handleApiRequest(req, res) {
                         sendJson(res, 200, 0);
                         return [2 /*return*/];
                     }
-                    if (!ALLOWED_STATUSES.has(status_2)) {
+                    if (!ALLOWED_STATUSES.has(status_3)) {
                         throw new HttpError(400, "Statut invalide.");
                     }
                     timestamp = nowIso();
@@ -1948,17 +2017,17 @@ function handleApiRequest(req, res) {
                         if (!current)
                             continue;
                         previousStatus = asString(current.status);
-                        if (previousStatus === status_2)
+                        if (previousStatus === status_3)
                             continue;
-                        history_3 = parseHistory(asNullableString(current.historique_saisie));
-                        appendHistoryEntry(history_3, operator, "status", [{
+                        history_4 = parseHistory(asNullableString(current.historique_saisie));
+                        appendHistoryEntry(history_4, operator, "status", [{
                                 field: "status",
                                 previousValue: previousStatus,
-                                newValue: status_2
+                                newValue: status_3
                             }], timestamp);
                         result = statement.run({
-                            status: status_2,
-                            historique_saisie: JSON.stringify(history_3),
+                            status: status_3,
+                            historique_saisie: JSON.stringify(history_4),
                             updated_at: timestamp,
                             id_contrat: contractId,
                             workspace_id: workspaceId
@@ -1986,11 +2055,11 @@ function handleApiRequest(req, res) {
                     }
                     timestamp = nowIso();
                     operator = operatorFromRequest(req);
-                    statement = db.prepare("\n      UPDATE contrat\n      SET duree_contrat = :duree_contrat,\n          historique_saisie = :historique_saisie,\n          updated_at = :updated_at\n      WHERE id_contrat = :id_contrat\n        AND workspace_id = :workspace_id\n        AND deleted_at IS NULL\n    ");
+                    statement = db.prepare("\n      UPDATE contrat\n      SET duree_contrat = :duree_contrat,\n          status = :status,\n          historique_saisie = :historique_saisie,\n          updated_at = :updated_at\n      WHERE id_contrat = :id_contrat\n        AND workspace_id = :workspace_id\n        AND deleted_at IS NULL\n    ");
                     updatedCount = 0;
                     for (_c = 0, contractIds_3 = contractIds; _c < contractIds_3.length; _c++) {
                         contractId = contractIds_3[_c];
-                        current = db.prepare("\n        SELECT duree_contrat, historique_saisie\n        FROM contrat\n        WHERE id_contrat = :id_contrat\n          AND workspace_id = :workspace_id\n          AND deleted_at IS NULL\n      ").get({
+                        current = db.prepare("\n        SELECT duree_contrat, status, historique_saisie\n        FROM contrat\n        WHERE id_contrat = :id_contrat\n          AND workspace_id = :workspace_id\n          AND deleted_at IS NULL\n      ").get({
                             id_contrat: contractId,
                             workspace_id: workspaceId
                         });
@@ -1999,15 +2068,20 @@ function handleApiRequest(req, res) {
                         previousDuration = asInteger(current.duree_contrat, 12);
                         if (previousDuration === durationMonths)
                             continue;
-                        history_4 = parseHistory(asNullableString(current.historique_saisie));
-                        appendHistoryEntry(history_4, operator, "duration", [{
+                        history_5 = parseHistory(asNullableString(current.historique_saisie));
+                        changes = [{
                                 field: "durationMonths",
                                 previousValue: previousDuration,
                                 newValue: durationMonths
-                            }], timestamp);
+                            }];
+                        status_4 = current.status === "imprime" ? "correction" : asString(current.status);
+                        if (status_4 !== current.status)
+                            changes.push({ field: "status", previousValue: "imprime", newValue: status_4 });
+                        appendHistoryEntry(history_5, operator, "duration", changes, timestamp);
                         result = statement.run({
                             duree_contrat: durationMonths,
-                            historique_saisie: JSON.stringify(history_4),
+                            status: status_4,
+                            historique_saisie: JSON.stringify(history_5),
                             updated_at: timestamp,
                             id_contrat: contractId,
                             workspace_id: workspaceId
@@ -2033,11 +2107,11 @@ function handleApiRequest(req, res) {
                     });
                     if (body.expectedUpdatedAt !== undefined && (!current || (current.updated_at || current.created_at) !== body.expectedUpdatedAt))
                         throw new HttpError(409, "Le contrat a changé.");
-                    history_5 = parseHistory(asNullableString(current === null || current === void 0 ? void 0 : current.historique_saisie));
-                    appendHistoryEntry(history_5, operatorFromRequest(req), "deletion", [], timestamp);
+                    history_6 = parseHistory(asNullableString(current === null || current === void 0 ? void 0 : current.historique_saisie));
+                    appendHistoryEntry(history_6, operatorFromRequest(req), "deletion", [], timestamp);
                     db.prepare("\n      UPDATE contrat\n      SET deleted_at = :deleted_at,\n          historique_saisie = :historique_saisie,\n          updated_at = :updated_at\n      WHERE id_contrat = :id_contrat\n        AND workspace_id = :workspace_id\n        AND deleted_at IS NULL\n    ").run({
                         deleted_at: timestamp,
-                        historique_saisie: JSON.stringify(history_5),
+                        historique_saisie: JSON.stringify(history_6),
                         updated_at: timestamp,
                         id_contrat: id,
                         workspace_id: workspaceId
@@ -2065,11 +2139,11 @@ function handleApiRequest(req, res) {
                         if (duplicate)
                             throw new HttpError(409, "Le contrat ".concat(duplicate.id_contrat, " est d\u00E9j\u00E0 actif pour ce NIF et cette ann\u00E9e fiscale."));
                         timestamp = nowIso();
-                        history_6 = parseHistory(asNullableString(contract.historique_saisie));
-                        appendHistoryEntry(history_6, operator, "restoration", [{
+                        history_7 = parseHistory(asNullableString(contract.historique_saisie));
+                        appendHistoryEntry(history_7, operator, "restoration", [{
                                 field: "deletedAt", previousValue: asString(contract.deleted_at), newValue: null
                             }], timestamp);
-                        db.prepare("\n        UPDATE contrat SET deleted_at = NULL, historique_saisie = ?, updated_at = ?\n        WHERE id_contrat = ? AND workspace_id = ? AND deleted_at IS NOT NULL\n      ").run(JSON.stringify(history_6), timestamp, id, workspaceId);
+                        db.prepare("\n        UPDATE contrat SET deleted_at = NULL, historique_saisie = ?, updated_at = ?\n        WHERE id_contrat = ? AND workspace_id = ? AND deleted_at IS NOT NULL\n      ").run(JSON.stringify(history_7), timestamp, id, workspaceId);
                         db.exec("COMMIT");
                     }
                     catch (error) {
@@ -2127,7 +2201,7 @@ function handleApiRequest(req, res) {
                     }
                     linkedIdentification = db
                         .prepare("\n        SELECT nif\n        FROM identification\n        WHERE nif = :nif\n          AND deleted_at IS NULL\n        LIMIT 1\n      ")
-                        .get({ nif: nextNif });
+                        .get({ nif: body.cardIdentity ? asString(current.nif) : nextNif });
                     if (!linkedIdentification) {
                         throw new HttpError(400, "Aucune fiche identification trouvée pour ce NIF.");
                     }
@@ -2165,7 +2239,7 @@ function handleApiRequest(req, res) {
                         throw new HttpError(400, "Date de création invalide.");
                     timestamp = nowIso();
                     operator = operatorFromRequest(req);
-                    history_7 = parseHistory(asNullableString(current.historique_saisie));
+                    history_8 = parseHistory(asNullableString(current.historique_saisie));
                     changes_1 = [];
                     addChange = function (field, previousValue, newValue) {
                         if (previousValue !== newValue) {
@@ -2175,41 +2249,60 @@ function handleApiRequest(req, res) {
                     addChange("identifierAlerts", describeIdentifierAlerts(previousIdentifiers), describeIdentifierAlerts(nextIdentifiers));
                     addChange("documentAlerts", describeDocumentAlerts(previousAlerts), describeDocumentAlerts(nextAlerts));
                     addChange("createdAt", asString(current.created_at), nextCreatedAt);
-                    addChange("nif", asString(current.nif), nextNif);
-                    addChange("status", asString(current.status), nextStatus);
+                    if (!body.cardIdentity)
+                        addChange("nif", asString(current.nif), nextNif);
                     addChange("durationMonths", asInteger(current.duree_contrat, 12), nextDuration);
                     addChange("salaryNumber", asNumber(current.salaire_en_chiffre, 0), nextSalaryNumber);
                     addChange("position", asString(current.titre), nextTitle);
                     addChange("assignment", asString(current.lieu_affectation), nextAssignment);
-                    addChange("dossierId", asNullableString(current.dossier_id), nextDossierId);
-                    addChange("commentaire", asNullableString(current.commentaire), nextComment);
-                    action = changes_1.length === 1 && changes_1[0].field === "status"
-                        ? "status"
-                        : changes_1.length === 1 && changes_1[0].field === "dossierId"
-                            ? "dossier"
-                            : changes_1.length === 1 && changes_1[0].field === "durationMonths"
-                                ? "duration"
-                                : changes_1.length === 1 && changes_1[0].field === "commentaire"
-                                    ? "comment"
-                                    : "modification";
-                    appendHistoryEntry(history_7, operator, action, changes_1, timestamp);
-                    db.prepare("\n      UPDATE contrat\n      SET nif = :nif,\n          duree_contrat = :duree_contrat,\n          salaire_en_chiffre = :salaire_en_chiffre,\n          titre = :titre,\n          lieu_affectation = :lieu_affectation,\n          historique_saisie = :historique_saisie,\n          identifier_alerts = :identifier_alerts,\n          document_alerts = :document_alerts,\n          commentaire = :commentaire,\n          dossier_id = :dossier_id,\n          status = :status,\n          annee_fiscale = :annee_fiscale,\n          created_at = :created_at,\n          updated_at = :updated_at\n      WHERE id_contrat = :id_contrat\n    ").run({
-                        id_contrat: id,
-                        nif: nextNif,
-                        duree_contrat: nextDuration,
-                        salaire_en_chiffre: nextSalaryNumber,
-                        titre: nextTitle,
-                        lieu_affectation: nextAssignment,
-                        historique_saisie: JSON.stringify(history_7),
-                        identifier_alerts: JSON.stringify(nextIdentifiers),
-                        document_alerts: JSON.stringify(nextAlerts),
-                        commentaire: nextComment,
-                        dossier_id: nextDossierId,
-                        status: nextStatus,
-                        annee_fiscale: body.annee_fiscale !== undefined ? asNullableString(body.annee_fiscale) : asNullableString(current.annee_fiscale),
-                        created_at: nextCreatedAt,
-                        updated_at: timestamp
-                    });
+                    nextFiscalYear = body.annee_fiscale !== undefined ? asNullableString(body.annee_fiscale) : asNullableString(current.annee_fiscale);
+                    if (body.cardIdentity)
+                        db.exec("BEGIN IMMEDIATE");
+                    try {
+                        if (body.cardIdentity)
+                            changes_1.push.apply(changes_1, saveCardIdentity(db, body, current, operator, timestamp));
+                        if (current.status === "imprime" && (nextFiscalYear !== asNullableString(current.annee_fiscale) ||
+                            changes_1.some(function (change) { return change.field !== "identifierAlerts" && change.field !== "documentAlerts"; }))) {
+                            nextStatus = "correction";
+                        }
+                        addChange("status", asString(current.status), nextStatus);
+                        addChange("dossierId", asNullableString(current.dossier_id), nextDossierId);
+                        addChange("commentaire", asNullableString(current.commentaire), nextComment);
+                        action = changes_1.length === 1 && changes_1[0].field === "status"
+                            ? "status"
+                            : changes_1.length === 1 && changes_1[0].field === "dossierId"
+                                ? "dossier"
+                                : changes_1.length === 1 && changes_1[0].field === "durationMonths"
+                                    ? "duration"
+                                    : changes_1.length === 1 && changes_1[0].field === "commentaire"
+                                        ? "comment"
+                                        : "modification";
+                        appendHistoryEntry(history_8, operator, action, changes_1, timestamp);
+                        db.prepare("\n        UPDATE contrat\n        SET nif = :nif,\n            duree_contrat = :duree_contrat,\n            salaire_en_chiffre = :salaire_en_chiffre,\n            titre = :titre,\n            lieu_affectation = :lieu_affectation,\n            historique_saisie = :historique_saisie,\n            identifier_alerts = :identifier_alerts,\n            document_alerts = :document_alerts,\n            commentaire = :commentaire,\n            dossier_id = :dossier_id,\n            status = :status,\n            annee_fiscale = :annee_fiscale,\n            created_at = :created_at,\n            updated_at = :updated_at\n        WHERE id_contrat = :id_contrat\n      ").run({
+                            id_contrat: id,
+                            nif: nextNif,
+                            duree_contrat: nextDuration,
+                            salaire_en_chiffre: nextSalaryNumber,
+                            titre: nextTitle,
+                            lieu_affectation: nextAssignment,
+                            historique_saisie: JSON.stringify(history_8),
+                            identifier_alerts: JSON.stringify(nextIdentifiers),
+                            document_alerts: JSON.stringify(nextAlerts),
+                            commentaire: nextComment,
+                            dossier_id: nextDossierId,
+                            status: nextStatus,
+                            annee_fiscale: nextFiscalYear,
+                            created_at: nextCreatedAt,
+                            updated_at: timestamp
+                        });
+                        if (body.cardIdentity)
+                            db.exec("COMMIT");
+                    }
+                    catch (error) {
+                        if (body.cardIdentity)
+                            db.exec("ROLLBACK");
+                        throw error;
+                    }
                     updatedRow = db
                         .prepare("\n        SELECT\n          c.id_contrat, c.ministre_id, c.draft_id,\n          c.workspace_id,\n          c.dossier_id,\n          c.nif,\n          c.status,\n          c.duree_contrat,\n          c.salaire_en_chiffre,\n          c.titre,\n          c.lieu_affectation,\n          c.annee_fiscale,\n          c.created_at,\n          c.updated_at,\n          c.deleted_at,\n          c.historique_saisie,\n          c.identifier_alerts,\n          c.document_alerts,\n          c.commentaire,\n          c.created_by,\n          i.nom,\n          i.prenom,\n          i.sexe,\n          i.ninu,\n          i.adresse\n        FROM contrat c\n        INNER JOIN identification i ON i.nif = c.nif\n        WHERE c.id_contrat = :id\n        LIMIT 1\n      ")
                         .get({ id: id });
@@ -2300,9 +2393,9 @@ function handleApiRequest(req, res) {
                                 update = db.prepare('UPDATE contrat SET lieu_affectation=?,historique_saisie=?,updated_at=? WHERE id_contrat=?');
                                 for (_d = 0, contracts_1 = contracts; _d < contracts_1.length; _d++) {
                                     contract = contracts_1[_d];
-                                    history_8 = parseHistory(asNullableString(contract.historique_saisie));
-                                    appendHistoryEntry(history_8, actor, 'modification', [{ field: 'assignment', previousValue: asString(previous.label), newValue: label }], timestamp);
-                                    update.run(label, JSON.stringify(history_8), timestamp, asString(contract.id_contrat));
+                                    history_9 = parseHistory(asNullableString(contract.historique_saisie));
+                                    appendHistoryEntry(history_9, actor, 'modification', [{ field: 'assignment', previousValue: asString(previous.label), newValue: label }], timestamp);
+                                    update.run(label, JSON.stringify(history_9), timestamp, asString(contract.id_contrat));
                                 }
                             }
                         }

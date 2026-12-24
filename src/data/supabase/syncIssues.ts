@@ -94,7 +94,7 @@ function title(item: OutboxItem, db: LocalDb): string {
   }
   if (t?.kind === "applicant") return `Identification · ${item.payload.nif || t.id}`;
   if (t?.kind === "dossier") return `Dossier · ${db.dossiers.find(d => d.id === t.id)?.name || item.payload.name || t.id}`;
-  if (t?.kind === "tag") return `Hashtag · ${item.payload.name || t.id}`;
+  if (t?.kind === "tag") return `Post-it · ${item.payload.name || t.id}`;
   if (t?.kind === "list") return "Lot de contrats";
   if (item.type === "print.create") return "Historique d’impression";
   if (item.type === "reference.change") return "Référentiel";

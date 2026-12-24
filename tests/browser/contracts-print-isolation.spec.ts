@@ -60,13 +60,13 @@ for (const selection of [{ name: 'complete', pages: [1, 2, 3, 4] }, { name: 'par
     await page.emulateMedia({ media: 'screen' });
     await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
     await expect(page.locator('.print-status-notice, .print-resume-fab')).toHaveCount(0);
-    // Return via browser history to keep the real shortcut beside the documents.
+    // Reopening the preview after a status change must preserve the same PDF.
     page.once('dialog', dialog => dialog.dismiss());
     await page.locator('.sidebar-nav a[href$="/app/contrats"]').click();
     await expect(page).toHaveURL(/\/app\/contrats$/);
     await page.goBack();
     await expect(page.locator('.contract-document')).toHaveCount(2);
-    await expect(page.locator('.print-resume-fab')).toBeVisible();
+    await expect(page.locator('.print-resume-fab')).toHaveCount(0);
     await page.evaluate(() => document.fonts.ready);
     // These controls intentionally have no .no-print class or known UI class.
     await page.evaluate(() => {
@@ -117,40 +117,27 @@ async function printSteps(page: Page) {
   });
 }
 
-test('Retour asks only on departure and a refusal preserves the printed pages and model', async ({ page }) => {
+test('one printed page marks the batch printed before leaving with no prompt', async ({ page }) => {
   const questions: string[] = [];
   page.on('dialog', async dialog => {
-    questions.push(dialog.type() + ' ' + dialog.message());
+    questions.push(dialog.message());
     await dialog.dismiss();
   });
-  const legacy = page.getByRole('button', { name: 'Ancien modèle', exact: true });
-  await legacy.click();
-  await page.getByRole('button', { name: 'Page 1', exact: true }).click();
+  await page.getByRole('button', { name: 'Ancien modèle', exact: true }).click();
+  for (const number of [1, 2, 3]) await page.getByRole('button', { name: `Page ${number}`, exact: true }).click();
+  await expect(page.locator('.contract-sheet:visible')).toHaveCount(2);
   await page.getByRole('button', { name: 'Imprimer', exact: true }).click();
+  expect(await printSteps(page)).toEqual({ 'print-0': 'saisie', 'print-1': 'saisie' });
   await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
-  await expect(page.locator('.print-status-notice, .print-resume-fab')).toHaveCount(0);
-  await legacy.click();
-  await page.getByRole('button', { name: 'Page 1', exact: true }).click();
-  expect(questions).toEqual([]);
+  await expect.poll(() => printSteps(page)).toEqual({ 'print-0': 'imprime', 'print-1': 'imprime' });
+  await expect(page.locator('#print-contract-print-1')).toHaveAttribute('data-contract-page-selection', '4');
   await page.getByRole('button', { name: 'Retour', exact: true }).click();
   await expect(page).toHaveURL(/\/app\/contrats$/);
-  expect(questions).toEqual(['confirm Passer ces 2 contrats à l’étape « Impression partielle » ?']);
-  expect(await printSteps(page)).toEqual({ 'print-0': 'saisie', 'print-1': 'saisie' });
-  const resume = page.getByRole('button', { name: 'Revenir à l’impression' });
-  await expect(resume).toBeInViewport();
-  await page.evaluate(() => delete document.documentElement.dataset.printRequested);
-  await resume.click();
-  await expect(resume).toHaveCount(0);
-  await expect(legacy).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('.contract-document')).toHaveCount(2);
-  await expect(page.locator('#print-contract-print-1')).toHaveAttribute('data-contract-page-selection', '2 3 4');
-  await expect(page.locator('html')).not.toHaveAttribute('data-print-requested', 'true');
-  await page.goBack();
-  await expect(page).toHaveURL(/\/app\/contrats$/);
-  expect(questions).toHaveLength(1);
+  expect(questions).toEqual([]);
+  await expect(page.locator('.print-resume-fab')).toHaveCount(0);
 });
 
-test('sidebar and browser back keep a removable shortcut for only the printed contracts', async ({ page }) => {
+test('only printed contracts change on browser print, including after navigation', async ({ page }) => {
   const questions: string[] = [];
   page.on('dialog', async dialog => {
     questions.push(dialog.message());
@@ -159,47 +146,85 @@ test('sidebar and browser back keep a removable shortcut for only the printed co
   await page.getByRole('link', { name: 'Marie JEAN', exact: true }).hover();
   await page.getByRole('button', { name: 'Retirer Marie JEAN de l’impression' }).click();
   await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+  await expect.poll(() => printSteps(page)).toEqual({ 'print-0': 'saisie', 'print-1': 'imprime' });
   await page.getByRole('button', { name: 'Réintégrer Marie JEAN' }).click();
-  expect(questions).toEqual([]);
   await page.locator('.sidebar-nav a[href$="/app/contrats"]').click();
   await expect(page).toHaveURL(/\/app\/contrats$/);
-  expect(questions).toEqual(['Passer ce contrat à l’étape « Imprimé » ?']);
-  const fab = page.locator('.print-resume-fab');
-  await expect(fab).toBeVisible();
-  await page.emulateMedia({ media: 'print' });
-  await expect(fab).toBeHidden();
-  await page.emulateMedia({ media: 'screen' });
-  await fab.getByRole('button', { name: 'Revenir à l’impression' }).click();
-  await expect(page).toHaveURL(/print\?ids=print-1$/);
-  await expect(page.locator('.contract-document')).toHaveCount(1);
-  await expect(page.locator('#print-contract-print-1')).toBeVisible();
-  await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
   await page.goBack();
-  await expect(fab).toBeVisible();
-  await expect(page).toHaveURL(/\/app\/contrats$/);
-  expect(questions).toEqual(Array(2).fill('Passer ce contrat à l’étape « Imprimé » ?'));
-  await fab.getByRole('button', { name: 'Retirer le raccourci d’impression' }).click();
-  await expect(fab).toHaveCount(0);
-  await expect(page.locator('html')).not.toHaveAttribute('data-print-requested', 'true');
+  await expect(page.locator('.contract-document')).toHaveCount(2);
+  expect(questions).toEqual([]);
+  await expect(page.getByRole('button', { name: 'Annuler le changement d’étape' })).toHaveCount(0);
+  await expect(page.locator('.print-resume-fab')).toHaveCount(0);
+  expect(await printSteps(page)).toEqual({ 'print-0': 'saisie', 'print-1': 'imprime' });
 });
 
-test('accepting changes only the contracts included at print time', async ({ page }) => {
-  const questions: string[] = [];
-  page.on('dialog', async dialog => {
-    questions.push(dialog.message());
-    await dialog.accept();
+test('undo restores each step of a one-page print even after changing the selection', async ({ page }) => {
+  await page.evaluate(async () => {
+    Object.defineProperty(navigator, 'onLine', { get: () => false });
+    const { getDataProvider } = await import('/src/data/dataProvider.ts');
+    await getDataProvider().contracts.updateStatus('workspace_default', ['print-1'], 'correction');
   });
+  await page.locator('.sidebar-nav a[href$="/app/contrats"]').click();
+  await expect(page).toHaveURL(/\/app\/contrats$/);
+  await page.goBack();
+  const before = { 'print-0': 'saisie', 'print-1': 'correction' };
+  await expect(page.locator('.contract-document')).toHaveCount(2);
+  expect(await printSteps(page)).toEqual(before);
+  const undo = page.getByRole('button', { name: 'Annuler le changement d’étape' });
+  const print = page.getByRole('button', { name: 'Imprimer', exact: true });
+  for (const number of [1, 2, 3]) await page.getByRole('button', { name: 'Page ' + number }).click();
+  await print.click();
+  await expect(undo).toHaveCount(0);
+  await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+  await expect(undo).toBeVisible();
+  await expect(page.locator('.print-step-undo + button')).toHaveText('Imprimer');
+  expect(await printSteps(page)).toEqual({ 'print-0': 'imprime', 'print-1': 'imprime' });
+  await page.emulateMedia({ media: 'print' });
+  await expect(page.locator('.print-step-undo')).toBeHidden();
+  await expect(page.locator('.contract-sheet:visible')).toHaveCount(2);
+  await page.emulateMedia({ media: 'screen' });
   await page.getByRole('link', { name: 'Marie JEAN', exact: true }).hover();
   await page.getByRole('button', { name: 'Retirer Marie JEAN de l’impression' }).click();
-  await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
-  await page.getByRole('button', { name: 'Réintégrer Marie JEAN' }).click();
-  expect(await printSteps(page)).toEqual({ 'print-0': 'saisie', 'print-1': 'saisie' });
-  expect(questions).toEqual([]);
-  await page.getByRole('button', { name: 'Retour', exact: true }).click();
+  await undo.click();
+  await expect(undo).toHaveCount(0);
+  expect(await printSteps(page)).toEqual(before);
+  await expect(page.locator('.contract-sheet:visible')).toHaveCount(1);
+});
+
+test('undo skips contracts whose step has since changed', async ({ page }) => {
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'onLine', { get: () => false });
+    window.dispatchEvent(new Event('afterprint'));
+  });
+  const undo = page.getByRole('button', { name: 'Annuler le changement d’étape' });
+  await expect(undo).toBeVisible();
+  await page.evaluate(async () => {
+    const { getDataProvider } = await import('/src/data/dataProvider.ts');
+    await getDataProvider().contracts.updateStatus('workspace_default', ['print-0'], 'signe');
+  });
+  await undo.click();
+  await expect(undo).toHaveCount(0);
+  expect(await printSteps(page)).toEqual({ 'print-0': 'signe', 'print-1': 'saisie' });
+});
+
+test('editing a printed contract requires a reprint, even offline', async ({ page }) => {
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'onLine', { get: () => false });
+    window.dispatchEvent(new Event('afterprint'));
+  });
+  await expect.poll(() => printSteps(page)).toEqual({ 'print-0': 'imprime', 'print-1': 'imprime' });
+  await page.locator('.sidebar-nav a[href$="/app/contrats"]').click();
   await expect(page).toHaveURL(/\/app\/contrats$/);
-  expect(questions).toEqual(['Passer ce contrat à l’étape « Imprimé » ?']);
-  await expect.poll(() => printSteps(page)).toEqual({ 'print-0': 'saisie', 'print-1': 'imprime' });
-  await expect(page.locator('.print-resume-fab')).toHaveCount(0);
+  await page.evaluate(async () => {
+    const { getDataProvider } = await import('/src/data/dataProvider.ts');
+    await getDataProvider().contracts.update({ id: 'print-1', position: 'Archiviste' });
+  });
+  expect(await printSteps(page)).toEqual({ 'print-0': 'imprime', 'print-1': 'correction' });
+  await page.goBack();
+  await expect(page.locator('#print-contract-print-1')).toContainText(/archiviste/i);
+  await page.getByRole('button', { name: 'Imprimer', exact: true }).click();
+  await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+  await expect.poll(() => printSteps(page)).toEqual({ 'print-0': 'imprime', 'print-1': 'imprime' });
 });
 
 test('the old model toggle also controls the printed pages in a mixed batch', async ({ page }) => {

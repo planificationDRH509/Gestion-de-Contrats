@@ -100,7 +100,7 @@ test("keeps filtered matches first across pages and opens the page with new matc
   await pagination.getByRole("button", { name: "Suivant" }).click();
   await expect(names).toHaveCount(1);
   expect(new Set([...firstExtras, ...(await names.allTextContents())]).size).toBe(26);
-  await pagination.getByRole("button", { name: "Première page" }).click();
+  await pagination.getByLabel("Aller à la page", { exact: true }).selectOption("1");
   await expect(names.filter({ hasText: "Personnel" })).toHaveCount(25);
   await back.click();
   await expect(count).toHaveText("50");

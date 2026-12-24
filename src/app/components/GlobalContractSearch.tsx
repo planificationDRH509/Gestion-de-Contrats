@@ -13,6 +13,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import type { Contract } from "../../data/types";
 import { useAuth } from "../../features/auth/auth";
 import { ContractCardSummary, useContractStepInFooter } from "../../features/contracts/ContractCardSummary";
+import { useCardSpelling } from "../../features/spelling/localSpelling";
 import { useContractsList } from "../../features/contracts/contractsApi";
 import { useRestrictions } from "../../features/restrictions/RestrictionRegistry";
 import { useSalaryGrid } from "../../features/salary-grid/salaryGridApi";
@@ -57,6 +58,7 @@ function ContractSearchDialog({ inputRef, onClose }: {
   onClose: () => void;
 }) {
   const { user } = useAuth();
+  const spelling = useCardSpelling(user?.workspaceId ?? "");
   const { data: grid } = useSalaryGrid();
   const { registry: ministerRegistry } = useMinisters();
   const restrictions = useRestrictions();
@@ -205,7 +207,7 @@ function ContractSearchDialog({ inputRef, onClose }: {
                 onMouseMove={() => setActiveIndex(index)}
                 onClick={() => openContract(contract)}
               >
-                <ContractCardSummary contract={contract} grid={grid} stepInFooter={stepInFooter}
+                <ContractCardSummary contract={contract} spelling={spelling} grid={grid} stepInFooter={stepInFooter}
                   restrictions={restrictions.byNif} ministerRegistry={ministerRegistry} />
               </button>
             ))

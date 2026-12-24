@@ -9,18 +9,19 @@ import { formatCurrency } from "../../lib/format";
 import { findContractMinister, type MinisterRegistry } from "../../lib/ministers";
 import { salaryOutsideGrid, type SalaryGridEntry } from "../salary-grid/salaryGrid";
 import type { useContractCardEdit } from "./ContractCardEdit";
+import { CardLabel } from "../spelling/CardLabel";
+import type { CardSpelling } from "../spelling/localSpelling";
 import { resolveContractDraft } from "./contractDraftSelection";
 import { normalizeNif } from "./contractImport";
 import { contractMandateWarning } from "./ContractMandateAlert";
 import { TagBadge } from "./TagBadge";
 
-export const statusBadges: Record<ContractStatus, { label: string; className: string; searchLabel?: string }> = {
+export const statusBadges: Record<ContractStatus, { label: string; className: string }> = {
   draft: { label: "Brouillon", className: "badge-saisie" },
   final: { label: "Final", className: "badge-final" },
   saisie: { label: "Saisie", className: "badge-saisie" },
   liste: { label: "En lot", className: "badge-final" },
   correction: { label: "Correction", className: "badge-correction" },
-  impression_partiel: { label: "Impression partiel", searchLabel: "Impression partielle", className: "badge-imprime" },
   imprime: { label: "Imprimé", className: "badge-imprime" },
   signe: { label: "Signé", className: "badge-signe" },
   transfere: { label: "Transféré", className: "badge-transfere" },
@@ -30,6 +31,16 @@ export const statusBadges: Record<ContractStatus, { label: string; className: st
 export function getContractStatusLabel(status: ContractStatus) {
   return statusBadges[status]?.label ?? status;
 }
+
+// « En lot » est géré uniquement par l’attribution à un lot.
+export const STATUS_MENU_OPTIONS: { id: ContractStatus; label: string }[] = [
+  { id: "saisie", label: "Saisie" },
+  { id: "correction", label: "Correction" },
+  { id: "imprime", label: "Imprimé" },
+  { id: "signe", label: "Signé" },
+  { id: "transfere", label: "Transféré" },
+  { id: "classe", label: "Classé" }
+];
 
 const contractDraftBadges: Record<string, { label: string; tone: string }> = {
   [CONTRACT_DRAFT_IDS_2026.support]: { label: "PS", tone: "support" },
@@ -75,6 +86,7 @@ export function useContractStepInFooter() {
 }
 
 type ContractCardSummaryProps = {
+  spelling: CardSpelling;
   stepInFooter: boolean;
   children?: React.ReactNode;
   contract: Contract;
@@ -84,7 +96,8 @@ type ContractCardSummaryProps = {
   list?: {
     currentFiscalYear: string;
     edit: ReturnType<typeof useContractCardEdit> | null;
-    onDoubleClick: React.MouseEventHandler;
+    canEdit: boolean;
+    onEditField: React.MouseEventHandler;
     statusDisabled: boolean;
     onStatusClick: React.MouseEventHandler<HTMLButtonElement>;
     selection: React.ReactNode;
@@ -96,9 +109,17 @@ type ContractCardSummaryProps = {
   };
 };
 
-export function ContractCardSummary({ contract, grid, ministerRegistry, restrictions, stepInFooter, list, children }: ContractCardSummaryProps) {
+export function ContractCardSummary({ contract, spelling, grid, ministerRegistry, restrictions, stepInFooter, list, children }: ContractCardSummaryProps) {
   const edit = list?.edit;
+  const editable = list?.canEdit && stepInFooter;
+  const firstName = edit?.input("firstName");
+  const lastName = edit?.input("lastName");
+  const names = !list ? `${contract.firstName} ${contract.lastName}` : <>
+    <span data-contract-field="firstName">{firstName ?? (contract.firstName || "—")}</span>{" "}
+    <span data-contract-field="lastName">{lastName ?? (contract.lastName || "—")}</span>
+  </>;
   const onRemoveTag = list?.onRemoveTag;
+  const hasPostIts = Boolean(contract.tags?.length);
   const step = statusBadges[contract.status];
   const stepClass = `badge contract-step ${step?.className ?? ""}`;
   const stepLabel = getContractStatusLabel(contract.status);
@@ -114,32 +135,31 @@ export function ContractCardSummary({ contract, grid, ministerRegistry, restrict
       {stepLabel}
       <ChevronDown size={13} aria-hidden="true" />
     </button>
-  ) : <span className={stepClass}>{step?.searchLabel ?? stepLabel}</span>;
+  ) : <span className={stepClass}>{stepLabel}</span>;
 
   return (
     <>
-      <Block className="contracts-main" onDoubleClick={list?.onDoubleClick}
-        onKeyDown={edit ? event => {
-          if (event.key === "Escape") { event.stopPropagation(); edit.cancel(); }
-        } : undefined}
+      <Block className="contracts-main" onDoubleClick={list?.onEditField}
+        onClick={edit || editable ? list?.onEditField : undefined} onKeyDown={edit?.keyDown}
       >
         {list?.selection}
         <span className="contracts-top">
           <UserRound size={16} aria-hidden="true" />
-          <span className="contracts-name" data-contract-field="name">
-            {edit?.input("firstName") ?? contract.firstName} {edit?.input("lastName") ?? contract.lastName}
+          <span className="contracts-name" data-original={firstName || lastName
+            ? `${contract.firstName || "—"} ${contract.lastName || "—"}` : undefined}>
+            {firstName || lastName ? <span className="contract-name-edit">{names}</span> : names}
           </span>
-          {(contract.nif || contract.ninu || contract.gender) && (
+          {(editable || contract.nif || contract.ninu || contract.gender) && (
             <span className="contracts-ids">
-              {(contract.nif || contract.ninu) && (
+              {(editable || contract.nif || contract.ninu) && (
                 <span className="contract-numbers">
-                  {contract.nif && <span>NIF <strong data-contract-field="nif">{edit?.input("nif") ?? contract.nif}</strong></span>}
-                  {contract.ninu && <span>NINU <strong data-contract-field="ninu">{edit?.input("ninu") ?? contract.ninu}</strong></span>}
+                  {(editable || contract.nif) && <span>NIF <strong data-contract-field="nif">{edit?.input("nif") ?? (contract.nif || "—")}</strong></span>}
+                  {(editable || contract.ninu) && <span>NINU <strong data-contract-field="ninu">{edit?.input("ninu") ?? (contract.ninu || "—")}</strong></span>}
                 </span>
               )}
-              {contract.gender && (
+              {(editable || contract.gender) && (
                 <span className="contract-gender" data-contract-field="gender">
-                  {edit?.input("gender") ?? contract.gender}
+                  {edit?.input("gender") ?? (contract.gender || "—")}
                 </span>
               )}
             </span>
@@ -151,11 +171,13 @@ export function ContractCardSummary({ contract, grid, ministerRegistry, restrict
           <span className="contracts-top-meta">
             <span>
               <BriefcaseBusiness size={14} aria-hidden="true" />
-              <span data-contract-field="position">{edit?.input("position") ?? (contract.position || "—")}</span>
+              <span data-contract-field="position">{edit?.input("position") ??
+                <CardLabel value={contract.position || "—"} correction={spelling("position", contract.position)} editable={editable} />}</span>
             </span>
             <span>
               <MapPin size={14} aria-hidden="true" />
-              <span data-contract-field="assignment">{edit?.input("assignment") ?? (contract.assignment || "—")}</span>
+              <span data-contract-field="assignment">{edit?.input("assignment") ??
+                <CardLabel value={contract.assignment || "—"} correction={spelling("assignment", contract.assignment)} editable={editable} />}</span>
             </span>
           </span>
           <span className="contract-terms">
@@ -163,7 +185,7 @@ export function ContractCardSummary({ contract, grid, ministerRegistry, restrict
               <Clock3 size={15} aria-hidden="true" />
               <strong data-contract-field="durationMonths">{edit?.input("durationMonths") ?? contract.durationMonths} mois</strong>
             </span>
-            {(contract.nif || contract.ninu || contract.salaryNumber) ? (
+            {(editable || contract.nif || contract.ninu || contract.salaryNumber) ? (
               <ContractSalary contract={edit?.preview ?? contract} grid={grid} input={edit?.input("salaryNumber")} />
             ) : null}
           </span>
@@ -183,21 +205,25 @@ export function ContractCardSummary({ contract, grid, ministerRegistry, restrict
                 {contractFiscalYear}
               </span>
             ) : null}
-            {contract.tags?.map(tag => (
-              <TagBadge key={tag.id} tag={tag} className="contract-hashtag" showTooltip={false}
-                onFilter={list?.onFilterTag} disabled={list?.tagsDisabled}
-                onRemove={onRemoveTag ? () => onRemoveTag(tag) : undefined} />
-            ))}
           </span>
         </span>
         {children}
         {edit?.actions}
       </Block>
-      {(list || stepInFooter) && (
+      {(list || stepInFooter || hasPostIts) && (
         <Block className="contracts-actions" onClick={list ? event => event.stopPropagation() : undefined}>
-          <Block className="contracts-badges">
+          {(list || stepInFooter) && <Block className="contracts-badges">
             {list ? list.badges(stepInFooter ? status : null) : status}
-          </Block>
+          </Block>}
+          {hasPostIts && (
+            <span className="contract-post-its">
+              {contract.tags?.map(tag => (
+                <TagBadge key={tag.id} tag={tag} showTooltip={false}
+                  onFilter={list?.onFilterTag} disabled={list?.tagsDisabled}
+                  onRemove={onRemoveTag ? () => onRemoveTag(tag) : undefined} />
+              ))}
+            </span>
+          )}
           {list?.actions}
         </Block>
       )}

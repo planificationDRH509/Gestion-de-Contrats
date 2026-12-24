@@ -27,6 +27,10 @@ import { flushLocalDbWrites } from "../../data/local/localDb";
 import { getWorkspaceSyncMetadata, hasWorkspaceOfflineCache, upsertApplicantOffline } from "../../data/local/offlineStore";
 import { getStoredFiscalYear } from "../settings/settingsApi";
 import { identityDigits } from "../../data/contractIdentity";
+import { needsPrintCorrection } from "../../data/contractPrintStatus";
+import { sqliteApiRequest } from "../../data/local/sqliteApiClient";
+import { cardApplicant } from "./contractCardDraft";
+import { genderedTitle, type SalaryGridEntry } from "../salary-grid/salaryGrid";
 import { getContractFiscalYear } from "../../lib/contractDateFilters";
 import { listContractsPinnedFirst } from "./pinnedContractOrdering";
 
@@ -238,7 +242,7 @@ export function useCreateContract() {
   });
 }
 
-export function useUpdateContract() {
+export function useUpdateContract(cardGrid?: SalaryGridEntry[]) {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   return useMutation({
@@ -246,17 +250,29 @@ export function useUpdateContract() {
     mutationFn: async ({ applicant, expected, ...input }: UpdateContractInput & { applicant?: UpsertApplicantInput; expected?: Contract }) => {
       if (!applicant) return provider.contracts.update(input, expected);
       // Check the original card before an identity change propagates to linked contracts.
-      if (expected) {
-        const current = await provider.contracts.getById(input.id);
-        if (!current || current.updatedAt !== expected.updatedAt || !sameImportContract(current, expected)) {
-          throw new Error("Le contrat a changé. Rouvrez le champ pour le modifier.");
-        }
+      const current = expected || !usesSupabase ? await provider.contracts.getById(input.id) : null;
+      if (expected && (!current || current.updatedAt !== expected.updatedAt || !sameImportContract(current, expected))) {
+        throw new Error("Le contrat a changé. Rouvrez le champ pour le modifier.");
       }
       const identity = { ...applicant, createdBy: user?.id };
-      if (usesSupabase) return updateContractWithApplicantOffline(input, identity);
+      if (usesSupabase) return updateContractWithApplicantOffline(input, identity,
+        cardGrid && expected ? { grid: cardGrid, expected } : undefined);
+      if (cardGrid && expected) {
+        const linked = identity.gender !== expected.gender && identity.id
+          ? (await lookupNif(identity.id, expected.workspaceId)).contracts : [];
+        const linkedTitles = linked.map(({ contract }) => ({
+          id: contract.id, previous: contract.position, position: genderedTitle(cardGrid, contract.position, identity.gender)
+        }));
+        return sqliteApiRequest<Contract>(`/contracts/${encodeURIComponent(input.id)}`, {
+          method: "PATCH", body: { ...input, nif: identity.nif, expectedUpdatedAt: expected.updatedAt,
+            cardIdentity: identity, expectedIdentity: cardApplicant(expected), linkedTitles }
+        });
+      }
       const saved = await provider.applicants.upsert(identity);
-      return provider.contracts.update({ ...input, applicantId: saved.id, nif: saved.nif, ninu: saved.ninu,
-        firstName: saved.firstName, lastName: saved.lastName, gender: saved.gender, address: saved.address });
+      const patch = { ...input, applicantId: saved.id, nif: saved.nif, ninu: saved.ninu,
+        firstName: saved.firstName, lastName: saved.lastName, gender: saved.gender, address: saved.address };
+      if (current && needsPrintCorrection(current, patch)) patch.status = "correction";
+      return provider.contracts.update(patch);
     },
     onMutate: async ({ applicant: _applicant, expected: _expected, ...updatedContract }) => {
       await queryClient.cancelQueries({ queryKey: ["contracts"] });
@@ -410,15 +426,28 @@ export function useChangeContractsStatus() {
   const queryClient = useQueryClient();
   return useMutation({
     networkMode: "always",
-    mutationFn: ({
-      workspaceId,
-      contractIds,
-      status
-    }: {
-      workspaceId: string;
-      contractIds: string[];
-      status: ContractStatus;
-    }) => provider.contracts.updateStatus(workspaceId, contractIds, status),
+    mutationFn: async (change: { workspaceId: string; contractIds: string[] } & (
+      { status: ContractStatus } | { restorePrint: ReadonlyMap<string, ContractStatus> }
+    )) => {
+      const { workspaceId, contractIds } = change;
+      if ("status" in change) return provider.contracts.updateStatus(workspaceId, contractIds, change.status);
+
+      // The preview selection may have changed since printing. Only undo steps still marked as printed.
+      const current = await provider.contracts.getByIds(contractIds, workspaceId);
+      const groups = new Map<ContractStatus, string[]>();
+      for (const contract of current) {
+        const previous = change.restorePrint.get(contract.id);
+        if (contract.status !== "imprime" || !previous || previous === "liste" || previous === "imprime") continue;
+        const ids = groups.get(previous) ?? [];
+        ids.push(contract.id);
+        groups.set(previous, ids);
+      }
+      let count = 0;
+      for (const [status, ids] of groups) {
+        count += await provider.contracts.updateStatus(workspaceId, ids, status);
+      }
+      return count;
+    },
     onSuccess: (_updatedCount, variables) => {
       queryClient.invalidateQueries({ queryKey: ["contracts"] });
       queryClient.invalidateQueries({ queryKey: ["contract-lists"] });

@@ -7,6 +7,7 @@ import { APP_ROLE_LABELS } from "../../features/auth/permissions";
 import { SyncIssuesModal } from "../../features/sync/SyncIssuesModal";
 import { useComputerBackup } from "../../features/computerBackup/useComputerBackup";
 import { MobileNavigation } from "./MobileNavigation";
+import { NavigationIcon, type NavigationSymbol } from "../ui/AnimatedIcons";
 
 interface SidebarProps {
   mobile?: boolean;
@@ -132,7 +133,7 @@ export function Sidebar({ mobile, collapsed, onToggle, onResizeStart, isResizing
   );
 }
 
-function NavItem({ to, icon, label, shortLabel, collapsed, end }: { to: string, icon: string, label: string, shortLabel?: string, collapsed: boolean, end?: boolean }) {
+function NavItem({ to, icon, label, shortLabel, collapsed, end }: { to: string, icon: NavigationSymbol, label: string, shortLabel?: string, collapsed: boolean, end?: boolean }) {
   return (
     <NavLink
       to={to}
@@ -143,7 +144,7 @@ function NavItem({ to, icon, label, shortLabel, collapsed, end }: { to: string, 
       data-tooltip-placement="right"
       data-tooltip-desktop="true"
     >
-      <span className="material-symbols-rounded nav-icon">{icon}</span>
+      <NavigationIcon name={icon} />
       <span className="sidebar-label sidebar-label-full">{label}</span>
       <span className="sidebar-label sidebar-label-short">{shortLabel ?? label}</span>
     </NavLink>

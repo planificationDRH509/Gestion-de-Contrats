@@ -13,7 +13,6 @@ const STATUS_LABELS: Record<ContractStatus, string> = {
   saisie: "Saisie",
   liste: "En lot",
   correction: "Correction",
-  impression_partiel: "Impression partielle",
   imprime: "Imprimé",
   signe: "Signé",
   transfere: "Transféré",

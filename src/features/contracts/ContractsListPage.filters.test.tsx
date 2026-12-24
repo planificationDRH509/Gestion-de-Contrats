@@ -41,6 +41,7 @@ vi.mock("../lists/listsApi", () => ({ useContractLists: () => ({ data: mocks.lis
 vi.mock("./pinnedContracts", () => ({ usePinnedContracts: () => ({ ids: [] }) }));
 vi.mock("./ContractsImportModal", () => ({ ContractsImportModal: () => null }));
 import { ContractsListPage } from "./ContractsListPage";
+import { ContractSelectionSession } from "./ContractSelectionSession";
 import { getFiscalYearForDate, getTodayDateInputValue } from "../../lib/contractDateFilters";
 
 afterEach(() => {
@@ -56,7 +57,7 @@ function setup() {
     <MemoryRouter>
       <Link to="/app/contrats" state={{ dossierView: "dossier-test" }}>Ouvrir les contrats de Campagne</Link>
       <Link to="/app/contrats" state={{ lotView: { id: "lot-a", fiscalYear: "2024-2025" } }}>Voir les contrats du lot</Link>
-      <ContractsListPage />
+      <ContractSelectionSession><ContractsListPage /></ContractSelectionSession>
     </MemoryRouter>
   </QueryClientProvider>);
 }
@@ -370,10 +371,10 @@ describe("contract list filters", () => {
     expectParams({ durations: [6, 12], page: 1 });
     await userEvent.click(filterButton("Retour"));
     await userEvent.click(filterButton("Étape"));
-    await userEvent.click(screen.getByRole("button", { name: /Imp\. Part\./ }));
-    expectParams({ durations: [6, 12], status: "impression_partiel" });
+    await userEvent.click(screen.getByRole("button", { name: /Imprimé/ }));
+    expectParams({ durations: [6, 12], status: "imprime" });
     await removeFilterChip("Retirer le filtre durée");
-    expectParams({ durations: undefined, status: "impression_partiel", page: 1 });
+    expectParams({ durations: undefined, status: "imprime", page: 1 });
     await openContractFilter("Durée");
     await userEvent.click(screen.getByRole("checkbox", { name: "9 mois" }));
     await userEvent.click(screen.getByRole("button", { name: "Réinitialiser" }));
@@ -383,15 +384,15 @@ describe("contract list filters", () => {
   });
   it("resets the tag even when it is the only active filter", async () => {
     setup();
-    await userEvent.click(screen.getByRole("button", { name: "Hashtag" }));
+    await userEvent.click(screen.getByRole("button", { name: "Post-it" }));
     await userEvent.click(screen.getByRole("button", { name: /Urgent/ }));
     expectParams({ tagId: "urgent" });
     await userEvent.click(screen.getByRole("button", { name: "Réinitialiser" }));
     expectParams({ tagId: undefined, page: 1 });
-    expect(screen.queryByTitle("Retirer le filtre hashtag")).not.toBeInTheDocument();
+    expect(screen.queryByTitle("Retirer le filtre Post-it")).not.toBeInTheDocument();
   });
 
-  it("filters by feminine job titles and partial printing status", async () => {
+  it("filters by feminine job titles and printed status", async () => {
     setup();
     await userEvent.click(screen.getByRole("button", { name: /Filtres/ }));
     await userEvent.click(filterButton("Affectation"));
@@ -399,8 +400,8 @@ describe("contract list filters", () => {
     await userEvent.click(screen.getByRole("checkbox", { name: "Infirmière" }));
     expectParams({ positions: ["Infirmière"], page: 1 });
     await openContractFilter("Étape");
-    await userEvent.click(screen.getByRole("button", { name: /Imp\. Part\./ }));
-    expectParams({ positions: ["Infirmière"], status: "impression_partiel", page: 1 });
+    await userEvent.click(screen.getByRole("button", { name: /Imprimé/ }));
+    expectParams({ positions: ["Infirmière"], status: "imprime", page: 1 });
   });
 
   it("locks the location implied by a commune and releases it when removed", async () => {

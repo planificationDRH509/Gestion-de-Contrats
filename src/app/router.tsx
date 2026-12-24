@@ -36,6 +36,7 @@ import { DossiersPage } from "../features/dossiers/DossiersPage";
 const StatisticsPage = lazy(() => import("../features/statistics/StatisticsPage").then(
   ({ StatisticsPage }) => ({ default: StatisticsPage })
 ));
+const SpellingPage = lazy(() => import("../features/spelling/SpellingPage"));
 
 const StorageReady = createContext(false);
 
@@ -77,6 +78,7 @@ const router = createBrowserRouter(createRoutesFromElements(
         <Route path="parametres/grille-salariale" element={<SalaryGridPage />} />
         <Route path="parametres/restrictions" element={<RestrictionsPage />} />
         <Route path="parametres/institutions" element={<InstitutionsPage />} />
+        <Route path="parametres/orthographe" element={<Suspense fallback={null}><SpellingPage /></Suspense>} />
         <Route path="institutions" element={<Navigate to="/app/parametres/institutions" replace />} />
         <Route path="parametres/mot-de-passe" element={<PasswordSettingsPage />} />
         <Route path="parametres/drafts" element={<RequirePermission permission="settings.manage"><DraftsPage /></RequirePermission>} />

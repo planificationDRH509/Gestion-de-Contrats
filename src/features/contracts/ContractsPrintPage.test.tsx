@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   ] as { id: string; workspaceId: string; status: string; firstName?: string; lastName?: string; ministerId?: string; draftId?: string }[],
   canChangeStatus: true,
   mutate: vi.fn(),
+  changeStatus: vi.fn(),
   searchParams: "ids=contract-1"
 }));
 
@@ -30,7 +31,7 @@ vi.mock("../auth/auth", () => ({
 }));
 
 vi.mock("./contractsApi", () => ({
-  useChangeContractsStatus: () => ({ mutate: mocks.mutate }),
+  useChangeContractsStatus: () => ({ mutate: mocks.changeStatus, isPending: false, isError: false }),
   useContractsByIds: () => ({ data: mocks.contracts, isLoading: false })
 }));
 
@@ -48,11 +49,10 @@ vi.mock("../../lib/printHistory", () => ({
 }));
 
 import { ContractsPrintPage } from "./ContractsPrintPage";
-import { PrintStatusProvider } from "./PrintStatusProvider";
 
 function render(page: ReactElement) {
   const router = createMemoryRouter([{
-    element: <PrintStatusProvider><Outlet /></PrintStatusProvider>,
+    element: <Outlet />,
     children: [
       { path: "/app/contrats/print", element: page },
       { path: "/app/contrats", element: <div>Liste</div> }
@@ -106,6 +106,10 @@ describe("ContractsPrintPage", () => {
     mocks.appendPrintHistory.mockReset();
     mocks.printList.mockClear();
     mocks.mutate.mockReset();
+    mocks.changeStatus.mockReset().mockImplementation((change, options) => {
+      mocks.mutate(change);
+      options.onSuccess(change.contractIds.length);
+    });
     mocks.canChangeStatus = true;
     mocks.searchParams = "ids=contract-1";
     vi.spyOn(window, "print").mockImplementation(() => undefined);
@@ -197,7 +201,7 @@ describe("ContractsPrintPage", () => {
     expect(screen.getAllByRole("link").map(link => link.textContent)).toEqual(["1Anne ALBERT", "2Zoé ALBERT", "3Annie ZOLA"]);
   });
 
-  it("marks a one-page group print as partial", () => {
+  it("marks the whole group printed immediately for a single page, retaining the page detail only in history", () => {
     mocks.searchParams = "ids=contract-1,contract-2";
     mocks.contracts = [
       mocks.contracts[0],
@@ -209,15 +213,12 @@ describe("ContractsPrintPage", () => {
     act(() => window.dispatchEvent(new Event("afterprint")));
 
     expect(window.confirm).not.toHaveBeenCalled();
-    expect(mocks.mutate).not.toHaveBeenCalled();
-    for (const page of [2, 3, 4]) fireEvent.click(screen.getByRole("button", { name: `Page ${page}` }));
-    fireEvent.click(screen.getByRole("button", { name: "Retour" }));
-    expect(window.confirm).toHaveBeenCalledWith("Passer ces 2 contrats à l’étape « Impression partielle » ?");
     expect(mocks.mutate).toHaveBeenCalledWith({
-      workspaceId: "workspace-1",
-      contractIds: ["contract-1", "contract-2"],
-      status: "impression_partiel"
+      workspaceId: "workspace-1", contractIds: ["contract-1", "contract-2"], status: "imprime"
     });
+    fireEvent.click(screen.getByRole("button", { name: "Retour" }));
+    expect(window.confirm).not.toHaveBeenCalled();
+    expect(mocks.mutate).toHaveBeenCalledOnce();
     expect(mocks.appendPrintHistory).toHaveBeenCalledWith(
       "user-1",
       "workspace-1",
@@ -303,62 +304,79 @@ describe("ContractsPrintPage", () => {
     expect(window.confirm).not.toHaveBeenCalled();
   });
 
-  it("asks once when leaving and never changes the step on a timer", () => {
+  it("updates immediately and ignores duplicate afterprint events and navigation", () => {
     render(<ContractsPrintPage />);
     act(() => window.dispatchEvent(new Event("afterprint")));
-    act(() => window.dispatchEvent(new Event("afterprint")));
-    act(() => vi.advanceTimersByTime(60_000));
-    expect(screen.queryByRole("timer")).not.toBeInTheDocument();
-    expect(window.confirm).not.toHaveBeenCalled();
-    expect(mocks.mutate).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByRole("button", { name: "Retour" }));
-    expect(window.confirm).toHaveBeenCalledOnce();
-    expect(window.confirm).toHaveBeenCalledWith("Passer ce contrat à l’étape « Imprimé » ?");
-    expect(screen.getByText("Liste")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Revenir à l’impression" })).not.toBeInTheDocument();
-    expect(mocks.mutate).toHaveBeenCalledOnce();
     expect(mocks.mutate).toHaveBeenCalledWith({
-      workspaceId: "workspace-1",
-      contractIds: ["contract-1"],
-      status: "imprime"
+      workspaceId: "workspace-1", contractIds: ["contract-1"], status: "imprime"
     });
+    act(() => window.dispatchEvent(new Event("afterprint")));
+    act(() => vi.advanceTimersByTime(60_000));
+    expect(screen.getByRole("button", { name: "Annuler le changement d’étape" })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Retour" }));
+    expect(screen.getByText("Liste")).toBeInTheDocument();
+    expect(window.confirm).not.toHaveBeenCalled();
+    expect(mocks.mutate).toHaveBeenCalledOnce();
     expect(mocks.appendPrintHistory).toHaveBeenCalledOnce();
   });
 
-  it("leaves without writing on refusal and keeps a removable shortcut", () => {
-    vi.mocked(window.confirm).mockReturnValue(false);
+  it("undoes the printed selection, retaining each former step even if the selection changes", () => {
+    mocks.contracts = ["correction", "saisie", "imprime", "liste", "signe"].map((status, i) =>
+      ({ id: "c" + i, workspaceId: "workspace-1", status }));
+    mocks.searchParams = "ids=c0,c1,c2,c3,c4";
+    render(<ContractsPrintPage />);
+    const undo = () => screen.queryByRole("button", { name: "Annuler le changement d’étape" });
+    expect(undo()).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Retirer c4 de l’impression" }));
+    act(() => window.dispatchEvent(new Event("afterprint")));
+    expect(undo()?.nextElementSibling).toBe(screen.getByRole("button", { name: "Imprimer" }));
+    fireEvent.click(screen.getByRole("button", { name: "Réintégrer c4" }));
+    fireEvent.click(screen.getByRole("button", { name: "Retirer c1 de l’impression" }));
+    fireEvent.click(undo()!);
+    expect(mocks.mutate).toHaveBeenLastCalledWith({
+      workspaceId: "workspace-1", contractIds: ["c0", "c1"],
+      restorePrint: new Map([["c0", "correction"], ["c1", "saisie"]])
+    });
+    expect(undo()).toBeNull();
+    expect(mocks.appendPrintHistory).toHaveBeenCalledOnce();
+    expect(window.confirm).not.toHaveBeenCalled();
+  });
+
+  it("offers no undo for a print that did not change any steps", () => {
+    mocks.changeStatus.mockImplementationOnce((_change, options) => options.onSuccess(0));
     render(<ContractsPrintPage />);
     act(() => window.dispatchEvent(new Event("afterprint")));
-    fireEvent.click(screen.getByRole("button", { name: "Retour" }));
-    expect(window.confirm).toHaveBeenCalledOnce();
-    expect(screen.getByText("Liste")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Revenir à l’impression" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Retirer le raccourci d’impression" }));
-    expect(screen.queryByRole("button", { name: "Revenir à l’impression" })).not.toBeInTheDocument();
-    act(() => vi.advanceTimersByTime(60_000));
-    expect(mocks.mutate).not.toHaveBeenCalled();
-    expect(mocks.appendPrintHistory).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("button", { name: "Annuler le changement d’étape" })).toBeNull();
   });
 
-  it("asks once for successive prints using each contract’s last printed pages", async () => {
+  it("prints corrected contracts without modifying protected or already printed contracts", () => {
+    mocks.contracts = ["liste", "correction", "imprime"].map((status, i) =>
+      ({ id: "c" + i, workspaceId: "workspace-1", status }));
+    mocks.searchParams = "ids=c0,c1,c2";
+    render(<ContractsPrintPage />);
+    act(() => window.dispatchEvent(new Event("afterprint")));
+    expect(mocks.mutate).toHaveBeenCalledWith({ workspaceId: "workspace-1", contractIds: ["c1"], status: "imprime" });
+    expect(mocks.appendPrintHistory).toHaveBeenCalledWith("user-1", "workspace-1", mocks.contracts, { partial: false });
+  });
+
+  it("records each successive print with its own selection", () => {
     mocks.contracts.push({ id: "contract-2", workspaceId: "workspace-1", status: "saisie" });
     mocks.searchParams = "ids=contract-1,contract-2";
-    const { router } = render(<ContractsPrintPage />);
+    render(<ContractsPrintPage />);
+    fireEvent.click(screen.getByRole("button", { name: "Retirer contract-2 de l’impression" }));
     act(() => window.dispatchEvent(new Event("afterprint")));
     act(() => vi.advanceTimersByTime(2000));
-    await act(() => router.navigate("/app/contrats/print?ids=contract-2,contract-1", { replace: true }));
-    expect(window.confirm).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Retirer contract-2 de l’impression" }));
+    fireEvent.click(screen.getByRole("button", { name: "Réintégrer contract-2" }));
+    fireEvent.click(screen.getByRole("button", { name: "Retirer contract-1 de l’impression" }));
     fireEvent.click(screen.getByRole("button", { name: "Page 1" }));
     act(() => window.dispatchEvent(new Event("afterprint")));
-    expect(mocks.mutate).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Retour" }));
-    expect(window.confirm).toHaveBeenCalledOnce();
-    expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining("Imprimé (1)\nImpression partielle (1)"));
-    expect(mocks.mutate).toHaveBeenCalledTimes(2);
-    expect(mocks.mutate).toHaveBeenCalledWith({ workspaceId: "workspace-1", contractIds: ["contract-1"], status: "impression_partiel" });
-    expect(mocks.mutate).toHaveBeenCalledWith({ workspaceId: "workspace-1", contractIds: ["contract-2"], status: "imprime" });
+    expect(mocks.mutate).toHaveBeenNthCalledWith(1, { workspaceId: "workspace-1", contractIds: ["contract-1"], status: "imprime" });
+    expect(mocks.mutate).toHaveBeenNthCalledWith(2, { workspaceId: "workspace-1", contractIds: ["contract-2"], status: "imprime" });
+    fireEvent.click(screen.getByRole("button", { name: "Annuler le changement d’étape" }));
+    expect(mocks.mutate).toHaveBeenLastCalledWith({
+      workspaceId: "workspace-1", contractIds: ["contract-2"], restorePrint: new Map([["contract-2", "saisie"]])
+    });
+    expect(window.confirm).not.toHaveBeenCalled();
   });
 
   it("leaves a preview without asking when no contract was printed", () => {
@@ -369,10 +387,10 @@ describe("ContractsPrintPage", () => {
     expect(mocks.mutate).not.toHaveBeenCalled();
   });
 
-  it("discards pending changes when the session ends", () => {
+  it("does not leave a print listener active after unmount", () => {
     const view = render(<ContractsPrintPage />);
-    act(() => window.dispatchEvent(new Event("afterprint")));
     view.unmount();
+    act(() => window.dispatchEvent(new Event("afterprint")));
     act(() => vi.advanceTimersByTime(9000));
     expect(mocks.mutate).not.toHaveBeenCalled();
   });
@@ -382,6 +400,7 @@ describe("ContractsPrintPage", () => {
     render(<ContractsPrintPage />);
 
     act(() => window.dispatchEvent(new Event("afterprint")));
+    expect(screen.queryByRole("button", { name: "Annuler le changement d’étape" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Retour" }));
     expect(screen.getByText("Liste")).toBeInTheDocument();
     expect(window.confirm).not.toHaveBeenCalled();

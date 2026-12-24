@@ -9,6 +9,8 @@ import { useIsMobileViewport } from "../../lib/useIsMobileViewport";
 import { useAuth } from "../auth/auth";
 import { useAssignContractsToDossier, useContractsList } from "../contracts/contractsApi";
 import { MobileContract } from "../contracts/MobileContract";
+import { CardLabel } from "../spelling/CardLabel";
+import { useCardSpelling } from "../spelling/localSpelling";
 import { DossierDialog } from "./DossierDialog";
 import { DossierPicker } from "./DossierPicker";
 import { useDossiersList } from "./dossiersApi";
@@ -17,7 +19,7 @@ import "./dossierContracts.css";
 const PAGE_SIZE = 6;
 const labels: Record<ContractStatus, string> = {
   draft: "Brouillon", final: "Finalisé", saisie: "En saisie", liste: "En lot", correction: "À corriger",
-  impression_partiel: "Impression partielle", imprime: "Imprimé", signe: "Signé", transfere: "Transféré", classe: "Classé"
+  imprime: "Imprimé", signe: "Signé", transfere: "Transféré", classe: "Classé"
 };
 
 type Progress = "all" | "done" | "remaining";
@@ -202,6 +204,7 @@ function ContractPanel({ dossier, canManage, reopenAction }: PanelProps) {
   const navigate = useNavigate();
   const mobile = useIsMobileViewport();
   const results = useContractPage(dossier.workspaceId, dossier.id);
+  const spelling = useCardSpelling(dossier.workspaceId);
   const panel = useRef<HTMLElement>(null);
   const previousPage = useRef(results.page);
   useEffect(() => {
@@ -256,12 +259,13 @@ function ContractPanel({ dossier, canManage, reopenAction }: PanelProps) {
     {notice && <div className="dc-notice" role="status">{notice}<button type="button" className="dossiers-icon-button"
       aria-label="Fermer la notification" onClick={() => setNotice("")}><X size={16} aria-hidden /></button></div>}
     <ContractResults results={results} row={contract => {
-      if (mobile) return <MobileContract contract={contract} />;
+      if (mobile) return <MobileContract contract={contract} spelling={spelling} />;
       const name = `${contract.firstName} ${contract.lastName}`;
       const status = contract.status;
       const info = <>
         <span className="dc-avatar" aria-hidden>{contract.firstName?.[0]}{contract.lastName?.[0]}</span>
-        <span className="dc-copy"><strong>{name}</strong><small>{contract.position}</small></span>
+        <span className="dc-copy"><strong>{name}</strong><small><CardLabel value={contract.position}
+          correction={spelling("position", contract.position)} /></small></span>
         <span className="dc-status" data-done={isContractDone(status)} data-status={status}>{labels[status] ?? status}</span>
       </>;
       return <>

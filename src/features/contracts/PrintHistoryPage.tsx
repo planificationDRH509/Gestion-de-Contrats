@@ -2,14 +2,18 @@ import { useSessionState } from "../../lib/navigationState";
 import { AnimatedCount, ResultRows } from "../../app/ui/resultMotion";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowLeft, ArrowUpRight, FolderOpen, Plus, Printer, ReceiptText, Search, Trash2, X } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, FolderOpen, ListChecks, Plus, Printer, ReceiptText, Search, SquareCheck, Trash2, X } from "lucide-react";
+import { useSelectionSession } from "./ContractSelectionSession";
 import { useAuth } from "../auth/auth";
 import { groupPrintHistory, isPrintHistoryDuplicate, loadPrintHistory, savePrintHistory, type PrintHistoryEntry } from "../../lib/printHistory";
 import { createId } from "../../lib/uuid";
+import { useContractsList } from "./contractsApi";
+import { HistoryStep, isEditableStep, PrintHistoryStatusDialog } from "./PrintHistoryStatusDialog";
 
 export function PrintHistoryPage() {
   const { user, can } = useAuth();
   const navigate = useNavigate();
+  const [, setSelection] = useSelectionSession();
   const userId = user?.id ?? "";
   const workspaceId = user?.workspaceId ?? "";
   const [search, setSearch] = useSessionState("PrintHistoryPage.search", "");
@@ -19,6 +23,16 @@ export function PrintHistoryPage() {
     loadPrintHistory(userId, workspaceId)
   );
   const printHistoryGroups = useMemo(() => groupPrintHistory(printHistory), [printHistory]);
+  const [stepEntries, setStepEntries] = useState<PrintHistoryEntry[] | null>(null);
+  const canChangeStatus = can("contracts.change_status");
+  const contractIds = useMemo(() => [...new Set(printHistory.map(entry => entry.contractId)
+    .filter(id => !id.startsWith("manual-")))], [printHistory]);
+  const contracts = useContractsList({ workspaceId, includeIds: contractIds, all: true }, {
+    enabled: Boolean(workspaceId) && contractIds.length > 0
+  });
+  const steps = useMemo(() => new Map(contracts.data?.items
+    .filter(contract => contract.workspaceId === workspaceId && !contract.deletedAt)
+    .map(contract => [contract.id, contract.status])), [contracts.data, workspaceId]);
   const [undoAction, setUndoAction] = useState<{
     entries: PrintHistoryEntry[];
     index: number;
@@ -244,9 +258,24 @@ export function PrintHistoryPage() {
   }
 
   const query = search.trim().toLocaleLowerCase("fr");
-  const groups = [...printHistoryGroups].reverse().filter(group => !query || group.entries.some(entry =>
-    [entry.firstName, entry.lastName, entry.nif, entry.ninu, entry.position].join(" ").toLocaleLowerCase("fr").includes(query)
-  ));
+  const matches = (entry: PrintHistoryEntry) => !query ||
+    [entry.firstName, entry.lastName, entry.nif, entry.ninu, entry.position].join(" ").toLocaleLowerCase("fr").includes(query);
+  const groups = [...printHistoryGroups].reverse().filter(group => group.entries.some(matches));
+  const editable = (entry: PrintHistoryEntry) => isEditableStep(steps.get(entry.contractId));
+  const contractsReady = !contracts.isLoading && !contracts.isPlaceholderData && !contracts.isError;
+  const ready = canChangeStatus && contractsReady;
+  const matchingEntries = groups.flatMap(group => group.entries.filter(matches));
+
+  function openSteps(entries: PrintHistoryEntry[]) {
+    if (!ready) return;
+    // Les impressions les plus récentes sont affichées en premier.
+    const unique = new Map<string, PrintHistoryEntry>();
+    for (const entry of entries) {
+      if (!entry.contractId.startsWith("manual-") && !unique.has(entry.contractId)) unique.set(entry.contractId, entry);
+    }
+    setActionMessage(null);
+    setStepEntries([...unique.values()]);
+  }
 
   return (
     <div className="print-history-page">
@@ -265,14 +294,26 @@ export function PrintHistoryPage() {
         <div className="history-page-filter">
           <Search size={17} aria-hidden="true" />
           <input type="search" aria-label="Rechercher dans l’historique" placeholder="Rechercher un nom, un NIF, un titre…" value={search} onChange={event => setSearch(event.target.value)} />
+          {canChangeStatus && groups.length > 1 && contractIds.length > 1 && (
+            <button type="button" className="btn btn-outline no-print" aria-haspopup="dialog"
+              disabled={!ready || !matchingEntries.some(editable)}
+              onClick={() => openSteps(matchingEntries)}>
+              <ListChecks size={17} aria-hidden="true" />Changer l’étape
+            </button>
+          )}
         </div>
-        <div className="history-table-head" aria-hidden="true"><span>Impression</span><span>Date</span><span>Étape</span><span /></div>
+        {contracts.isError && <div role="alert" className="lists-error">Étapes indisponibles. <button type="button" onClick={() => void contracts.refetch()}>Réessayer</button></div>}
+        <div className="history-table-head" aria-hidden="true"><span>Impression</span><span>Date</span><span>Type</span><span>Étape</span><span /></div>
         <ResultRows className="history-page-list">
           {groups.map(group => {
             const entry = group.entries[0];
             const label = group.isBatch ? `Lot de ${group.entries.length} contrats` : `${entry.firstName} ${entry.lastName}`.trim();
             const canOpen = can("contracts.print") && !group.entries.some(item => item.contractId.startsWith("manual-"));
             const partial = group.entries.some(item => item.partial);
+            const ids = [...new Set(group.entries.map(item => item.contractId)
+              .filter(id => !id.startsWith("manual-") && steps.has(id)))];
+            const selectTitle = contractsReady && ids.length < group.entries.length
+              ? `Sélectionner dans Contrats (${ids.length} sur ${group.entries.length})` : "Sélectionner dans Contrats";
             const open = () => navigate(`/app/contrats/print?${new URLSearchParams({ ids: group.entries.map(item => item.contractId).join(",") })}`);
             return (
               <article className="print-history-item history-page-row" key={group.id}>
@@ -282,7 +323,17 @@ export function PrintHistoryPage() {
                 </div>
                 <time dateTime={entry.printedAt}>{new Date(entry.printedAt).toLocaleString("fr-FR", { day: "2-digit", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" })}</time>
                 <span className={`history-entry-state${partial ? " is-partial" : ""}`}>{partial ? "Partielle" : "Complète"}</span>
+                <HistoryStep label={label} entries={group.entries} steps={steps}
+                  loading={contracts.isLoading || contracts.isPlaceholderData}
+                  onChange={ready && group.entries.some(editable) ? () => openSteps(group.entries) : undefined} />
                 <div className="history-entry-actions">
+                  {group.isBatch && <button type="button" className="icon-btn no-print"
+                    title={selectTitle} aria-label={`Sélectionner dans Contrats · ${label}`}
+                    disabled={!contractsReady || !ids.length}
+                    onClick={() => {
+                      setSelection({ mode: "history", ids });
+                      navigate("/app/contrats");
+                    }}><SquareCheck size={17} aria-hidden="true" /></button>}
                   {canOpen && <button className="icon-btn" title="Ouvrir" aria-label={`Ouvrir ${label}`} onClick={open}><ArrowUpRight size={17} /></button>}
                   <button className="icon-btn" title="Retirer de l’historique" aria-label={group.isBatch ? `Retirer le lot de ${group.entries.length} contrats` : `Retirer ${label}`} onClick={() => removePrintHistoryEntries(group.entries.map(item => item.id), group.isBatch ? "Lot retiré." : "Entrée retirée.")}><X size={17} /></button>
                 </div>
@@ -292,6 +343,11 @@ export function PrintHistoryPage() {
         </ResultRows>
         {!groups.length && <div className="history-page-empty"><ReceiptText size={32} aria-hidden="true" /><p>{query ? "Aucune impression trouvée." : "Aucune impression enregistrée."}</p></div>}
       </section>
+      {stepEntries && canChangeStatus && (
+        <PrintHistoryStatusDialog entries={stepEntries} steps={steps} ready={ready} initialMatch={matches}
+          onClose={() => setStepEntries(null)}
+          onSaved={message => { setStepEntries(null); setActionMessage(message); }} />
+      )}
       {actionMessage && <div className="history-page-message" role="status">{actionMessage}</div>}
       {undoAction ? (
         <div className="print-history-undo">

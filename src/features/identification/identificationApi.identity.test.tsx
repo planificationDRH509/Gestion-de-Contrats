@@ -18,6 +18,20 @@ beforeEach(() => {
 });
 afterEach(() => client.clear());
 
+it("keeps the newer phone number if it changed while the contract card was open", async () => {
+  const wrapper = ({ children }: PropsWithChildren) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  const { result, unmount } = renderHook(useUpdateIdentification, { wrapper });
+  const { id, workspaceId, nif, ninu } = mocks.person;
+  mocks.person.phone = "37123456";
+  await act(async () => {
+    await expect(result.current.mutateAsync({
+      oldNif: id, workspaceId, telephone: "38000000", expectedIdentity: { nif, ninu, phone: null }
+    })).rejects.toThrow("Le numéro a changé");
+  });
+  expect(mocks.person.phone).toBe("37123456");
+  unmount();
+});
+
 it("updates an already displayed linked contract after editing its identification NINU", async () => {
   const wrapper = ({ children }: PropsWithChildren) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
   const { result, unmount } = renderHook(() => ({

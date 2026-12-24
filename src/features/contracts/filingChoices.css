@@ -1,0 +1,184 @@
+.filing-choice {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+
+.filing-choice .dx-folder { width: 24px; height: 20px; }
+.filing-choice .lot-cover { flex: none; font-size: 24px; }
+
+.filing-label {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.filing-label strong { font-size: 13px; font-weight: 600; }
+.filing-label small {
+  color: var(--ink-muted);
+  font-size: 11.5px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.contract-filter-popover .multi-select-options label:has(.filing-choice) {
+  min-height: 44px;
+  padding: 7px 10px;
+  gap: 10px;
+  border-radius: 10px;
+}
+
+.contract-filter-popover label:has(.filing-choice) input[type="checkbox"] {
+  order: 1;
+  width: 17px;
+  height: 17px;
+}
+
+.contract-filter-popover label:has(input:checked) .filing-label small { color: inherit; }
+
+.select.filing-select {
+  min-width: 0;
+  font-family: var(--font-body);
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.select.filing-select:disabled { cursor: default; }
+
+/* Keep the platform menu where customizable selects are unavailable. */
+@supports (appearance: base-select) and selector(::picker(select)) {
+  .filing-select, .filing-select::picker(select) { appearance: base-select; }
+  :is(.app-shell, .import-workspace) select.select.filing-select {
+    position: relative;
+    display: block;
+    align-content: center;
+    padding-inline: 36px 30px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    overflow: hidden;
+  }
+  /* Reserve the chevron, including in the fixed-height spreadsheet field. */
+  :is(.app-shell, .import-workspace) select.filing-select:not(.lot-select) {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 1;
+    padding-block: 0;
+    line-height: 32px;
+  }
+  .lot-select.filing-select:has(option[label]:checked) {
+    white-space: pre-line;
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 1.45;
+    color: var(--ink-muted);
+  }
+  .filing-select::before {
+    content: "folder_open" / "";
+    position: absolute;
+    left: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--ink-muted);
+    font: 18px/1 "Material Symbols Rounded";
+  }
+  .filing-select::picker-icon {
+    content: "";
+    position: absolute;
+    top: 50%;
+    right: 14px;
+    width: 6px;
+    height: 6px;
+    border: solid var(--ink-muted);
+    border-width: 0 1.5px 1.5px 0;
+    transform: translateY(-75%) rotate(45deg);
+  }
+  .filing-select::picker(select) {
+    box-sizing: border-box;
+    min-width: anchor-size(width);
+    width: min(380px, calc(100vw - 24px));
+    max-height: min(420px, 52dvh);
+    margin-block: 5px;
+    padding: 6px;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--panel);
+    color: var(--ink);
+    box-shadow: var(--shadow-premium);
+    overscroll-behavior: contain;
+    scroll-padding: 6px;
+  }
+  .filing-select optgroup {
+    margin: 5px 0 0;
+    padding-top: 6px;
+    border-top: 1px solid var(--border-soft);
+    font: 600 11px/1.6 var(--font-body);
+    color: var(--ink-muted);
+  }
+  .filing-select option {
+    position: relative;
+    display: block;
+    align-content: center;
+    min-height: 40px;
+    padding: 8px 34px 8px 42px;
+    border-radius: 9px;
+    font: 500 13px/1.4 var(--font-body);
+    color: var(--ink);
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+  }
+  .filing-select option::before {
+    content: "folder" / "";
+    position: absolute;
+    left: 9px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--choice-color, var(--ink-muted));
+    font: 23px/1 "Material Symbols Rounded";
+    font-variation-settings: "FILL" 1;
+  }
+  .lot-select::before, .lot-select option::before { content: "inventory_2" / ""; }
+  .filing-select option[label] { font-weight: 600; }
+  .filing-select:not(.lot-select) option[label]::first-line,
+  .lot-select option[label] { color: var(--ink-muted); font-weight: 400; font-size: 12px; }
+  .lot-select::first-line, .lot-select option[label]::first-line { color: var(--ink); font-weight: 600; font-size: 13px; }
+  .filing-select option::checkmark {
+    position: absolute;
+    right: 11px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--ink);
+  }
+  .filing-select option:disabled { display: none; }
+  .filing-select option:checked { background: var(--accent-soft); }
+  .filing-select option:is(:hover, :focus-visible) { background: var(--panel-muted); }
+  .filing-select option:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+}
+
+@media (forced-colors: none) {
+  .contract-filter-popover label:has(.filing-choice) input[type="checkbox"] {
+    appearance: none;
+    display: grid;
+    place-content: center;
+    border: 1.5px solid var(--border-strong);
+    border-radius: 5px;
+    background: var(--panel);
+  }
+  .contract-filter-popover label:has(.filing-choice) input:checked {
+    background: var(--filter-active);
+    border-color: transparent;
+  }
+  .contract-filter-popover label:has(.filing-choice) input:checked::before {
+    content: "";
+    width: 8px;
+    height: 4px;
+    border: solid var(--panel);
+    border-width: 0 0 2px 2px;
+    transform: translateY(-1px) rotate(-45deg);
+  }
+}

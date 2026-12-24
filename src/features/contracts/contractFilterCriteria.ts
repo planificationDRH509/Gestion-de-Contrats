@@ -3,12 +3,14 @@ import type { Contract, Gender } from "../../data/types";
 import { alertDocuments } from "./contractAlertDocuments";
 import { contractAlertCount, documentAlertLabels, identifierAlertLabels } from "../../lib/contractDocumentAlerts";
 import { approvedSalaries, salaryOutsideGrid, type SalaryGridEntry } from "../salary-grid/salaryGrid";
+import type { CardSpelling } from "../spelling/localSpelling";
 import { normalizeNif, parseImportMoney } from "./contractImport";
 
 type Presence = "" | "with" | "without";
 export type ExtraFilters = {
   gender: Gender | "";
   comment: string;
+  anomaly: "" | "any" | "salary" | "spelling";
   alerts: Presence;
   documents: string[];
   reasons: string[];
@@ -20,7 +22,7 @@ export type ExtraFilters = {
 };
 
 export const emptyExtraFilters: ExtraFilters = {
-  gender: "", comment: "", alerts: "", documents: [], reasons: [], restrictions: "", categories: [],
+  gender: "", comment: "", anomaly: "", alerts: "", documents: [], reasons: [], restrictions: "", categories: [],
   salaryMode: "range", minimum: "", maximum: ""
 };
 
@@ -56,14 +58,16 @@ export function salaryBounds({ salaryMode, minimum, maximum }: ExtraFilters) {
 type References = {
   restrictions: Map<string, string[]>;
   grid?: SalaryGridEntry[];
+  spelling: CardSpelling;
 };
 
 export function contractExtraMatcher(filters: ExtraFilters, refs: References) {
-  const { gender, alerts, documents, reasons, restrictions, salaryMode } = filters;
+  const { gender, alerts, documents, reasons, restrictions, salaryMode, anomaly } = filters;
   const comment = fold(filters.comment);
   const categories = new Set(filters.categories.map(categoryKey));
   const { min, max, invalidMin, invalidMax } = salaryBounds(filters);
-  if (invalidMin || invalidMax || (salaryMode === "outside" && !refs.grid)) return () => false;
+  const requireOutsideGrid = salaryMode === "outside" || anomaly === "salary";
+  if (invalidMin || invalidMax || (requireOutsideGrid && !refs.grid)) return () => false;
   const salaries = new Map<string, number[]>();
   const identifiers = new Set(alertReasons(documents).filter(code => !reasons.length || reasons.includes(code)));
 
@@ -85,14 +89,19 @@ export function contractExtraMatcher(filters: ExtraFilters, refs: References) {
       const salary = Math.round(contract.salaryNumber * 100);
       if (!Number.isFinite(salary) || (min !== undefined && salary < min) || (max !== undefined && salary > max)) return false;
     }
-    if (salaryMode === "outside" && refs.grid) {
+    if ((requireOutsideGrid || anomaly === "any") && refs.grid) {
       const { position, salaryNumber } = contract;
       let approved = salaries.get(position);
       if (!approved) {
         approved = approvedSalaries(refs.grid, position);
         salaries.set(position, approved);
       }
-      return salaryOutsideGrid(refs.grid, position, salaryNumber, approved);
+      const outside = salaryOutsideGrid(refs.grid, position, salaryNumber, approved);
+      if (requireOutsideGrid && !outside) return false;
+      if (anomaly === "any" && outside) return true;
+    }
+    if (anomaly === "spelling" || anomaly === "any") {
+      return Boolean(refs.spelling("position", contract.position) || refs.spelling("assignment", contract.assignment));
     }
     return true;
   };

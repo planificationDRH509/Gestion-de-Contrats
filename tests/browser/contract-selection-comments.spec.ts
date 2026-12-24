@@ -48,11 +48,14 @@ test('appends a comment to each checked contract across pages and preserves earl
   await field.fill('Premier passage');
   await field.press('Enter');
   await expect(page.getByText('Commentaire ajouté à 3 contrats.')).toBeVisible();
+  await expect(field).toBeHidden();
+  await page.getByRole('button', { name: 'Resélectionner (3)' }).click();
   await expect(field).toHaveValue('');
   await page.setViewportSize({ width: 1024, height: 844 });
   await field.fill('Second passage');
   await apply.click();
-  await expect(field).toHaveValue('');
+  await expect(page.getByRole('button', { name: 'Resélectionner (3)' })).toBeVisible();
+  await expect(field).toBeHidden();
 
   const dialog = page.getByRole('dialog');
   const open = async (index: number) => {
@@ -70,7 +73,7 @@ test('appends a comment to each checked contract across pages and preserves earl
   await readComment(25, both);
   await page.reload();
   await expect(card(25)).toBeVisible();
-  await page.getByRole('button', { name: 'Première page' }).click();
+  await page.getByLabel('Aller à la page', { exact: true }).selectOption('1');
   await readComment(0, [...old, ...both]);
   await readComment(1, old);
   await readComment(2, both);

@@ -60,15 +60,15 @@ test.describe("phone consultation", () => {
     await expect(first).toContainText("Hôpital du Nord");
     await expect(first).toContainText("NINU invalide");
     await expect(first).toContainText("Note de vérification");
-    await expect(first.locator("textarea,input,select,.hashtag-remove")).toHaveCount(0);
+    await expect(first.locator("textarea,input,select,.post-it-remove")).toHaveCount(0);
     await first.getByRole("button", { name: "Pièces jointes" }).tap();
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
     await expect(dialog.locator("form, input")).toHaveCount(0);
     await dialog.getByRole("button", { name: "Fermer" }).tap();
-    await first.getByRole("button", { name: /Filtrer par hashtag/ }).tap();
+    await first.getByRole("button", { name: /Filtrer par Post-it/ }).tap();
     await expect(rows).toHaveCount(1);
-    await page.getByTitle("Retirer le filtre hashtag").tap();
+    await page.getByTitle("Retirer le filtre Post-it").tap();
     await expect(rows).toHaveCount(25);
     await search.fill("1234567825");
     await expect(rows).toHaveCount(1);

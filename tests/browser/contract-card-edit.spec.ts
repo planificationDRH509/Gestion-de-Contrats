@@ -61,7 +61,7 @@ async function checkCaret(field: Locator, offset: number) {
   expect(await field.evaluate((input: HTMLInputElement) => [input.selectionStart, input.selectionEnd])).toEqual([offset, offset]);
 }
 
-test('les commandes flottent au survol sans déplacer la carte ni son pied', async ({ page }) => {
+test('les commandes restent visibles sans déplacer la carte ni son pied', async ({ page }) => {
   const card = await openCard(page);
   const footer = card.locator('.contracts-actions');
   const controls = card.locator('.contract-inline-actions');
@@ -75,8 +75,8 @@ test('les commandes flottent au survol sans déplacer la carte ni son pied', asy
     expect(await card.boundingBox()).toEqual(before);
     expect(await footer.boundingBox()).toEqual(footerBefore);
     await page.mouse.move(1, 1);
-    await expect(controls).toHaveCSS('opacity', '0');
-    await expect(controls).toHaveCSS('pointer-events', 'none');
+    await expect(controls).toHaveCSS('opacity', '1');
+    await expect(controls).toHaveCSS('pointer-events', 'auto');
     await card.hover();
     await expect(controls).toHaveCSS('opacity', '1');
     const box = (await controls.boundingBox())!;
@@ -95,7 +95,7 @@ test('les commandes flottent au survol sans déplacer la carte ni son pied', asy
   }
 });
 
-test('le curseur suit le double-clic et seul Valider enregistre la correction', async ({ page }) => {
+test('le curseur suit le double-clic et la sortie du champ ne valide pas la correction', async ({ page }) => {
   const card = await openCard(page);
   const position = card.locator('.contracts-top-meta [data-contract-field="position"]');
   await position.click();
@@ -105,7 +105,6 @@ test('le curseur suit le double-clic et seul Valider enregistre la correction', 
   await checkCaret(input, 4);
   await page.keyboard.type('X');
   await expect(input).toHaveValue('SecrXétaire');
-  await input.press('Enter');
   await input.blur();
   await expect(input).toHaveValue('SecrXétaire');
   await card.getByRole('button', { name: 'Annuler' }).click();
@@ -265,7 +264,7 @@ test('le palier peut être ajusté avant validation et une correction libre reti
   await expect(title).toHaveText('Opératrice informatique 3');
 });
 
-test('les affectations restent facultatives et se choisissent à la souris dans la carte et ses détails', async ({ page }) => {
+test('les affectations restent modifiables sur la carte quand ses détails sont ouverts', async ({ page }) => {
   await page.addInitScript(() => {
     const institutions = ['Hôpital de Delmas', 'Hôpital du Cap', 'Hôpital de Jacmel'].map((label, i) => ({
       id: 'lieu-' + i, label, order: i, addressKeywords: [],
@@ -293,7 +292,8 @@ test('les affectations restent facultatives et se choisissent à la souris dans 
   await expect(assignment).toHaveText('Direction sanitaire');
   await card.getByRole('button', { name: 'Actions autorisées' }).click();
   await page.getByText('Afficher les informations', { exact: true }).click();
-  await card.locator('.contracts-meta [data-contract-field="assignment"]').dblclick();
+  await expect(card.locator('.contracts-meta')).not.toContainText('Direction sanitaire');
+  await assignment.dblclick();
   await field.fill('hop');
   await menu.getByRole('option', { name: /Delmas/ }).click();
   await card.hover();
@@ -378,8 +378,16 @@ test('la durée et les détails dépliés se modifient sur place après contrôl
   await card.getByRole('button', { name: 'Actions autorisées' }).click();
   await page.getByText('Afficher les informations', { exact: true }).click();
   const details = card.locator('.contracts-meta');
-  await details.getByText('6 mois', { exact: true }).dblclick();
-  const duration = details.getByRole('textbox', { name: 'Durée en mois' });
+  await expect(details.getByText('37000000', { exact: true })).toBeVisible();
+  const history = details.getByRole('button', { name: /Historique des modifications/ });
+  await expect(history).toHaveCount(0);
+  const height = await card.evaluate(row => row.offsetHeight);
+  await expect(details.locator('.meta-label')).toHaveText(['Adresse', 'Tél.', 'Saisie', 'Saisi par']);
+  for (const field of ['position', 'assignment', 'gender', 'durationMonths']) {
+    await expect(card.locator(`[data-contract-field="${field}"]`)).toHaveCount(1);
+  }
+  await card.locator('.contract-duration strong').dblclick();
+  const duration = card.getByRole('textbox', { name: 'Durée en mois' });
   await duration.fill('13');
   const save = card.getByRole('button', { name: 'Valider' });
   await save.click();
@@ -387,10 +395,24 @@ test('la durée et les détails dépliés se modifient sur place après contrôl
   await duration.fill('8');
   await save.click();
   await expect(card.locator('.contract-duration')).toHaveText('8 mois');
+  await expect(history).toHaveAccessibleName('Historique des modifications (1)');
+  await expect(history.locator('.contract-last-change')).toHaveText('Durée : 6 mois → 8 mois');
+  expect(await card.evaluate(row => row.offsetHeight)).toBe(height);
+  await history.click();
+  const dialog = page.getByRole('dialog', { name: 'Historique des modifications' });
+  await expect(dialog.getByRole('listitem')).toContainText('Durée : 6 mois → 8 mois');
+  await expect(dialog.locator('time')).toBeVisible();
+  await expect(dialog.getByText('Test', { exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(history).toBeFocused();
   await details.getByText('Delmas', { exact: true }).dblclick();
   await details.getByRole('textbox', { name: 'Adresse' }).fill('Delmas 33');
   await save.click();
   await expect(details.getByText('Delmas 33', { exact: true })).toBeVisible();
+  await expect(history).toHaveAccessibleName('Historique des modifications (2)');
+  await expect(history.locator('.contract-last-change')).toHaveText('Adresse : Delmas → Delmas 33');
+  await history.click();
+  await expect(dialog.getByRole('listitem')).toContainText(['Adresse : Delmas → Delmas 33', 'Durée : 6 mois → 8 mois']);
 });
 
 test('une saisie intacte se ferme au défilement ou en passant à autre chose', async ({ page }) => {
@@ -489,8 +511,144 @@ test('un lot scellé peut être filtré mais ne peut pas être changé depuis le
   await expect(page.getByRole('menuitem', { name: 'Changer de lot' })).toBeDisabled();
 });
 
+test('le menu de la carte permet de saisir un téléphone et de retrouver le numéro dans Identification', async ({ page }, info) => {
+  const card = await openCard(page);
+  const button = card.getByRole('button', { name: 'Actions autorisées' });
+  const menu = page.getByRole('menu', { name: 'Actions du contrat' });
+  const phone = menu.getByRole('menuitem', { name: 'Téléphone', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Téléphone · Marie Anne JEAN LOUIS' });
+  const field = dialog.getByRole('textbox', { name: 'Téléphone' });
+  const save = dialog.getByRole('button', { name: 'Enregistrer' });
+  await expect(card.locator('.lucide-phone, .lucide-camera')).toHaveCount(0);
+  await button.click();
+  await menu.getByRole('menuitem', { name: 'Afficher les informations' }).click();
+  const details = card.locator('.contracts-meta');
+  await expect(details.getByText('37000000', { exact: true })).toBeVisible();
+  const height = await card.evaluate(row => row.offsetHeight);
+  await button.click();
+  await expect(phone).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: info.outputPath('menu-telephone.png'), animations: 'disabled' });
+  await phone.click();
+  await expect(menu).toBeHidden();
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue('37000000');
+  await expect(save).toBeDisabled();
+  await field.clear();
+  await save.click();
+  await expect(dialog).toBeHidden();
+  await expect(button).toBeFocused();
+  await expect(details.locator('[data-contract-field="phone"]')).toHaveText('—');
+  expect(await card.evaluate(row => row.offsetHeight)).toBe(height);
+
+  const number = '+509 37 12 3456';
+  await button.press('Enter');
+  await phone.press('Enter');
+  await expect(field).toHaveValue('');
+  await field.fill(number);
+  await dialog.screenshot({ path: info.outputPath('telephone.png') });
+  await field.press('Enter');
+  await expect(dialog).toBeHidden();
+  await expect(details.getByText(number, { exact: true })).toBeVisible();
+  expect(await card.evaluate(row => row.offsetHeight)).toBe(height);
+  await page.reload();
+  await button.click();
+  await phone.click();
+  await expect(field).toHaveValue(number);
+  await field.fill('12345678');
+  await dialog.getByRole('button', { name: 'Annuler' }).click();
+  await expect(card.locator('.contract-step')).toHaveText('Saisie');
+  await expect(card.locator('.contract-numbers strong')).toHaveText(['123-456-789-0', '9876543210']);
+  await page.locator('.sidebar-nav a[href$="/identification"]').click();
+  await expect(page.getByText(number, { exact: true })).toBeVisible();
+});
+
+test('les informations permettent de modifier le téléphone et l’adresse sur place', async ({ page }, info) => {
+  const card = await openCard(page);
+  const menu = card.getByRole('button', { name: 'Actions autorisées' });
+  await menu.click();
+  await page.getByRole('menuitem', { name: 'Afficher les informations' }).click();
+  const details = card.locator('.contracts-meta');
+  const number = details.getByText('37000000', { exact: true });
+  const phone = details.getByRole('textbox', { name: 'Téléphone' });
+  const address = details.getByRole('textbox', { name: 'Adresse' });
+  await number.click();
+  await expect(phone).toHaveCount(0);
+  const before = await card.boundingBox();
+  await doubleClickAt(page, number, 3);
+  await checkCaret(phone, 3);
+  await expect(phone).toHaveValue('37000000');
+  await card.screenshot({ path: info.outputPath('telephone-carte.png'), animations: 'disabled' });
+  await phone.fill('38000000');
+  expect(await card.boundingBox()).toEqual(before);
+  await phone.press('Escape');
+  await expect(number).toBeVisible();
+
+  await number.dblclick();
+  await phone.fill(' 38123456 ');
+  await phone.press('Enter');
+  const saved = details.getByText('38123456', { exact: true });
+  await expect(saved).toBeVisible();
+  await expect(details.getByText('Delmas', { exact: true })).toBeVisible();
+  await details.getByText('Delmas', { exact: true }).dblclick();
+  await address.fill('Delmas 33');
+  await saved.click();
+  await expect(phone).toBeFocused();
+  await phone.fill('+509 37 12 3456');
+  await phone.press('Shift+Tab');
+  await expect(address).toHaveValue('Delmas 33');
+  await card.getByRole('button', { name: 'Valider' }).click();
+  await expect(details.getByText('Delmas 33', { exact: true })).toBeVisible();
+  await expect(details.getByText('+509 37 12 3456', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(details.getByText('Delmas 33', { exact: true })).toBeVisible();
+  await expect(details.getByText('+509 37 12 3456', { exact: true })).toBeVisible();
+  await menu.click();
+  await page.getByRole('menuitem', { name: 'Téléphone', exact: true }).click();
+  await expect(page.getByRole('dialog').getByRole('textbox', { name: 'Téléphone' })).toHaveValue('+509 37 12 3456');
+  await page.keyboard.press('Escape');
+  await details.getByText('+509 37 12 3456', { exact: true }).dblclick();
+  await phone.clear();
+  await card.getByRole('button', { name: 'Valider' }).click();
+  const emptyNumber = details.getByText('—', { exact: true });
+  await expect(emptyNumber).toBeVisible();
+  await expect(details.getByText('Delmas 33', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(emptyNumber).toBeVisible();
+  const emptyBox = await card.boundingBox();
+  await emptyNumber.dblclick();
+  await expect(phone).toBeFocused();
+  await expect(phone).toHaveValue('');
+  await phone.fill('37123456');
+  await phone.press('Escape');
+  await expect(emptyNumber).toBeVisible();
+  await emptyNumber.dblclick();
+  await phone.fill('37123456');
+  expect(await card.boundingBox()).toEqual(emptyBox);
+  const inputBox = (await phone.boundingBox())!;
+  const nextLabel = (await details.getByText('Saisie', { exact: true }).boundingBox())!;
+  expect(inputBox.x + inputBox.width).toBeLessThan(nextLabel.x);
+  await card.getByRole('button', { name: 'Valider' }).click();
+  await expect(details.getByText('37123456', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(details.getByText('37123456', { exact: true })).toBeVisible();
+});
+
+test('un agent peut consulter le téléphone sans accès au journal des modifications', async ({ page }) => {
+  const card = await openCard(page, 'agent');
+  await card.getByRole('button', { name: 'Actions autorisées' }).click();
+  await page.getByRole('menuitem', { name: 'Afficher les informations' }).click();
+  const details = card.locator('.contracts-meta');
+  await expect(details.getByText('37000000', { exact: true })).toBeVisible();
+  await card.locator('.contract-duration strong').dblclick();
+  await card.getByRole('textbox', { name: 'Durée en mois' }).fill('12');
+  await card.getByRole('button', { name: 'Valider' }).click();
+  await expect(card.locator('.contract-duration')).toHaveText('12 mois');
+  await expect(details.getByRole('button', { name: /Historique des modifications/ })).toHaveCount(0);
+});
+
 test('un lecteur ne peut pas ouvrir la saisie', async ({ page }) => {
   const card = await openCard(page, 'reader');
+  await expect(card.getByRole('button', { name: 'Actions autorisées' })).toHaveCount(0);
   await card.locator('.contracts-name').dblclick();
   await expect(card.getByRole('textbox')).toHaveCount(0);
   await card.locator('.contract-gender').dblclick();
@@ -513,6 +671,8 @@ test.describe('téléphone', () => {
     const card = await openCard(page);
     for (const viewport of [{ width: 390, height: 844 }, { width: 844, height: 390 }]) {
       await page.setViewportSize(viewport);
+      await expect(card.getByRole('button', { name: 'Actions autorisées' })).toHaveCount(0);
+      await expect(card.locator('.lucide-camera')).toBeVisible();
       const position = card.locator('.mobile-contract-post');
       await position.tap();
       await position.tap();
@@ -523,4 +683,159 @@ test.describe('téléphone', () => {
       await expect(card.getByRole('button', { name: 'Modifier le contrat', exact: true })).toHaveCount(0);
     }
   });
+});
+test('une seule validation pour plusieurs champs de la carte, y compris après rechargement', async ({ page }) => {
+  const card = await openCard(page);
+  const target = (field: string) => card.locator(`[data-contract-field="${field}"]`);
+  const box = await card.boundingBox();
+  const footer = await card.locator('.contracts-actions').boundingBox();
+  await target('firstName').dblclick();
+  const first = card.getByRole('textbox', { name: 'Prénom' });
+  await first.fill('Sarah');
+  await first.press('Tab');
+  const last = card.getByRole('textbox', { name: 'Nom', exact: true });
+  await expect(last).toBeFocused();
+  await last.fill('paul');
+  await expect(target('firstName')).toHaveText('Sarah');
+  await target('ninu').click();
+  await card.getByRole('textbox', { name: 'NINU' }).fill('1234567890');
+  await target('assignment').click();
+  await card.getByRole('textbox', { name: 'Affectation' }).fill('Direction du personnel');
+  await target('durationMonths').click();
+  await card.getByRole('textbox', { name: 'Durée en mois' }).fill('8');
+  await target('salaryNumber').click();
+  const salary = card.getByRole('textbox', { name: 'Salaire' });
+  await salary.fill('45 200,50');
+  expect(await card.boundingBox()).toEqual(box);
+  expect(await card.locator('.contracts-actions').boundingBox()).toEqual(footer);
+  await expect(card.getByRole('button', { name: 'Valider' })).toHaveCount(1);
+  await salary.press('Enter');
+  await expect(card.locator('.contracts-name')).toHaveText('Sarah PAUL');
+  await page.reload();
+  await expect(card.locator('.contracts-name')).toHaveText('Sarah PAUL');
+  await expect(target('ninu')).toHaveText('1234567890');
+  await expect(target('assignment')).toHaveText('Direction du personnel');
+  await expect(target('durationMonths')).toContainText('8 mois');
+  await expect(target('salaryNumber')).toHaveText('45,200.50');
+  await card.getByRole('button', { name: 'Actions autorisées' }).click();
+  await page.getByText('Afficher les informations', { exact: true }).click();
+  await card.getByRole('button', { name: 'Historique des modifications (1)' }).click();
+  const changes = page.getByRole('dialog').getByRole('listitem');
+  await expect(changes).toHaveCount(1);
+  for (const value of ['Sarah', 'PAUL', '1234567890', 'Direction du personnel', '8 mois']) {
+    await expect(changes).toContainText(value);
+  }
+});
+
+test('les corrections restent groupées après erreur et Annuler les abandonne ensemble', async ({ page }) => {
+  const card = await openCard(page);
+  await card.locator('[data-contract-field="firstName"]').dblclick();
+  await card.getByRole('textbox', { name: 'Prénom' }).fill('Louise');
+  await card.locator('[data-contract-field="salaryNumber"]').click();
+  await card.getByRole('textbox', { name: 'Salaire' }).fill('0');
+  await card.locator('[data-contract-field="assignment"]').click();
+  await card.getByRole('textbox', { name: 'Affectation' }).fill('Direction du personnel');
+  await card.getByRole('button', { name: 'Valider' }).click();
+  await expect(card.getByRole('alert')).toContainText('supérieur à zéro');
+  await expect(card.getByRole('textbox', { name: 'Salaire' })).toBeFocused();
+  await expect(card.locator('[data-contract-field="firstName"]')).toHaveText('Louise');
+  await expect(card.locator('[data-contract-field="assignment"]')).toHaveText('Direction du personnel');
+  await card.getByRole('button', { name: 'Annuler' }).click();
+  await expect(card.locator('.contracts-name')).toHaveText('Marie Anne JEAN LOUIS');
+  await expect(card.locator('[data-contract-field="assignment"]')).toHaveText('Direction sanitaire');
+  await expect(card.locator('[data-contract-field="salaryNumber"]')).toHaveText('35,000.00');
+  await page.reload();
+  await expect(card.locator('.contracts-name')).toHaveText('Marie Anne JEAN LOUIS');
+});
+
+test('le NINU reste accessible après effacement et un chiffre remplace le chiffre ciblé', async ({ page }) => {
+  const card = await openCard(page);
+  const value = card.locator('[data-contract-field="ninu"]');
+  const field = card.getByRole('textbox', { name: 'NINU' });
+  const before = await card.boundingBox();
+  await doubleClickAt(page, value, 4);
+  await page.keyboard.type('7');
+  await expect(field).toHaveValue('9876743210');
+  await field.clear();
+  await field.press('Enter');
+  await expect(value).toHaveText('—');
+  await value.dblclick();
+  await field.fill('5554443332');
+  expect(await card.boundingBox()).toEqual(before);
+  await field.press('Enter');
+  await expect(value).toHaveText('5554443332');
+});
+
+test('les suggestions d’adresse et la validation fonctionnent même après repli des détails', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('contribution_suggestions_db:workspace_default:addresses', JSON.stringify([
+      { id: 'a', label: 'Pétion-Ville', order: 0 }
+    ]));
+  });
+  const card = await openCard(page);
+  const toggle = async (label: string) => {
+    await card.getByRole('button', { name: 'Actions autorisées' }).click();
+    await page.getByText(label + ' les informations', { exact: true }).click();
+  };
+  await toggle('Afficher');
+  await card.locator('[data-contract-field="address"]').dblclick();
+  const address = card.getByRole('textbox', { name: 'Adresse' });
+  await address.fill('peti');
+  await page.getByRole('option', { name: /Pétion-Ville/ }).click();
+  await toggle('Masquer');
+  await expect(address).toHaveCount(0);
+  await card.getByRole('button', { name: 'Valider' }).click();
+  await expect(card.locator('.contract-inline-actions')).toHaveCount(0);
+  await toggle('Afficher');
+  await expect(card.locator('[data-contract-field="address"]')).toHaveText('Pétion-Ville');
+});
+
+test('le lot bloque dès le double-clic les champs interdits', async ({ page }) => {
+  const sealed = await openCard(page, 'admin', 'sealed');
+  await sealed.locator('[data-contract-field="position"]').dblclick();
+  await expect(sealed.getByRole('textbox')).toHaveCount(0);
+  await expect(page.getByRole('alert')).toContainText('lot scellé');
+});
+
+test('une durée imposée par le lot ne bloque pas les autres champs', async ({ page }) => {
+  const card = await openCard(page, 'admin', 'open');
+  await card.locator('[data-contract-field="durationMonths"]').dblclick();
+  await expect(card.getByRole('textbox')).toHaveCount(0);
+  await expect(page.getByRole('alert')).toContainText('durée');
+  await card.locator('[data-contract-field="position"]').dblclick();
+  await expect(card.getByRole('textbox', { name: 'Poste' })).toBeFocused();
+});
+
+test('les brouillons longs et les paliers conservent la taille initiale sur plusieurs largeurs', async ({ page }, info) => {
+  const card = await openGradedCard(page, 'AS');
+  for (const width of [1440, 1024, 820, 768]) {
+    await page.setViewportSize({ width, height: 900 });
+    const before = await card.boundingBox();
+    const footer = await card.locator('.contracts-actions').boundingBox();
+    const position = card.locator('[data-contract-field="position"]');
+    await position.dblclick();
+    const title = card.getByRole('textbox', { name: 'Poste' });
+    await title.fill('opéra');
+    await page.getByRole('option', { name: /informatique 2/ }).click();
+    expect((await title.boundingBox())!.width).toBeGreaterThan(90);
+    await card.locator('[data-contract-field="assignment"]').click();
+    await card.getByRole('textbox', { name: 'Affectation' }).fill('Direction de la coordination administrative du département du Sud');
+    await card.locator('[data-contract-field="firstName"]').click();
+    await card.getByRole('textbox', { name: 'Prénom' }).fill('Marie Anne Charlotte');
+    await card.locator('[data-contract-field="lastName"]').click();
+    await card.getByRole('textbox', { name: 'Nom', exact: true }).fill('JEAN LOUIS PIERRE');
+    await card.locator('[data-contract-field="gender"]').click();
+    await card.getByRole('combobox', { name: 'Sexe' }).selectOption('Homme');
+    await expect(position).toHaveText('Opérateur informatique 2');
+    await expect(card.locator('[data-contract-field="salaryNumber"]')).toHaveText('42,000.00');
+    expect(await card.boundingBox()).toEqual(before);
+    expect(await card.locator('.contracts-actions').boundingBox()).toEqual(footer);
+    const first = (await card.locator('[data-contract-field="firstName"]').boundingBox())!;
+    const last = (await card.locator('[data-contract-field="lastName"]').boundingBox())!;
+    expect(first.y + first.height <= last.y + 1 || first.x + first.width <= last.x + 1).toBe(true);
+    await card.screenshot({ path: info.outputPath('multi-' + width + '.png'), animations: 'disabled' });
+    await card.getByRole('button', { name: 'Annuler' }).click();
+    await expect(position).toHaveText('AS');
+    expect(await card.boundingBox()).toEqual(before);
+  }
 });

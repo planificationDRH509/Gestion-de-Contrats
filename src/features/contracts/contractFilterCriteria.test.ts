@@ -6,6 +6,8 @@ import { alertReasons, contractExtraMatcher, emptyExtraFilters, invertContractMa
 
 const refs = {
   restrictions: new Map([["123-456-789-0", ["Transfert", "Déjà nommé"]]]),
+  spelling: (field: string, value: string) => field === "position" && value === "Infirmiere" ? "Infirmière"
+    : field === "assignment" && value === "Hopital" ? "Hôpital" : undefined,
   grid: [{ id: "nurse", category: "Santé", jobType: "Technique", version: 1, notes: "", source: "", sourceRows: [],
     active: true, masculine: "Infirmier", feminine: "Infirmière", aliases: [], salaries: [35000, 40000] }] satisfies SalaryGridEntry[]
 };
@@ -75,5 +77,20 @@ describe("contract filter criteria", () => {
     expect(matches({ salaryMode: "outside" }, { salaryNumber: 38000 })).toBe(true);
     const filter = contractExtraMatcher({ ...emptyExtraFilters, salaryMode: "outside" }, { ...refs, grid: undefined });
     expect(filter({ position: "Infirmier", salaryNumber: 38000 } as Contract)).toBe(false);
+  });
+
+  it("matches out-of-grid salaries and spelling on either card field, separately or together", () => {
+    for (const anomaly of ["salary", "spelling", "any"] as const) {
+      expect(matches({ anomaly }, {})).toBe(false);
+      expect(matches({ anomaly }, { salaryNumber: 38000 })).toBe(anomaly !== "spelling");
+      expect(matches({ anomaly }, { assignment: "Hopital" })).toBe(anomaly !== "salary");
+      expect(matches({ anomaly }, { position: "Infirmiere" })).toBe(anomaly !== "salary");
+      expect(matches({ anomaly }, { assignment: "Hopital", salaryNumber: 38000 })).toBe(true);
+    }
+    expect(matches({ anomaly: "any", minimum: "40000" }, { salaryNumber: 38000 })).toBe(false);
+    expect(matches({ anomaly: "spelling", salaryMode: "outside" }, { assignment: "Hopital" })).toBe(false);
+    expect(matches({ anomaly: "spelling", salaryMode: "outside" }, { assignment: "Hopital", salaryNumber: 38000 })).toBe(true);
+    const noGrid = contractExtraMatcher({ ...emptyExtraFilters, anomaly: "any" }, { ...refs, grid: undefined });
+    expect(noGrid({ position: "Infirmière", assignment: "Hopital" } as Contract)).toBe(true);
   });
 });

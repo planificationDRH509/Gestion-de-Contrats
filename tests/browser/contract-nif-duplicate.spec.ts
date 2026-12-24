@@ -5,13 +5,13 @@ const nif = '123-456-789-0';
 const takenNif = '567-890-123-4';
 const entryUrl = 'http://127.0.0.1:5179/app/contrats/nouveau';
 
-async function openEntry(page: Page, mode: 'form' | 'sheet', withOther = false) {
+async function openEntry(page: Page, mode: 'form' | 'sheet', withOther = false, listed = true) {
   const workspaceId = 'workspace_default';
   const user = { id: 'editor', username: 'admin', name: 'Alice Pierre', role: 'admin', workspaceId, taskSessionToken: 'fixture' };
   const dates = { createdAt: '2026-10-01T12:00:00Z', updatedAt: '2026-10-01T12:00:00Z', createdBy: user.id };
   const person = { id: nif, nif, workspaceId, firstName: 'Marie', lastName: 'JEAN', gender: 'Femme',
     address: 'Delmas', ninu: '3216549870', ...dates };
-  const contract = { ...person, id: 'current', applicantId: nif, status: 'liste', position: 'Comptable',
+  const contract = { ...person, id: 'current', applicantId: nif, status: listed ? 'liste' : 'saisie', position: 'Comptable',
     assignment: 'Direction générale', salaryNumber: 35000, salaryText: 'TRENTE CINQ MILLE',
     auditHistory: { version: 2, createdAt: dates.createdAt, createdBy: { name: user.name },
       entries: [{ id: 'first-change', at: dates.createdAt, actor: { name: user.name }, action: 'modification', changes: [] }] },
@@ -24,7 +24,7 @@ async function openEntry(page: Page, mode: 'form' | 'sheet', withOther = false) 
   const lot = { workspaceId, id: 'lot', durationMonths: 6, members: [contract], visaNumber: 'V-34',
     version: 1, sealedAt: null, history: [], ...dates };
   const db = { applicants: [person], contracts: withOther ? [previous, contract, other] : [previous, contract], dossiers: [folder],
-    contractLists: [lot], cachedListWorkspaces: [workspaceId] };
+    contractLists: listed ? [lot] : [], cachedListWorkspaces: [workspaceId] };
   await page.route('**/*.supabase.co/**', route => route.abort('internetdisconnected'));
   await page.addInitScript(({ db, user, mode, minister }) => {
     Object.defineProperty(navigator, 'onLine', { get: () => false });
@@ -49,7 +49,7 @@ async function readContracts(page: Page) {
       rows: contracts.map(({ id, salaryNumber, assignment, status, dossierId, durationMonths, nif }) =>
         ({ id, salaryNumber, assignment, status, dossierId, durationMonths, nif })),
       history: contracts.find(item => item.id === 'current')?.auditHistory?.entries.map(entry => entry.id),
-      members: contractLists[0].members.map(member => member.id)
+      members: contractLists[0]?.members.map(member => member.id) ?? []
     };
   });
 }
@@ -324,6 +324,36 @@ for (const mode of ['form', 'sheet'] as const) {
   });
 }
 
+test('quick print, edit and reprint change only the selected contract’s step', async ({ page }) => {
+  const actions = await openEntry(page, 'form', false, false);
+  await page.evaluate(() => {
+    window.print = () => { window.dispatchEvent(new Event('afterprint')); };
+  });
+  const field = (name: string) => page.locator('.contract-quick-form [name="' + name + '"]');
+  const print = actions.getByRole('button', { name: 'Imprimer', exact: true });
+  await field('nif').fill(nif);
+  await expect(actions).toContainText('Saisie');
+  await print.click();
+  await expect(actions).toContainText('Imprimé');
+  await actions.getByText('Modifier l’existant').click();
+  await field('salaryNumber').fill('45000');
+  await actions.getByText('Enregistrer les modifications').click();
+  await expect(field('nif')).toHaveValue('');
+  await field('nif').fill(nif);
+  await expect(actions).toContainText('Correction');
+  await print.click();
+  await expect(actions).toContainText('Imprimé');
+  const undo = actions.getByRole('button', { name: 'Annuler le changement d’étape' });
+  await undo.click();
+  await expect(actions).toContainText('Correction');
+  await expect(undo).toHaveCount(0);
+  await print.click();
+  await expect(actions).toContainText('Imprimé');
+  expect((await readContracts(page)).rows).toMatchObject([
+    { id: 'previous', status: 'saisie' }, { id: 'current', status: 'imprime', salaryNumber: 45000 }
+  ]);
+});
+
 for (const mode of ['form', 'sheet'] as const) {
   test(mode + ' prints only the saved contract for the selected year without leaving entry', async ({ page }) => {
     const actions = await openEntry(page, mode);
@@ -364,8 +394,8 @@ for (const mode of ['form', 'sheet'] as const) {
     await page.emulateMedia({ media: 'screen' });
     await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
     await expect(page.locator('.contract-document')).toHaveCount(0);
-    expect(questions).toEqual(['confirm Passer ce contrat à l’étape « Imprimé » ?']);
-    await expect(page.getByRole('button', { name: 'Revenir à l’impression' })).toBeVisible();
+    expect(questions).toEqual([]);
+    await expect(page.getByRole('button', { name: 'Revenir à l’impression' })).toHaveCount(0);
     await expect(page.locator('.print-status-notice')).toHaveCount(0);
     await expect(print).toBeEnabled();
     await expect(field('nif', 0)).toHaveValue(nif);

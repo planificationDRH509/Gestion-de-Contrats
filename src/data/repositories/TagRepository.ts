@@ -1,5 +1,7 @@
 import { Tag } from "../types";
 
+export const POST_IT_MAX_LENGTH = 15;
+
 export type CreateTagInput = {
   workspaceId: string;
   name: string;

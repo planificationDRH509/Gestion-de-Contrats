@@ -1,3 +1,4 @@
+import { normalizePrintStatus } from "../../data/contractPrintStatus";
 import { useSupabaseRestriction } from "../../data/supabase/serviceRestriction";
 import { useSessionState } from "../../lib/navigationState";
 import { useIsMobileViewport } from "../../lib/useIsMobileViewport";
@@ -175,7 +176,8 @@ export function StatisticsPage() {
   const [filterType, setFilterType] = useSessionState<FilterType>("StatisticsPage.filterType", 'all');
   const [startDate, setStartDate] = useSessionState("StatisticsPage.startDate", () => statisticsDay(new Date()));
   const [endDate, setEndDate] = useSessionState("StatisticsPage.endDate", () => statisticsDay(new Date()));
-  const [statusFilter, setStatusFilter] = useSessionState<string>("StatisticsPage.statusFilter", 'all');
+  const [storedStatus, setStatusFilter] = useSessionState<string>("StatisticsPage.statusFilter", 'all');
+  const statusFilter = normalizePrintStatus(storedStatus);
   const [selectedAssignments, setSelectedAssignments] = useSessionState<string[]>("StatisticsPage.selectedAssignments", []);
   const [selectedPositions, setSelectedPositions] = useSessionState<string[]>("StatisticsPage.selectedPositions", []);
   const [selectedDepartments, setSelectedDepartments] = useSessionState<string[]>("StatisticsPage.selectedDepartments", []);
@@ -286,7 +288,6 @@ export function StatisticsPage() {
     saisie: "Saisie",
     liste: "En lot",
     correction: "Correction",
-    impression_partiel: "Impr. partiel",
     imprime: "Imprimé",
     signe: "Signé",
     transfere: "Transféré",

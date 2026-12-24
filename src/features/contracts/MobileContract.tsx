@@ -11,12 +11,15 @@ import { PersonAttachmentsDialog } from "../attachments/PersonAttachmentsDialog"
 import { useAuth } from "../auth/auth";
 import { salaryOutsideGrid, type SalaryGridEntry } from "../salary-grid/salaryGrid";
 import { statusBadges } from "./ContractCardSummary";
+import { CardLabel } from "../spelling/CardLabel";
+import type { CardSpelling } from "../spelling/localSpelling";
 import { contractMandateWarning } from "./ContractMandateAlert";
 import { normalizeNif } from "./contractImport";
 import { TagBadge } from "./TagBadge";
 
 type Props = {
   contract: Contract;
+  spelling: CardSpelling;
   roadmap?: React.ReactNode;
   list?: {
     grid?: SalaryGridEntry[];
@@ -32,7 +35,7 @@ type Props = {
   };
 };
 
-export function MobileContract({ contract, list, roadmap }: Props) {
+export function MobileContract({ contract, spelling, list, roadmap }: Props) {
   const { can, isLocked } = useAuth();
   const [expanded, setExpanded] = useState(false);
   const [attachments, setAttachments] = useState(false);
@@ -51,9 +54,9 @@ export function MobileContract({ contract, list, roadmap }: Props) {
       aria-controls={expanded ? detailId : undefined} onClick={() => setExpanded(!expanded)}>
       <span className="mobile-contract-title">
         <strong className="contracts-name">{name}</strong>
-        <span className={`badge contract-step ${step?.className ?? ""}`}>{step?.searchLabel ?? step?.label ?? contract.status}</span>
+        <span className={`badge contract-step ${step?.className ?? ""}`}>{step?.label ?? contract.status}</span>
       </span>
-      <span className="mobile-contract-post">{contract.position}</span>
+      <span className="mobile-contract-post"><CardLabel value={contract.position} correction={spelling("position", contract.position)} /></span>
       <span className="mobile-contract-numbers">
         <span>{nif ? "NIF " + nif : contract.ninu ? "NINU " + contract.ninu : ""}</span>
         <b className={outsideGrid ? "outside-grid" : undefined}><span data-contract-field="salaryNumber">{formatCurrency(contract.salaryNumber)}</span> HTG</b>
@@ -69,7 +72,8 @@ export function MobileContract({ contract, list, roadmap }: Props) {
     {roadmap && <div className="mobile-roadmap-control">{roadmap}</div>}
     {expanded && <div className="mobile-contract-detail" id={detailId}>
       <dl>
-        {contract.assignment && <><dt>Affectation</dt><dd>{contract.assignment}</dd></>}
+        {contract.assignment && <><dt>Affectation</dt><dd><CardLabel value={contract.assignment}
+          correction={spelling("assignment", contract.assignment)} /></dd></>}
         <dt>Durée</dt><dd>{contract.durationMonths} mois · {year}</dd>
         {nif && contract.ninu && <><dt>NINU</dt><dd>{contract.ninu}</dd></>}
         {contract.gender && <><dt>Sexe</dt><dd>{contract.gender}</dd></>}

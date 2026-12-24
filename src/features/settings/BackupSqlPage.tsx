@@ -92,7 +92,7 @@ export function BackupSqlPage() {
           <div style={{ fontWeight: 700, color: "var(--ink)" }}>Contenu de l'export</div>
           <div className="helper-text">
             {remote
-              ? "Fiches d’identification, contrats, dossiers, lots, hashtags, impressions et référentiels."
+              ? "Fiches d’identification, contrats, dossiers, lots, Post-it, impressions et référentiels."
               : "Le fichier inclut la structure SQL et les données des tables locales (`identification`, `contrat`, `dossiers`, etc.)."}
           </div>
           <div className="helper-text">

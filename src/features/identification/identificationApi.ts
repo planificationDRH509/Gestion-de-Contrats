@@ -1,11 +1,33 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Applicant, Gender } from "../../data/types";
+import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Applicant, Contract, Gender } from "../../data/types";
 import { getDataProvider } from "../../data/dataProvider";
 import { readCachedApplicants } from "../../data/local/localApplicantRepository";
 import { hasWorkspaceOfflineCache } from "../../data/local/offlineStore";
 
 const provider = getDataProvider();
 const usesSupabase = (import.meta.env.VITE_DATA_PROVIDER ?? "local") === "supabase";
+
+export async function getContractApplicant(workspaceId: string, id?: string | null) {
+  const applicant = id && await provider.applicants.getById(id);
+  return applicant && applicant.workspaceId === workspaceId && !applicant.deletedAt ? applicant : null;
+}
+
+export type ContractPhone = Pick<Applicant, "id" | "nif" | "ninu" | "phone" | "updatedAt">;
+
+export function contractPhoneQuery({ workspaceId, applicantId, nif }: Contract) {
+  const id = applicantId || nif;
+  return queryOptions({
+    queryKey: ["identification", workspaceId, "contract-phone", id],
+    queryFn: async (): Promise<ContractPhone | null> => {
+      const person = await getContractApplicant(workspaceId, id);
+      if (!person) return null;
+      return { id: person.id, nif: person.nif, ninu: person.ninu, phone: person.phone, updatedAt: person.updatedAt };
+    },
+    networkMode: "always",
+    staleTime: 0,
+    retry: false
+  });
+}
 
 function mapApplicant(applicant: Applicant): IdentificationRow {
   return {
@@ -56,7 +78,7 @@ export interface CreateIdentificationInput {
 }
 
 export interface UpdateIdentificationInput {
-  expectedIdentity?: Pick<Applicant, "nif" | "ninu">;
+  expectedIdentity?: Pick<Applicant, "nif" | "ninu" | "phone">;
   oldNif: string; // Used to locate the row
   workspaceId: string;
   nif?: string;   // New NIF value
@@ -135,6 +157,10 @@ export function useUpdateIdentification() {
       if (input.expectedIdentity && (current.workspaceId !== input.workspaceId || current.deletedAt ||
         (current.nif ?? null) !== (input.expectedIdentity.nif ?? null) || (current.ninu ?? null) !== (input.expectedIdentity.ninu ?? null))) {
         throw new Error("La fiche a changé. Vérifiez les identifiants avant de reprendre.");
+      }
+      if (input.expectedIdentity && "phone" in input.expectedIdentity &&
+        (current.phone ?? null) !== (input.expectedIdentity.phone ?? null)) {
+        throw new Error("Le numéro a changé. Rouvrez la fiche pour le vérifier.");
       }
       return mapApplicant(await provider.applicants.upsert({
         id: input.oldNif,

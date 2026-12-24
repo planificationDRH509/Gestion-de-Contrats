@@ -82,6 +82,7 @@ type ContractListPayload = {
   dateFilterStart?: string;
   dateFilterEnd?: string;
   tagId?: string;
+  tagIds?: string[];
   assignments?: string[];
   positions?: string[];
   durations?: number[];
@@ -158,7 +159,6 @@ const ALLOWED_STATUSES = new Set([
   "saisie",
   "liste",
   "correction",
-  "impression_partiel",
   "imprime",
   "signe",
   "transfere",
@@ -869,7 +869,7 @@ function getDb(): DatabaseSync {
       workspace_id TEXT NOT NULL,
       dossier_id TEXT,
       status TEXT NOT NULL DEFAULT 'draft'
-        CHECK (status IN ('draft','final','saisie','liste','correction','impression_partiel','imprime','signe','transfere','classe')),
+        CHECK (status IN ('draft','final','saisie','liste','correction','imprime','signe','transfere','classe')),
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
       deleted_at TEXT,
@@ -1131,6 +1131,7 @@ function getDb(): DatabaseSync {
   initializeMinisters(db);
   initializeDrafts(db);
   initializeContractLists(db);
+  db.exec("UPDATE contrat SET status = 'imprime' WHERE status = 'impression_partiel'");
   db.exec(`CREATE TABLE IF NOT EXISTS private_lot_magnets (
     owner_id TEXT NOT NULL, workspace_id TEXT NOT NULL REFERENCES workspaces(id),
     fiscal_year TEXT NOT NULL, revision TEXT NOT NULL, document TEXT NOT NULL,
@@ -1497,6 +1498,65 @@ async function handleRestrictions(req: IncomingMessage, res: ServerResponse, db:
   throw new HttpError(405, "Méthode non autorisée.");
 }
 
+// A card may change the person and the contract together. This runs in the
+// same transaction as the contract PATCH, including any linked printed rows.
+function saveCardIdentity(db: DatabaseSync, body: RawRecord, current: RawRecord, operator: AuditActor, at: string) {
+  const next = body.cardIdentity as RawRecord;
+  const expected = body.expectedIdentity as RawRecord;
+  const workspace = asString(current.workspace_id);
+  const oldNif = asString(current.nif);
+  const row = db.prepare("SELECT * FROM identification WHERE nif=? AND workspace_id=? AND deleted_at IS NULL")
+    .get(oldNif, workspace);
+  if (!row || !expected || workspace !== body.workspaceId || workspace !== next.workspaceId ||
+      oldNif !== next.id || next.nif !== body.nif) throw new HttpError(409, "La fiche d’identification a changé.");
+  const before = mapApplicant(row);
+  if (next.phone !== undefined && next.expectedUpdatedAt !== before.updatedAt) {
+    throw new HttpError(409, "La fiche d’identification a changé.");
+  }
+  const phone = next.phone === undefined ? before.phone : asNullableString(next.phone);
+  const fields = ["firstName", "lastName", "gender", "nif", "ninu", "address"] as const;
+  const changes: AuditChange[] = [];
+  for (const field of fields) {
+    if ((expected[field] ?? null) !== before[field]) throw new HttpError(409, "La fiche d’identification a changé.");
+    const value = asNullableString(next[field]);
+    if (!value && field !== "ninu") throw new HttpError(400, "Identité incomplète.");
+    if (value !== before[field]) changes.push({ field, previousValue: before[field], newValue: value });
+  }
+  if (next.gender !== "Homme" && next.gender !== "Femme") throw new HttpError(400, "Le sexe est invalide.");
+  const nif = asString(next.nif);
+  const ninu = asNullableString(next.ninu);
+  if (db.prepare("SELECT 1 FROM identification WHERE nif<>? AND (nif=? OR ninu=?)").get(oldNif, nif, ninu)) {
+    throw new HttpError(409, "Ce NIF ou ce NINU appartient déjà à une autre personne.");
+  }
+  db.prepare(`UPDATE identification SET nif=?, ninu=?, prenom=?, nom=?, sexe=?, adresse=?, telephone=?, updated_at=?
+    WHERE nif=? AND workspace_id=?`).run(nif, ninu, asString(next.firstName), asString(next.lastName),
+      next.gender, asString(next.address), phone, at, oldNif, workspace);
+
+  const titles = Array.isArray(body.linkedTitles) ? body.linkedTitles as RawRecord[] : [];
+  const linked = db.prepare(`SELECT id_contrat, titre, status, historique_saisie FROM contrat
+    WHERE workspace_id=? AND nif=? AND id_contrat<>? AND deleted_at IS NULL`).all(workspace, nif, asString(current.id_contrat));
+  for (const other of linked) {
+    const delta = [...changes];
+    let title = asString(other.titre);
+    if (before.gender !== next.gender) {
+      const match = titles.find(candidate => candidate.id === other.id_contrat);
+      if (!match || match.previous !== title || !asString(match.position).trim()) {
+        throw new HttpError(409, "Un contrat lié a changé. Actualisez la carte.");
+      }
+      title = asString(match.position);
+      if (title !== other.titre) delta.push({ field: "position", previousValue: asString(other.titre), newValue: title });
+    }
+    const status = other.status === "imprime" && delta.length ? "correction" : asString(other.status);
+    if (status !== other.status) delta.push({ field: "status", previousValue: asString(other.status), newValue: status });
+    if (status === other.status && title === other.titre) continue;
+    const history = parseHistory(asNullableString(other.historique_saisie));
+    appendHistoryEntry(history, operator, "modification", delta, at);
+    db.prepare("UPDATE contrat SET titre=?, status=?, historique_saisie=?, updated_at=? WHERE id_contrat=?")
+      .run(title, status, JSON.stringify(history), at, other.id_contrat);
+  }
+  return changes;
+}
+
 async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
   const db = getDb();
   const method = (req.method ?? "GET").toUpperCase();
@@ -1609,7 +1669,7 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
     const color = asString(body.color).trim() || tagColor(name);
 
     if (!workspaceId || !name) {
-      throw new HttpError(400, "workspaceId et nom du hashtag sont obligatoires.");
+      throw new HttpError(400, "workspaceId et nom du Post-it sont obligatoires.");
     }
 
     const existing = db
@@ -1694,7 +1754,7 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
       `)
       .get({ tag_id: tagId, workspace_id: workspaceId }) as RawRecord | undefined;
     if (!contract || !tag) {
-      throw new HttpError(404, "Contrat ou hashtag introuvable.");
+      throw new HttpError(404, "Contrat ou Post-it introuvable.");
     }
 
     db.prepare(`
@@ -2417,8 +2477,9 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
       items = items.filter((item) => item.dossierId != null && dossierIds.has(item.dossierId));
     }
 
-    if (payload.tagId) {
-      items = items.filter((item) => item.tags.some((tag) => tag.id === payload.tagId));
+    const tagIds = new Set(payload.tagId ? [payload.tagId] : payload.tagIds);
+    if (tagIds.size) {
+      items = items.filter((item) => item.tags.some((tag) => tagIds.has(tag.id)));
     }
 
     if (payload.assignments && payload.assignments.length > 0) {
@@ -2807,6 +2868,7 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
     const statement = db.prepare(`
       UPDATE contrat
       SET duree_contrat = :duree_contrat,
+          status = :status,
           historique_saisie = :historique_saisie,
           updated_at = :updated_at
       WHERE id_contrat = :id_contrat
@@ -2817,7 +2879,7 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
     let updatedCount = 0;
     for (const contractId of contractIds) {
       const current = db.prepare(`
-        SELECT duree_contrat, historique_saisie
+        SELECT duree_contrat, status, historique_saisie
         FROM contrat
         WHERE id_contrat = :id_contrat
           AND workspace_id = :workspace_id
@@ -2830,13 +2892,17 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
       const previousDuration = asInteger(current.duree_contrat, 12);
       if (previousDuration === durationMonths) continue;
       const history = parseHistory(asNullableString(current.historique_saisie));
-      appendHistoryEntry(history, operator, "duration", [{
+      const changes: AuditChange[] = [{
         field: "durationMonths",
         previousValue: previousDuration,
         newValue: durationMonths
-      }], timestamp);
+      }];
+      const status = current.status === "imprime" ? "correction" : asString(current.status);
+      if (status !== current.status) changes.push({ field: "status", previousValue: "imprime", newValue: status });
+      appendHistoryEntry(history, operator, "duration", changes, timestamp);
       const result = statement.run({
         duree_contrat: durationMonths,
+        status,
         historique_saisie: JSON.stringify(history),
         updated_at: timestamp,
         id_contrat: contractId,
@@ -3028,13 +3094,13 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
           AND deleted_at IS NULL
         LIMIT 1
       `)
-      .get({ nif: nextNif }) as RawRecord | undefined;
+      .get({ nif: body.cardIdentity ? asString(current.nif) : nextNif }) as RawRecord | undefined;
 
     if (!linkedIdentification) {
       throw new HttpError(400, "Aucune fiche identification trouvée pour ce NIF.");
     }
 
-    const nextStatus =
+    let nextStatus =
       body.status !== undefined ? asString(body.status) : asString(current.status);
     if (!ALLOWED_STATUSES.has(nextStatus)) {
       throw new HttpError(400, "Statut de contrat invalide.");
@@ -3092,68 +3158,82 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
     addChange("identifierAlerts", describeIdentifierAlerts(previousIdentifiers), describeIdentifierAlerts(nextIdentifiers));
     addChange("documentAlerts", describeDocumentAlerts(previousAlerts), describeDocumentAlerts(nextAlerts));
     addChange("createdAt", asString(current.created_at), nextCreatedAt);
-    addChange("nif", asString(current.nif), nextNif);
-    addChange("status", asString(current.status), nextStatus);
+    if (!body.cardIdentity) addChange("nif", asString(current.nif), nextNif);
     addChange("durationMonths", asInteger(current.duree_contrat, 12), nextDuration);
     addChange("salaryNumber", asNumber(current.salaire_en_chiffre, 0), nextSalaryNumber);
     addChange("position", asString(current.titre), nextTitle);
     addChange("assignment", asString(current.lieu_affectation), nextAssignment);
-    addChange(
-      "dossierId",
-      asNullableString(current.dossier_id),
-      nextDossierId
-    );
-    addChange(
-      "commentaire",
-      asNullableString(current.commentaire),
-      nextComment
-    );
-    const action =
-      changes.length === 1 && changes[0].field === "status"
-        ? "status"
-        : changes.length === 1 && changes[0].field === "dossierId"
-          ? "dossier"
-          : changes.length === 1 && changes[0].field === "durationMonths"
-            ? "duration"
-            : changes.length === 1 && changes[0].field === "commentaire"
-              ? "comment"
-              : "modification";
-    appendHistoryEntry(history, operator, action, changes, timestamp);
+    const nextFiscalYear = body.annee_fiscale !== undefined ? asNullableString(body.annee_fiscale) : asNullableString(current.annee_fiscale);
+    if (body.cardIdentity) db.exec("BEGIN IMMEDIATE");
+    try {
+      if (body.cardIdentity) changes.push(...saveCardIdentity(db, body, current, operator, timestamp));
+      if (current.status === "imprime" && (nextFiscalYear !== asNullableString(current.annee_fiscale) ||
+          changes.some(change => change.field !== "identifierAlerts" && change.field !== "documentAlerts"))) {
+        nextStatus = "correction";
+      }
+      addChange("status", asString(current.status), nextStatus);
+      addChange(
+        "dossierId",
+        asNullableString(current.dossier_id),
+        nextDossierId
+      );
+      addChange(
+        "commentaire",
+        asNullableString(current.commentaire),
+        nextComment
+      );
+      const action =
+        changes.length === 1 && changes[0].field === "status"
+          ? "status"
+          : changes.length === 1 && changes[0].field === "dossierId"
+            ? "dossier"
+            : changes.length === 1 && changes[0].field === "durationMonths"
+              ? "duration"
+              : changes.length === 1 && changes[0].field === "commentaire"
+                ? "comment"
+                : "modification";
+      appendHistoryEntry(history, operator, action, changes, timestamp);
 
-    db.prepare(`
-      UPDATE contrat
-      SET nif = :nif,
-          duree_contrat = :duree_contrat,
-          salaire_en_chiffre = :salaire_en_chiffre,
-          titre = :titre,
-          lieu_affectation = :lieu_affectation,
-          historique_saisie = :historique_saisie,
-          identifier_alerts = :identifier_alerts,
-          document_alerts = :document_alerts,
-          commentaire = :commentaire,
-          dossier_id = :dossier_id,
-          status = :status,
-          annee_fiscale = :annee_fiscale,
-          created_at = :created_at,
-          updated_at = :updated_at
-      WHERE id_contrat = :id_contrat
-    `).run({
-      id_contrat: id,
-      nif: nextNif,
-      duree_contrat: nextDuration,
-      salaire_en_chiffre: nextSalaryNumber,
-      titre: nextTitle,
-      lieu_affectation: nextAssignment,
-      historique_saisie: JSON.stringify(history),
-      identifier_alerts: JSON.stringify(nextIdentifiers),
-      document_alerts: JSON.stringify(nextAlerts),
-      commentaire: nextComment,
-      dossier_id: nextDossierId,
-      status: nextStatus,
-      annee_fiscale: body.annee_fiscale !== undefined ? asNullableString(body.annee_fiscale) : asNullableString(current.annee_fiscale),
-      created_at: nextCreatedAt,
-      updated_at: timestamp
-    });
+      db.prepare(`
+        UPDATE contrat
+        SET nif = :nif,
+            duree_contrat = :duree_contrat,
+            salaire_en_chiffre = :salaire_en_chiffre,
+            titre = :titre,
+            lieu_affectation = :lieu_affectation,
+            historique_saisie = :historique_saisie,
+            identifier_alerts = :identifier_alerts,
+            document_alerts = :document_alerts,
+            commentaire = :commentaire,
+            dossier_id = :dossier_id,
+            status = :status,
+            annee_fiscale = :annee_fiscale,
+            created_at = :created_at,
+            updated_at = :updated_at
+        WHERE id_contrat = :id_contrat
+      `).run({
+        id_contrat: id,
+        nif: nextNif,
+        duree_contrat: nextDuration,
+        salaire_en_chiffre: nextSalaryNumber,
+        titre: nextTitle,
+        lieu_affectation: nextAssignment,
+        historique_saisie: JSON.stringify(history),
+        identifier_alerts: JSON.stringify(nextIdentifiers),
+        document_alerts: JSON.stringify(nextAlerts),
+        commentaire: nextComment,
+        dossier_id: nextDossierId,
+        status: nextStatus,
+        annee_fiscale: nextFiscalYear,
+        created_at: nextCreatedAt,
+        updated_at: timestamp
+      });
+
+      if (body.cardIdentity) db.exec("COMMIT");
+    } catch (error) {
+      if (body.cardIdentity) db.exec("ROLLBACK");
+      throw error;
+    }
 
     const updatedRow = db
       .prepare(`

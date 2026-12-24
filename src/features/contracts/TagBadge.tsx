@@ -1,39 +1,26 @@
-import { Tag } from './tagsApi';
-import { Hash, X } from 'lucide-react';
+import type { CSSProperties } from 'react';
+import { X } from 'lucide-react';
+import { POST_IT_MAX_LENGTH } from '../../data/repositories/TagRepository';
+import type { Tag } from './tagsApi';
 
 interface TagBadgeProps {
   tag: Tag;
   onFilter?: (tagId: string) => void;
   onRemove?: (tagId: string) => void;
   disabled?: boolean;
-  className?: string;
   showTooltip?: boolean;
 }
 
-export function TagBadge({ tag, onFilter, onRemove, disabled, className = '', showTooltip = true }: TagBadgeProps) {
+export function TagBadge({ tag, onFilter, onRemove, disabled, showTooltip = true }: TagBadgeProps) {
   return (
-    <span
-      className={`badge ${className}`}
-      style={{
-        backgroundColor: `color-mix(in srgb, ${tag.color} 20%, transparent)`,
-        color: tag.color,
-        borderColor: `color-mix(in srgb, ${tag.color} 40%, transparent)`,
-        fontSize: "11px",
-        padding: "2px 8px",
-        fontWeight: 500,
-        lineHeight: "1",
-        display: "inline-flex",
-        alignItems: "center",
-        gap: "4px"
-      }}
-    >
-      <Hash size={14} aria-hidden="true" />
+    <span className="post-it" data-long={tag.name.length > POST_IT_MAX_LENGTH || undefined}
+      style={{ '--paper-color': tag.color } as CSSProperties}>
       {onFilter ? (
-        <button type="button" className="hashtag-filter" aria-label={`Filtrer par hashtag ${tag.name}`}
+        <button type="button" className="post-it-filter" aria-label={`Filtrer par Post-it ${tag.name}`}
           onClick={() => onFilter(tag.id)}>
           {tag.name}
         </button>
-      ) : tag.name}
+      ) : <span>{tag.name}</span>}
       {onRemove && (
         <button
           type="button"
@@ -43,12 +30,11 @@ export function TagBadge({ tag, onFilter, onRemove, disabled, className = '', sh
             e.stopPropagation();
             onRemove(tag.id);
           }}
-          className="hashtag-remove hover:bg-black/10 rounded-full p-0.5 transition-colors focus:outline-none"
+          className="post-it-remove"
           aria-label={`Retirer ${tag.name}`}
           title={showTooltip ? `Retirer ${tag.name}` : undefined}
-          style={{ display: "flex", alignItems: "center", justifyContent: "center" }}
         >
-          <X className="w-3 h-3" aria-hidden="true" />
+          <X size={14} aria-hidden="true" />
         </button>
       )}
     </span>

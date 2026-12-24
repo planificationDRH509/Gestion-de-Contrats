@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../auth/auth";
 import { getDataProvider } from "../../data/dataProvider";
 import { Tag } from "../../data/types";
+import { POST_IT_MAX_LENGTH } from "../../data/repositories/TagRepository";
 import { readCachedTags } from "../../data/local/localTagRepository";
 import { hasWorkspaceOfflineCache } from "../../data/local/offlineStore";
 
@@ -32,8 +33,12 @@ export function useCreateTag() {
   const queryClient = useQueryClient();
   return useMutation({
     networkMode: "always",
-    mutationFn: ({ workspaceId, name, color }: { workspaceId: string; name: string; color?: string }) =>
-      provider.tags.create({ workspaceId, name, color, createdBy: user?.id }),
+    mutationFn: async ({ workspaceId, name, color }: { workspaceId: string; name: string; color?: string }) => {
+      if (name.length > POST_IT_MAX_LENGTH) {
+        throw new Error(`Le nom du Post-it est limité à ${POST_IT_MAX_LENGTH} caractères.`);
+      }
+      return provider.tags.create({ workspaceId, name, color, createdBy: user?.id });
+    },
     onSuccess: (tag) => {
       queryClient.invalidateQueries({ queryKey: ["tags", tag.workspaceId] });
     },

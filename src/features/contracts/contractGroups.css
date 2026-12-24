@@ -1,0 +1,155 @@
+.contract-groups,
+.contract-group {
+  min-width: 0;
+  gap: inherit;
+}
+
+.contract-group {
+  display: grid;
+  scroll-margin-top: calc(var(--contract-group-top, 0px) - 1px);
+}
+
+/* Keep the gap inside the section so the next heading pushes this one away. */
+.app-shell:not(.mobile-reader) .contract-group:not(:last-child) { padding-bottom: 12px; }
+.contract-group :is(.contracts-row, .contracts-row :focus) {
+  scroll-margin-top: calc(var(--contract-group-top, 0px) + 44px);
+}
+
+.contract-group-heading {
+  position: sticky;
+  top: var(--contract-group-top, 0px);
+  z-index: 10;
+  container-type: scroll-state;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  font: 600 12.5px/1.25 var(--font-body);
+  letter-spacing: -.015em;
+  color: var(--ink);
+}
+
+.contract-group-heading::before,
+.contract-group-heading::after {
+  content: "";
+  height: 1px;
+  flex: 1;
+  background: linear-gradient(to right, transparent, var(--border) 36%, var(--border-strong));
+}
+.contract-group-heading::after { transform: scaleX(-1); }
+
+.app-shell:not(.mobile-reader) .contract-group-heading {
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  pointer-events: none;
+}
+
+.contract-group-heading button,
+.contract-group-overlay button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.contract-group-heading button {
+  pointer-events: auto;
+  position: relative;
+  isolation: isolate;
+  min-width: 60px;
+  padding: 0 10px 0 14px;
+  border-radius: 99px;
+}
+
+/* The visible capsule stays small even on touch screens. */
+.contract-group-heading button::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 50% 0 auto;
+  height: 28px;
+  transform: translateY(-50%);
+  border-radius: inherit;
+  background: var(--panel-muted);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.contract-group-heading svg { opacity: .72; }
+.contract-group-heading [aria-expanded="true"] svg { transform: rotate(-90deg); }
+.contract-group-heading button:is(:focus-visible, [aria-expanded="true"]) { color: var(--bg); }
+.contract-group-heading button:is(:focus-visible, [aria-expanded="true"])::before {
+  background: var(--ink);
+  box-shadow: 0 2px 6px #0002;
+}
+
+@container scroll-state(stuck: top) {
+  .app-shell:not(.mobile-reader) .contract-group-heading::before,
+  .app-shell:not(.mobile-reader) .contract-group-heading::after { opacity: 0; }
+  .contract-group-heading button { color: var(--bg); }
+  .contract-group-heading button::before {
+    background: var(--ink);
+    box-shadow: 0 2px 6px #0002;
+  }
+}
+
+.floating-overlay.contract-group-overlay {
+  padding: 5px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--panel);
+  color: var(--ink);
+  font: 500 13px/1.25 var(--font-body);
+  box-shadow: 0 4px 8px #00000008, 0 12px 32px #0000001c;
+  overscroll-behavior: contain;
+}
+.contract-group-overlay [role="menu"] { display: flex; gap: 2px; }
+.contract-group-overlay [aria-orientation="vertical"] { flex-direction: column; }
+.contract-group-overlay [aria-orientation="horizontal"] button { min-width: 36px; font-weight: 600; }
+.contract-group-overlay [aria-orientation="vertical"] button { justify-content: space-between; gap: 22px; }
+.contract-group-overlay button { outline-offset: -2px; }
+.contract-group-overlay button svg { color: var(--ink-muted); }
+.contract-group-overlay button:is(:hover, :focus-visible) { background: var(--panel-muted); }
+.contract-group-overlay button[aria-current] {
+  background: var(--ink);
+  color: var(--bg);
+  font-weight: 600;
+}
+.contract-group-overlay [aria-current] svg { color: inherit; }
+
+@media (pointer: coarse) {
+  .contract-group-heading button,
+  .contract-group-overlay button { min-height: 44px; }
+  .contract-group-overlay [aria-orientation="horizontal"] button { min-width: 44px; }
+}
+
+@media screen and (prefers-reduced-motion: no-preference) {
+  .contract-group-heading button,
+  .contract-group-heading button::before,
+  .contract-group-overlay button {
+    transition: color .18s ease, background .18s ease, box-shadow .18s ease, scale .18s ease;
+  }
+  .contract-group-heading svg { transition: transform .24s cubic-bezier(.2, .9, .3, 1.25); }
+  .contract-group-heading button:active { scale: .96; }
+  .contract-group-overlay { animation: contract-group-in .17s cubic-bezier(.2, .85, .3, 1); }
+  @media (hover: hover) {
+    .contract-group-heading button:hover::before { scale: 1.035; }
+    .contract-group-heading button:hover svg { opacity: 1; }
+  }
+  @keyframes contract-group-in {
+    from { opacity: 0; transform: scale(.94); }
+  }
+}

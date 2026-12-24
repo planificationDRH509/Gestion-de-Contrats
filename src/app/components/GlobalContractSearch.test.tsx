@@ -4,6 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GlobalContractSearch } from "./GlobalContractSearch";
 
 const useContractsListMock = vi.fn();
+vi.mock("../../features/spelling/localSpelling", () => ({
+  useCardSpelling: () => (field: string, value: string) =>
+    field === "assignment" && value === "Hopital général" ? "Hôpital général" : undefined
+}));
 
 vi.mock("../../features/auth/auth", () => ({
   useAuth: () => ({
@@ -109,7 +113,7 @@ describe("GlobalContractSearch", () => {
   });
 
   it("parcourt les cartes au clavier et ouvre le contrat actif", () => {
-    const second = { ...contract, id: "contract-2", firstName: "Anne", status: "signe",
+    const second = { ...contract, id: "contract-2", firstName: "Anne", status: "signe", assignment: "Hopital général",
       documentAlerts: [{ document: "CIN", status: "missing" }],
       tags: [{ id: "tag-1", name: "Urgent", color: "#cc3355" }] };
     useContractsListMock.mockReturnValue({
@@ -125,7 +129,8 @@ describe("GlobalContractSearch", () => {
     expect(input).toHaveAttribute("aria-activedescendant", card.id);
     expect(card.querySelector(".contract-step")).toHaveTextContent("Signé");
     expect(card.querySelector(".contract-alert-count")).toHaveTextContent("1 alerte");
-    expect(card.querySelector(".contract-hashtag")).toHaveTextContent("Urgent");
+    expect(card.querySelector(".post-it")).toHaveTextContent("Urgent");
+    expect(card.querySelector(".contract-spelling-error")).toHaveTextContent("Hopital");
     expect(card.querySelector("button, input, a")).toBeNull();
     fireEvent.keyDown(input, { key: "Enter" });
     expect(screen.getByText("Détail du contrat")).toBeInTheDocument();

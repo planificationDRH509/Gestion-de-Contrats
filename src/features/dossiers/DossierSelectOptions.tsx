@@ -1,8 +1,14 @@
-import { useMemo } from "react";
+import { useMemo, type CSSProperties } from "react";
 import type { Dossier } from "../../data/types";
-import { dossierTrail } from "../../lib/dossier";
+import { dossierTrail, getDossierColor } from "../../lib/dossier";
 import { useAuth } from "../auth/auth";
 import { useDossierFavorites } from "./dossierFavorites";
+import "../contracts/filingChoices.css";
+
+export function dossierChoice(index: ReadonlyMap<string, Dossier>, dossier: Dossier) {
+  const names = dossierTrail(index, dossier.id).map(item => item.name);
+  return { dossier, path: names.join(" / "), parents: names.slice(0, -1).join(" / ") };
+}
 
 export function useDossierChoices(dossiers: Dossier[]) {
   const { user } = useAuth();
@@ -10,8 +16,7 @@ export function useDossierChoices(dossiers: Dossier[]) {
   return useMemo(() => {
     const index = new Map(dossiers.map(dossier => [dossier.id, dossier]));
     const paths = dossiers.map(dossier => ({
-      dossier,
-      path: dossierTrail(index, dossier.id).map(item => item.name).join(" / "),
+      ...dossierChoice(index, dossier),
       favorite: favorites.has(dossier.id)
     })).sort((a, b) => a.path.localeCompare(b.path, "fr", { numeric: true, sensitivity: "base" }));
     return [
@@ -22,6 +27,23 @@ export function useDossierChoices(dossiers: Dossier[]) {
   }, [dossiers, favorites]);
 }
 
+export function DossierChoice({ dossier, parents }: { dossier: Dossier; parents: string }) {
+  return <span className="filing-choice">
+    <span className="dx-folder" style={{ "--folder-color": getDossierColor(dossier) } as CSSProperties} aria-hidden="true"><span /></span>
+    <span className="filing-label">
+      <strong>{dossier.name}</strong>
+      {parents && <small>{parents}</small>}
+    </span>
+  </span>;
+}
+
+export function DossierOption({ dossier, path, parents }: ReturnType<typeof dossierChoice>) {
+  return <option value={dossier.id} label={parents ? `${parents} /\n${dossier.name}` : undefined}
+    style={{ "--choice-color": getDossierColor(dossier) } as CSSProperties}>
+    {path}
+  </option>;
+}
+
 export function DossierSelectOptions({ dossiers, emptyLabel = "Aucun dossier" }: {
   dossiers: Dossier[];
   emptyLabel?: string;
@@ -30,7 +52,7 @@ export function DossierSelectOptions({ dossiers, emptyLabel = "Aucun dossier" }:
   return <>
     <option value="">{emptyLabel}</option>
     {groups.map(group => <optgroup key={group.label} label={group.label}>
-      {group.items.map(({ dossier, path }) => <option key={dossier.id} value={dossier.id}>{path}</option>)}
+      {group.items.map(choice => <DossierOption key={choice.dossier.id} {...choice} />)}
     </optgroup>)}
   </>;
 }

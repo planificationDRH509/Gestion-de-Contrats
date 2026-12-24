@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useMemo, useId, useLayoutEffect } from 'react';
+import { useState, useRef, useEffect, useMemo, useId, useLayoutEffect, type ReactNode } from 'react';
 
 export interface MultiSelectDropdownProps {
   label: string;
@@ -29,7 +29,7 @@ const defaultOptionLabel = (value: string) => value;
 
 export type MultiSelectOptionsProps = Pick<MultiSelectDropdownProps,
   "label" | "options" | "selectedValues" | "onChange" | "getOptionLabel" | "allOptionsLabel" | "searchable"
-> & { compactActions?: boolean; columns?: 2 | 4 };
+> & { compactActions?: boolean; columns?: 2 | 4; renderOption?: (value: string) => ReactNode };
 
 function useSelection(options: string[], selectedValues: string[]) {
   const uniqueOptions = useMemo(() => [...new Set(options)], [options]);
@@ -202,7 +202,7 @@ type OptionsListProps = Omit<MultiSelectOptionsProps, "options"> & ReturnType<ty
 
 function OptionsList({
   label, uniqueOptions, selected, selectedValues, onChange, searchable, compactActions, columns,
-  getOptionLabel = defaultOptionLabel, allOptionsLabel = "Toutes", menu
+  getOptionLabel = defaultOptionLabel, renderOption, allOptionsLabel = "Toutes", menu
 }: OptionsListProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [checkedOnly, setCheckedOnly] = useState(false);
@@ -330,10 +330,13 @@ function OptionsList({
         )}
         {visibleOptions.map(option => {
           const isSelected = selected.has(option);
+          const text = getOptionLabel(option);
           return (
             <label key={option}>
-              <input type="checkbox" checked={isSelected} onChange={() => toggleOption(option)} />
-              <span title={getOptionLabel(option)} style={{ overflowWrap: 'anywhere', lineHeight: 1.4 }}>{getOptionLabel(option)}</span>
+              <input type="checkbox" aria-label={renderOption ? text : undefined}
+                checked={isSelected} onChange={() => toggleOption(option)} />
+              {renderOption ? renderOption(option) :
+                <span title={text} style={{ overflowWrap: 'anywhere', lineHeight: 1.4 }}>{text}</span>}
             </label>
           );
         })}

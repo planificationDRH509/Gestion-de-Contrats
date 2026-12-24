@@ -166,3 +166,25 @@ describe("contract identity edits", () => {
     expect(loadDb().contracts[0]).toMatchObject({ applicantId: "777-888-999-0", ninu: "9999999999" });
   });
 });
+
+it("keeps the grade, salary and print status consistent on linked contracts after a combined card edit", async () => {
+  const db = loadDb();
+  const older: Contract = { ...contract, id: "older", annee_fiscale: "2025-2026", status: "imprime", position: "Infirmier 2" };
+  db.contracts.push(older, { ...older, id: "other", applicantId: "987-654-321-0", nif: "987-654-321-0" });
+  saveDb(db);
+  const grid = [{ id: "nurse", masculine: "Infirmier 2", feminine: "Infirmière 2", active: true,
+    aliases: [], salaries: [41000], category: "Soins", jobType: "Technique", version: 1, source: "", sourceRows: [], notes: "" }];
+  await updateContractWithApplicantOffline({ id: contract.id, salaryNumber: 50000, assignment: "Bureau" },
+    { ...person, gender: "Femme", firstName: "Jeanne" }, { expected: loadDb().contracts[0], grid });
+  const saved = loadDb().contracts;
+  expect(saved[0]).toMatchObject({ salaryNumber: 50000, assignment: "Bureau", gender: "Femme", firstName: "Jeanne" });
+  expect(saved[0].auditHistory?.entries).toHaveLength(1);
+  expect(saved[1]).toMatchObject({ gender: "Femme", firstName: "Jeanne", position: "Infirmière 2", status: "correction",
+    salaryNumber: older.salaryNumber, salaryText: older.salaryText, assignment: older.assignment });
+  expect(saved[1].auditHistory?.entries).toHaveLength(1);
+  expect(saved[2]).toMatchObject({ gender: "Homme", position: "Infirmier 2", status: "imprime" });
+  expect(getPendingOutbox().map(item => item.type)).toEqual(["applicant.upsert", "contract.update", "contract.update"]);
+  expect(getPendingOutbox()[2].payload).toMatchObject({ id: "older", position: "Infirmière 2", status: "correction",
+    baseContract: { gender: "Homme", position: "Infirmier 2", status: "imprime" } });
+  expect(getPendingOutbox()[2].payload).not.toHaveProperty("salaryNumber");
+});

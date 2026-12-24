@@ -1732,7 +1732,6 @@ export function ContractsSpreadsheetView({
         workspaceId,
         applicant,
         dossierId: contract.dossierId ?? null,
-        status: contract.status,
         gender: editedDraft.gender as Gender,
         firstName: formattedFirstName,
         lastName: formattedLastName,
@@ -2255,7 +2254,7 @@ export function ContractsSpreadsheetView({
                 <span className="material-symbols-rounded" aria-hidden="true">folder</span><span>Dossier</span>
                 <input type="checkbox" role="switch" aria-label="Activer dossier par défaut" checked={useDefaultDossier} disabled={sheetBusy} onChange={event => toggleDefaultDossier(event.target.checked)} />
               </label>
-              <select aria-label="Dossier par défaut" className="select defaults-select" disabled={!useDefaultDossier || sheetBusy} value={defaultDossierId} onChange={event => chooseDefaultDossier(event.target.value)}><DossierSelectOptions dossiers={dossiers} /></select>
+              <select aria-label="Dossier par défaut" className="select defaults-select filing-select" disabled={!useDefaultDossier || sheetBusy} value={defaultDossierId} onChange={event => chooseDefaultDossier(event.target.value)}><DossierSelectOptions dossiers={dossiers} /></select>
             </div>
             <div className={`sheet-default-field ${useDefaultDuration ? "is-active" : ""}`}>
               <label className="sheet-default-toggle">

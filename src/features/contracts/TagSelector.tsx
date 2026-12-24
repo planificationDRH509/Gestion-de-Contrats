@@ -1,7 +1,8 @@
 import { useState, useRef, useEffect } from 'react';
+import { POST_IT_MAX_LENGTH } from '../../data/repositories/TagRepository';
 import { Tag, useTags, useCreateTag } from './tagsApi';
 import { TagBadge } from './TagBadge';
-import { Hash, Loader2 } from 'lucide-react';
+import { Loader2, StickyNote } from 'lucide-react';
 
 interface TagSelectorProps {
   workspaceId: string;
@@ -49,9 +50,9 @@ export function TagSelector({ workspaceId, selectedTags, onAssignTag, onRemoveTa
   };
 
   return (
-    <div className="relative w-full contract-tag-selector" ref={wrapperRef}>
+    <div className="contract-tag-selector" ref={wrapperRef}>
       {selectedTags.length > 0 ? (
-        <div className="flex flex-wrap gap-2 mb-2 contract-tag-selector-selected">
+        <div className="contract-tag-selector-selected">
           {selectedTags.map((tag) => (
             <TagBadge
               key={tag.id}
@@ -63,31 +64,32 @@ export function TagSelector({ workspaceId, selectedTags, onAssignTag, onRemoveTa
       ) : null}
       
       {!disabled && workspaceId && (
-        <div className="relative contract-tag-selector-control">
+        <div className="contract-tag-selector-control">
+          <StickyNote size={17} aria-hidden="true" />
           <input
             type="text"
-            placeholder="Ajouter un hashtag…"
+            placeholder="Ajouter un Post-it…"
+            aria-label="Ajouter un Post-it"
+            maxLength={POST_IT_MAX_LENGTH}
             value={search}
             onChange={(e) => {
               setSearch(e.target.value);
               setIsOpen(true);
             }}
             onFocus={() => setIsOpen(true)}
-            className="w-full text-sm border-gray-300 rounded-md shadow-sm focus:border-blue-500 focus:ring-blue-500 px-3 py-2 border contract-tag-selector-input"
+            className="contract-tag-selector-input"
           />
           {isOpen && (
-            <div className="absolute z-10 w-full mt-1 bg-white border border-gray-200 rounded-md shadow-lg max-h-60 overflow-auto contract-tag-selector-menu">
+            <div className="contract-tag-selector-menu">
               {isLoadingTags ? (
-                <div className="p-3 text-center text-gray-500 flex justify-center">
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                </div>
+                <Loader2 size={16} aria-hidden="true" />
               ) : (
                 <>
                   {filteredTags.map((tag) => (
                     <button
                       key={tag.id}
                       type="button"
-                      className="search-options-enter w-full text-left px-4 py-2 text-sm hover:bg-gray-50 flex items-center gap-2"
+                      className="search-options-enter"
                       onClick={(e) => {
                         e.preventDefault();
                         onAssignTag(tag);
@@ -95,14 +97,13 @@ export function TagSelector({ workspaceId, selectedTags, onAssignTag, onRemoveTa
                         setIsOpen(false);
                       }}
                     >
-                      <Hash size={16} color={tag.color} aria-hidden="true" />
-                      {tag.name}
+                      <TagBadge tag={tag} />
                     </button>
                   ))}
                   {search.trim() && filteredTags.length === 0 && (
                     <button
                       type="button"
-                      className="search-options-enter w-full text-left px-4 py-2 text-sm text-blue-600 hover:bg-blue-50 flex items-center gap-2"
+                      className="search-options-enter contract-tag-create"
                       onClick={(e) => {
                         e.preventDefault();
                         handleCreate();
@@ -110,11 +111,11 @@ export function TagSelector({ workspaceId, selectedTags, onAssignTag, onRemoveTa
                       disabled={createTag.isPending}
                     >
                       {createTag.isPending ? (
-                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <Loader2 size={16} aria-hidden="true" />
                       ) : (
-                        <Hash size={16} aria-hidden="true" />
+                        <StickyNote size={16} aria-hidden="true" />
                       )}
-                      Créer le hashtag "{search.trim()}"
+                      Créer le Post-it « {search.trim()} »
                     </button>
                   )}
                 </>

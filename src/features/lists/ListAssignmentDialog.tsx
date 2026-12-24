@@ -1,16 +1,20 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { Layers, Plus } from "lucide-react";
 import { useAuth } from "../auth/auth";
 import { useContractsByIds } from "../contracts/contractsApi";
 import { useContractLists, useListOperation } from "./listsApi";
 import { listError, listName, listTotals } from "./listModel";
 import { formatCurrency } from "../../lib/format";
+import { paletteColorForId } from "../../lib/dossier";
+import "../contracts/filingChoices.css";
 
 type Props = {
   contractIds: string[];
   initialMode?: "assign" | "create";
   onClose: () => void;
+  onAssigned?: () => void;
 };
-export function ListAssignmentDialog({ contractIds, initialMode = "assign", onClose }: Props) {
+export function ListAssignmentDialog({ contractIds, initialMode = "assign", onClose, onAssigned }: Props) {
   const { user } = useAuth();
   const listsQuery = useContractLists();
   const contractsQuery = useContractsByIds(contractIds, user?.workspaceId ?? "");
@@ -45,14 +49,22 @@ export function ListAssignmentDialog({ contractIds, initialMode = "assign", onCl
         await operation.mutateAsync(mode === "create"
           ? { action: "create", durationMonths: duration, visaNumber: visa.trim(), contractIds }
           : { action: "assign", listId: target || null, contractIds });
+        onAssigned?.();
         onClose();
       } catch { /* displayed below */ }
     }}>
       <h2 id="list-assignment-title">{mode === "create" ? "Créer un lot avec la sélection" : "Attribuer la sélection à un lot"}</h2>
-      <p>{contractIds.length} contrat(s) sélectionné(s){ready && sameDuration ? ` · ${duration} mois` : ""}. Chaque contrat appartient à un seul lot.</p>
+      <p className="list-assignment-summary">
+        <strong>{contractIds.length} {contractIds.length === 1 ? "contrat sélectionné" : "contrats sélectionnés"}</strong>
+        {ready && sameDuration && <span>{duration} mois</span>}
+      </p>
       <div className="list-dialog-modes" role="group" aria-label="Action sur le lot">
-        <button type="button" aria-pressed={mode === "assign"} disabled={operation.isPending} onClick={() => { setMode("assign"); operation.reset(); }}>Lot existant</button>
-        <button type="button" aria-pressed={mode === "create"} disabled={operation.isPending} onClick={() => { setMode("create"); operation.reset(); }}>Nouveau lot</button>
+        <button type="button" aria-pressed={mode === "assign"} disabled={operation.isPending} onClick={() => { setMode("assign"); operation.reset(); }}>
+          <Layers size={16} aria-hidden="true" />Lot existant
+        </button>
+        <button type="button" aria-pressed={mode === "create"} disabled={operation.isPending} onClick={() => { setMode("create"); operation.reset(); }}>
+          <Plus size={16} aria-hidden="true" />Nouveau lot
+        </button>
       </div>
       {!ready && !selectionUnavailable && !listsQuery.error && !contractsQuery.error && <p role="status">Vérification des contrats sélectionnés…</p>}
       {selectionUnavailable && <p role="alert" className="list-error">Certains contrats sélectionnés ne sont plus disponibles. Fermez cette fenêtre et actualisez la sélection.</p>}
@@ -60,17 +72,22 @@ export function ListAssignmentDialog({ contractIds, initialMode = "assign", onCl
       {ready && !sameDuration && <p className="list-notice">La sélection contient des durées différentes. Sélectionnez des contrats de même durée pour les regrouper dans un lot.</p>}
       {mode === "create" ? <>
         {ready && sameDuration && <div className="list-create-preview"><span>Nom automatique du lot</span><strong>{listName(preview)}</strong><small>{formatCurrency(listTotals(preview).total)} HTG sur {duration} mois</small></div>}
-        <label className="list-field">Numéro de visa <small>facultatif</small><input className="input" maxLength={120} value={visa} onChange={e => setVisa(e.target.value)} disabled={!ready || sourceSealed || operation.isPending} placeholder="Ex. VISA-2026-001" /></label>
-        <p className="helper-text">Le nouveau lot restera en préparation. Les contrats déjà attribués seront déplacés depuis leurs lots actuels.</p>
+        <label className="list-field"><span>Numéro de visa <small>facultatif</small></span><input className="input" maxLength={120} value={visa} onChange={e => setVisa(e.target.value)} disabled={!ready || sourceSealed || operation.isPending} placeholder="Ex. VISA-2026-001" /></label>
+        <p className="helper-text">Le nouveau lot restera en préparation. Chaque contrat appartient à un seul lot. Les contrats déjà attribués seront déplacés depuis leurs lots actuels.</p>
       </> : <>
         <label className="list-field">Lot de destination
-          <select className="select" value={target} onChange={e => setTarget(e.target.value)} disabled={!ready || sourceSealed || operation.isPending}>
+          <select className="select filing-select lot-select" value={target} onChange={e => setTarget(e.target.value)} disabled={!ready || sourceSealed || operation.isPending}>
             <option value="__choose__" disabled>Choisir une destination…</option>
             <option value="">Sans lot — retirer du lot actuel</option>
-            {compatible.map(l => <option key={l.id} value={l.id}>{listName(l)} · {l.durationMonths} mois · {l.visaNumber ? `Visa ${l.visaNumber}` : l.id.slice(0, 8)}</option>)}
+            {compatible.map(lot => {
+              const name = listName(lot);
+              const detail = `${lot.durationMonths} mois · ${lot.visaNumber ? `Visa ${lot.visaNumber}` : lot.id.slice(0, 8)}`;
+              return <option key={lot.id} value={lot.id} label={`${name}\n${detail}`}
+                style={{ "--choice-color": paletteColorForId(lot.id) } as CSSProperties}>{name} · {detail}</option>;
+            })}
           </select>
         </label>
-        <p className="helper-text">Seuls les lots ouverts de même durée sont proposés. Le déplacement remplace l’appartenance actuelle.</p>
+        <p className="helper-text">Seuls les lots ouverts de même durée sont proposés. Chaque contrat appartient à un seul lot. Le déplacement remplace l’appartenance actuelle.</p>
         {!compatible.length && ready && sameDuration && !sourceSealed && <p>Aucun lot compatible. <button type="button" className="list-inline-action" onClick={() => setMode("create")}>Créer un lot avec cette sélection</button></p>}
       </>}
       {(listsQuery.error || contractsQuery.error || operation.error) && <p role="alert" className="list-error">{listError(operation.error ?? listsQuery.error ?? contractsQuery.error)}</p>}

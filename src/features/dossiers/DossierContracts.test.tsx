@@ -6,6 +6,8 @@ import type { Contract, ContractListParams, Dossier } from "../../data/types";
 import { matchesContractSearch } from "../../lib/personSearch";
 import { DossierContracts } from "./DossierContracts";
 
+vi.mock("../spelling/localSpelling", () => ({ useCardSpelling: () => () => undefined }));
+
 const mock = vi.hoisted(() => ({
   contracts: [] as Contract[], folders: [] as Dossier[], mobile: false, allowed: true,
   list: vi.fn(), assign: vi.fn(), byIds: vi.fn(), getFolder: vi.fn()
