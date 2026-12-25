@@ -305,6 +305,10 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
 
   // A new click in Dossiers or Lots starts a filtered list. Back and reload restore the visit.
   const navigationType = useNavigationType();
+  const { state, key } = useLocation();
+  useLayoutEffect(() => {
+    if (navigationType !== "POP" && state?.fromContractsSidebar) setReturnRow(null);
+  }, [key, navigationType, state, setReturnRow]);
   useLayoutEffect(() => {
     if ((!dossier && !lot) || navigationType !== "PUSH") return;
     clearFilters();

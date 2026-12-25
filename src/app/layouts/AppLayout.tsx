@@ -6,7 +6,7 @@ import { useSyncOverview } from "../../features/sync/useSyncOverview";
 import { useDrafts } from "../../features/settings/draftsApi";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useMinisters } from "../../features/settings/ministersApi";
-import { Navigate, Outlet, useLocation } from "react-router-dom";
+import { Navigate, Outlet, useLocation, useNavigationType } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { Sidebar } from "./Sidebar";
 import { isMobileSection } from "./MobileNavigation";
@@ -255,7 +255,9 @@ export function AppLayout() {
   const route = location.pathname + (location.state?.dossierView ?? "") +
     (location.state?.lotView ? ":lot:" + location.state.lotView.id : "") +
     (location.pathname.endsWith("/contrats/print") || location.pathname.endsWith("/dossiers") ? location.search : "");
-  usePageScroll(mainRef, scope, route);
+  const navigationType = useNavigationType();
+  const resetScroll = navigationType !== "POP" && location.state?.fromContractsSidebar;
+  usePageScroll(mainRef, scope, route, resetScroll ? location.key : undefined);
 
   const startResizing = useCallback(() => {
     setIsResizing(true);

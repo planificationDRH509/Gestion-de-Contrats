@@ -137,6 +137,7 @@ function NavItem({ to, icon, label, shortLabel, collapsed, end }: { to: string, 
   return (
     <NavLink
       to={to}
+      state={to === "/app/contrats" ? { fromContractsSidebar: true } : undefined}
       end={end}
       aria-label={label}
       className={({ isActive }) => `nav-item ${isActive ? "active" : ""}`}

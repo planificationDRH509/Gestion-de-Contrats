@@ -451,6 +451,35 @@ function listScroll(page: Page) {
   return { scrollTop, scrollDown };
 }
 
+test('le lien Contrats de la barre latérale remonte la liste sans effacer la recherche', async ({ page }) => {
+  const { scrollTop, scrollDown } = listScroll(page);
+  const link = page.locator('.sidebar-nav a[href$="/contrats"]');
+  const search = page.getByRole('searchbox', { name: /Rechercher par nom/ });
+  const rows = page.locator('.contracts-row');
+  await search.fill('Camille');
+  await expect(rows.first()).toContainText('Exemple-3');
+  for (let i = 0; i < 2; i++) {
+    await scrollDown();
+    await link.click();
+    await expect.poll(scrollTop).toBe(0);
+  }
+  await scrollDown();
+  await page.locator('.sidebar-nav a[href$="/dossiers"]').click();
+  await expect(page).toHaveURL(/\/dossiers$/);
+  await link.click();
+  await expect(rows.first()).toContainText('Exemple-3');
+  await expect(search).toHaveValue('Camille');
+  await expect.poll(scrollTop).toBe(0);
+
+  await rows.nth(14).getByLabel('Actions autorisées').click();
+  await page.getByRole('menuitem', { name: 'Voir le contrat' }).click();
+  await page.getByRole('button', { name: 'Contrat suivant' }).click();
+  await expect(page).toHaveURL(/contract-18$/);
+  await link.click();
+  await expect(rows.first()).toBeInViewport();
+  await expect.poll(scrollTop).toBe(0);
+});
+
 test('revient en haut à la recherche, au changement de filtre et à la réinitialisation sans perdre les coches', async ({ page }) => {
   const { scrollTop, scrollDown } = listScroll(page);
   const marie = page.getByRole('checkbox', { name: 'Sélectionner Marie Jean' });

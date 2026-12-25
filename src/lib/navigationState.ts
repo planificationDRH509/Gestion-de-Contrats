@@ -62,12 +62,14 @@ export function useClearSessionGroup(group: string) {
   return () => clearNavigation(scope && scope + group);
 }
 
-export function usePageScroll(ref: RefObject<HTMLElement>, scope: string, route: string) {
+export function usePageScroll(ref: RefObject<HTMLElement>, scope: string, route: string, resetKey?: string) {
   useLayoutEffect(() => {
     const main = ref.current;
     if (!main) return;
     const key = scope && scope + "scroll:" + route;
-    const target = read(key, 0);
+    // A fresh sidebar click can target the same route. Keep Back and reload restoration intact.
+    if (resetKey) writeNavigation(key, null);
+    const target = resetKey ? 0 : read(key, 0);
     const restore = () => {
       main.scrollTop = target;
       return Math.abs(main.scrollTop - target) < 1;
@@ -126,5 +128,5 @@ export function usePageScroll(ref: RefObject<HTMLElement>, scope: string, route:
         flush();
       }
     };
-  }, [ref, scope, route]);
+  }, [ref, scope, route, resetKey]);
 }
