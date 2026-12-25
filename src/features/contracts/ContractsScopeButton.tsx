@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { Check, ChevronDown, Files, UserRound, Users } from "lucide-react";
 import { MultiSelectOptions, type MultiSelectOptionsProps } from "../../app/components/MultiSelectDropdown";
 import { getFiscalYearOptions } from "../../lib/contractDateFilters";
+import { useCloseOnContractScroll } from "./useCloseOnContractScroll";
 
 const OPTIONS = [
   { showAll: false, label: "Mes contrats", icon: UserRound },
@@ -25,6 +26,7 @@ export function ContractsScopeButton({ active, showAll, onSelect, fiscalYear, on
   const open = panel !== null;
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  useCloseOnContractScroll(triggerRef, open, () => setPanel(null));
   const menuId = useId();
   const count = users.selectedValues.length;
   const label = count > 1 ? `${count} personnes`

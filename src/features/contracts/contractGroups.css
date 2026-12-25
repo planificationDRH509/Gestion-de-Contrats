@@ -17,6 +17,9 @@
   scroll-margin-top: calc(var(--contract-group-top, 0px) + 44px);
 }
 
+/* Keep the destination under the toolbar when the filter row folds during a group jump. */
+.main:has(.contract-group-heading button:focus) { overflow-anchor: none; }
+
 .contract-group-heading {
   position: sticky;
   top: var(--contract-group-top, 0px);

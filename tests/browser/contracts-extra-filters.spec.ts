@@ -264,6 +264,8 @@ test("keeps filtered pages, bulk selection, navigation and wider search consiste
   await expect(page.locator(".contracts-row")).toHaveCount(1);
   await expect(page.getByRole("checkbox", { name: /Sélectionner Marie Exemple-58/ })).toBeChecked();
   await expect(menu).toBeHidden();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await toggle.click();
   await expect(contractButton).toHaveAttribute("aria-expanded", "false");
   await contractButton.click();
   await option("Salaire").click();

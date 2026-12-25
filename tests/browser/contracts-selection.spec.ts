@@ -464,16 +464,16 @@ test('revient en haut à la recherche, au changement de filtre et à la réiniti
   await expect.poll(scrollTop).toBe(0);
   await expect(counter).toHaveText('1 sélectionné 1 hors filtre');
 
-  await page.getByRole('button', { name: 'Filtres', exact: true }).click();
   await scrollDown();
+  await page.getByRole('button', { name: 'Filtres', exact: true }).click();
   await page.locator('#contract-advanced-filters').getByRole('button', { name: 'Contrat', exact: true }).click();
   await page.getByRole('dialog', { name: 'Contrat' }).getByRole('button', { name: 'Sexe', exact: true }).click();
   await page.getByRole('dialog', { name: 'Sexe' }).getByRole('button', { name: 'Femme' }).click();
   await page.keyboard.press('Escape');
   await expect.poll(scrollTop).toBe(0);
   await expect(counter).toHaveText('1 sélectionné 1 hors filtre');
-  await page.locator('[aria-controls="contract-advanced-filters"]').click();
   await scrollDown();
+  await expect(page.locator('[aria-controls="contract-advanced-filters"]')).toHaveAttribute('aria-expanded', 'false');
   await page.getByTitle('Retirer le filtre · Femme').click();
   await expect.poll(scrollTop).toBe(0);
   await expect(page.getByRole('searchbox', { name: /Rechercher par nom/ })).toHaveValue('Camille');
@@ -489,14 +489,20 @@ test('remonte à chaque modification de filtre ou de tri même si le nombre de r
   const { scrollTop, scrollDown } = listScroll(page);
   const total = page.getByRole('status', { name: 'Nombre de contrats' });
   await expect(total).toHaveText('246');
-  await page.getByRole('button', { name: 'Filtres', exact: true }).click();
-  await page.locator('#contract-advanced-filters').getByRole('button', { name: 'Contrat', exact: true }).click();
-  await page.getByRole('dialog', { name: 'Contrat' }).getByRole('button', { name: 'Salaire' }).click();
   const salary = page.getByRole('dialog', { name: 'Salaire' });
+  async function openSalary() {
+    await page.locator('[aria-controls="contract-advanced-filters"]').click();
+    await page.locator('#contract-advanced-filters').getByRole('button', { name: 'Contrat', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Contrat' }).getByRole('button', { name: 'Salaire' }).click();
+  }
   await scrollDown();
+  await openSalary();
   await salary.getByRole('button', { name: 'Exact', exact: true }).click();
   await expect.poll(scrollTop).toBe(0);
+  await expect(salary).toBeVisible();
   await scrollDown();
+  await expect(salary).toBeHidden();
+  await openSalary();
   await salary.getByLabel('Salaire exact').fill('35000');
   await expect.poll(scrollTop).toBe(0);
   await expect(total).toHaveText('246');
@@ -532,6 +538,7 @@ test('the selection counter shows hidden checks and restores filters, page and s
   await camille.check();
   await expect(counter).toHaveAccessibleName('2 sélectionnés 1 hors filtre');
   await expect(counter).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('[aria-controls="contract-advanced-filters"]')).toHaveAttribute('aria-expanded', 'false');
   const top = await main.evaluate(el => el.scrollTop);
   expect(top).toBeGreaterThan(500);
   const color = await counter.evaluate(el => getComputedStyle(el).backgroundColor);
@@ -556,6 +563,7 @@ test('the selection counter shows hidden checks and restores filters, page and s
   await expect(rows.first()).toContainText('Exemple-28');
   await expect(camille).toBeChecked();
   await expect(total).toHaveText('243');
+  await page.locator('[aria-controls="contract-advanced-filters"]').click();
   await contract.click();
   await gender.click();
   await expect(female).toHaveAttribute('aria-pressed', 'true');
@@ -692,6 +700,7 @@ test('keeps checks on a detail round trip and restores only search, controls and
   await checked.check();
   await rows.nth(14).scrollIntoViewIfNeeded();
   await expect(checked).toBeChecked();
+  await expect(filters).toHaveAttribute('aria-expanded', 'false');
   const actionsButton = rows.nth(14).getByLabel('Actions autorisées');
   await expect.poll(() => actionsButton.evaluate(button => {
     const rect = button.getBoundingClientRect();
@@ -709,7 +718,7 @@ test('keeps checks on a detail round trip and restores only search, controls and
       else await page.getByRole('button', { name: /Retour/ }).click();
     }
     await expect(search).toHaveValue('Camille');
-    await expect(filters).toHaveAttribute('aria-expanded', 'true');
+    await expect(filters).toHaveAttribute('aria-expanded', 'false');
     await expect(rows.first()).toContainText('Exemple-28');
     if (action === 'reload') await expect(checked).not.toBeChecked();
     else await expect(checked).toBeChecked();

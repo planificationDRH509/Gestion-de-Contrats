@@ -282,8 +282,10 @@ test("le groupe reste sous les filtres et les voisins sont accessibles au clavie
   await page.goto(base);
   await page.locator(".contracts-row").nth(8).evaluate(row => row.scrollIntoView({ block: "start" }));
   await expectSticky(page, "11 novembre 2026");
-  await page.getByRole("button", { name: "Filtres", exact: true }).click();
+  const filters = page.getByRole("button", { name: "Filtres", exact: true });
+  await filters.click();
   await expectSticky(page, "11 novembre 2026");
+  await expect(filters).toHaveAttribute("aria-expanded", "true");
   const trigger = page.getByRole("button", { name: "11 novembre 2026", exact: true });
   await trigger.click();
   await expect(page.getByRole("menuitem")).toHaveText([12, 11, 10, 9].map(d => d + " novembre 2026"));
@@ -292,6 +294,7 @@ test("le groupe reste sous les filtres et les voisins sont accessibles au clavie
   await trigger.press("Enter");
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
+  await expect(filters).toHaveAttribute("aria-expanded", "false");
   await expectSticky(page, "10 novembre 2026");
   await page.getByRole("button", { name: "9 novembre 2026", exact: true }).click();
   await page.getByRole("menuitem", { name: "7 novembre 2026", exact: true }).click();

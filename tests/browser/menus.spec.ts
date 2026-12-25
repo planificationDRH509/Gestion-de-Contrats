@@ -5,6 +5,80 @@ for (const touch of [false, true]) {
   test.describe(touch ? 'Menus tactiles' : 'Menus à la souris', () => {
     test.use({ hasTouch: touch, viewport: touch ? { width: 390, height: 844 } : { width: 1440, height: 900 } });
 
+    test('le défilement des contrats replie la barre et les menus sans perdre les filtres, celui des options les garde ouverts', async ({ page }) => {
+      const now = new Date();
+      const user = { id: 'menu-user', workspaceId: 'workspace_default', name: 'Test', username: 'test', role: 'admin', taskSessionToken: 'fixture' };
+      const base = { workspaceId: user.workspaceId, createdBy: user.id, createdAt: now.toISOString(), updatedAt: now.toISOString() };
+      const dossiers = Array.from({ length: 40 }, (_, i) => ({
+        ...base, id: 'dossier-' + i, name: 'Dossier ' + i, status: 'active', priority: 'normal'
+      }));
+      const contracts = dossiers.map((dossier, i) => ({
+        ...base, id: 'contrat-' + i, firstName: 'Marie', lastName: 'Jean ' + i, nif: String(1234567800 + i),
+        status: 'saisie', annee_fiscale: getFiscalYearForDate(now), durationMonths: 6, salaryNumber: 35000,
+        dossierId: i < 30 ? dossiers[0].id : dossier.id
+      }));
+      await page.addInitScript(({ user, contracts, dossiers }) => {
+        Object.defineProperty(navigator, 'onLine', { get: () => false });
+        localStorage.setItem('contribution_auth', JSON.stringify(user));
+        localStorage.setItem('contribution_last_activity', String(Date.now()));
+        localStorage.setItem('contribution_local_db', JSON.stringify({ contracts, dossiers }));
+      }, { user, contracts, dossiers });
+      await page.route('**/*.supabase.co/**', route => route.abort('internetdisconnected'));
+      await page.goto('http://127.0.0.1:5179/app/contrats');
+      const activate = (button: Locator) => touch ? button.tap() : button.click();
+      const main = page.locator('.main');
+      const filters = page.locator('[aria-controls="contract-advanced-filters"]');
+      const shortcuts = page.locator('#contract-advanced-filters');
+      const folders = shortcuts.getByRole('button', { name: 'Dossiers' });
+      const total = page.getByRole('status', { name: 'Nombre de contrats' });
+      const scrollPage = async (menu: Locator) => {
+        await expect(menu).toBeVisible();
+        await main.evaluate(el => { el.scrollTop = el.scrollTop > 0 ? 0 : 320; });
+        await expect(menu).toBeHidden();
+      };
+      await expect(total).toHaveText('40');
+      await activate(filters);
+      await activate(folders);
+      const panel = page.getByRole('dialog', { name: 'Dossiers' });
+      const firstFolder = panel.getByRole('checkbox', { name: 'Dossier 0', exact: true });
+      await activate(firstFolder);
+      await expect(total).toHaveText('30');
+      const options = panel.locator('.multi-select-options');
+      const top = await main.evaluate(el => el.scrollTop);
+      if (touch) await options.evaluate(el => { el.scrollTop = 150; });
+      else {
+        await options.hover();
+        await page.mouse.wheel(0, 150);
+      }
+      await expect.poll(() => options.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+      await expect(panel).toBeVisible();
+      await expect(filters).toHaveAttribute('aria-expanded', 'true');
+      expect(await main.evaluate(el => el.scrollTop)).toBe(top);
+      await scrollPage(panel);
+      await expect(filters).toHaveAttribute('aria-expanded', 'false');
+      await expect(page.getByTitle('Retirer le filtre dossier')).toContainText('Dossier 0');
+      await expect(total).toHaveText('30');
+      await activate(filters);
+      await activate(folders);
+      await expect(firstFolder).toBeChecked();
+      await activate(folders);
+      await expect(panel).toBeHidden();
+      await scrollPage(shortcuts);
+      await expect(total).toHaveText('30');
+
+      if (touch) await activate(filters);
+      await activate(page.getByRole('button', { name: 'Trier', exact: true }));
+      await scrollPage(page.getByRole('menu'));
+      await activate(page.getByRole('button', { name: 'Mes contrats', exact: true }));
+      await activate(page.getByRole('button', { name: 'Sélectionner des personnes' }));
+      await scrollPage(page.getByRole('dialog', { name: 'Utilisateurs' }));
+      await expect(page.getByRole('menu')).toBeHidden();
+      if (!touch) {
+        await activate(page.getByRole('button', { name: 'Actions autorisées' }).nth(3));
+        await scrollPage(page.getByRole('menu'));
+      }
+    });
+
     test('le même bouton referme son menu et un autre ouvre le sien', async ({ page }) => {
       const date = new Date();
       const workspaceId = 'workspace_default';

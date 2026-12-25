@@ -6,6 +6,7 @@ import { ContractDateFields } from "./ContractDateFields";
 import { contractPositionFilters } from "./contractPositionFilters";
 import { contractExtraMatcher, emptyExtraFilters, invertContractMatches, salaryBounds, type ExtraFilters } from "./contractFilterCriteria";
 import { useContractSelection } from "./useContractSelection";
+import { useCloseOnContractScroll } from "./useCloseOnContractScroll";
 import { usePausePrintedSelection } from "./ContractSelectionSession";
 import { useContractCardEdit } from "./ContractCardEdit";
 import { useCardSpelling } from "../spelling/localSpelling";
@@ -262,6 +263,7 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
 
   const [exportWithPrepositions, setExportWithPrepositions] = useState(true);
   const [contextMenu, setContextMenu] = useState<ContractMenu | null>(null);
+  useCloseOnContractScroll(pageRef, contextMenu !== null, () => setContextMenu(null));
   const [bulkDuration, setBulkDuration] = useState<number | "">("");
   const [bulkComment, setBulkComment] = useState("");
   const appendComments = useAppendContractComments();
@@ -622,6 +624,8 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
   const isBulkTagContext = contextMenu?.scope === "selection";
   const selectionTagsOpen = isBulkTagContext && menuView === "tags";
   const showingSelection = Boolean(selectionView);
+  const collapseFilters = useCallback(() => setShowAdvancedFilters(false), [setShowAdvancedFilters]);
+  useCloseOnContractScroll(pageRef, showAdvancedFilters && !showingSelection, collapseFilters, filterKey);
   const selectedContractsQuery = useContractsByIds(
     showingSelection || selectionTagsOpen ? selected : [], workspaceId, showingSelection
   );
