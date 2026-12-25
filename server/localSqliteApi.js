@@ -1347,6 +1347,42 @@ function handleSpellingCorrection(req, res, db) {
         });
     });
 }
+function handleTagAssignments(req, res, db) {
+    return __awaiter(this, void 0, void 0, function () {
+        var _a, workspaceId, contractIds, tagId, action, rows, saved;
+        return __generator(this, function (_b) {
+            switch (_b.label) {
+                case 0: return [4 /*yield*/, parseBody(req)];
+                case 1:
+                    _a = _b.sent(), workspaceId = _a.workspaceId, contractIds = _a.contractIds, tagId = _a.tagId, action = _a.action;
+                    if (!asString(workspaceId) || !asString(tagId) || !Array.isArray(contractIds) ||
+                        contractIds.some(function (id) { return !asString(id); }) || (action !== "add" && action !== "remove")) {
+                        throw new HttpError(400, "Sélection de Post-it invalide.");
+                    }
+                    db.exec("BEGIN IMMEDIATE");
+                    try {
+                        rows = db.prepare("SELECT id_contrat FROM contrat\n      WHERE workspace_id = ? AND deleted_at IS NULL AND id_contrat IN (SELECT value FROM json_each(?))\n        AND EXISTS (SELECT 1 FROM tags WHERE id = ? AND workspace_id = contrat.workspace_id\n          AND (deleted_at IS NULL OR ? = 'remove'))")
+                            .all(asString(workspaceId), JSON.stringify(contractIds), asString(tagId), action);
+                        saved = rows.map(function (row) { return row.id_contrat; });
+                        if (action === "add") {
+                            db.prepare("INSERT OR IGNORE INTO contract_tags (contract_id, tag_id, created_at)\n        SELECT value, ?, ? FROM json_each(?)").run(asString(tagId), nowIso(), JSON.stringify(saved));
+                        }
+                        else {
+                            db.prepare("DELETE FROM contract_tags WHERE tag_id = ? AND contract_id IN (SELECT value FROM json_each(?))")
+                                .run(asString(tagId), JSON.stringify(saved));
+                        }
+                        db.exec("COMMIT");
+                        sendJson(res, 200, saved);
+                    }
+                    catch (error) {
+                        db.exec("ROLLBACK");
+                        throw error;
+                    }
+                    return [2 /*return*/];
+            }
+        });
+    });
+}
 function handleApiRequest(req, res) {
     return __awaiter(this, void 0, void 0, function () {
         var db, method, url, pathname, input, input, dump, timestamp, filename, rows, body, id, workspaceId, rows, body, workspaceId, name_2, color, existing, timestamp, id, row, body, workspaceId, contractId, tagId, contract, tag, body, workspaceId, contractId, tagId, workspaceId, rows, body, workspaceId, nifs, ninus, params_1, filters, placeholders, placeholders, rows, body, workspaceId, existingId, nif, ninu, hasPhone, phone, gender, firstName, lastName, address, timestamp, byNif, byNinu, byExistingId, target, previousNif, nifOwner, saved, body, id, workspaceId, workspaceId, nif, ninu, row, applicantByIdMatch, nif, row, workspaceId, rows, body, workspaceId, name_3, parentId, existing, timestamp, id, created, body, id, workspaceId, timestamp, dossierDeletion, unassigned, dossierByIdMatch, id, row, id, body, workspaceId, current, nextNameRaw, nextName, duplicate, timestamp, updated, body, payload_1, workspaceId, page, pageSize, items, included_1, excluded_1, creators_1, q_1, statuses_1, targetDossier_1, dossierIds_1, tagIds_1, total, start, paged, body, workspaceId, ids, idSet_1, items, body, workspaceId, nif, identification, durationMonths, salaryNumber, position, assignment, status_2, timestamp, requestedFiscalYear, _a, id, fiscalYearLabel, fiscalYear, operator, history_2, createdRow, body, workspaceId, contractIds, timestamp, dossierId, operator, statement, updatedCount, _i, contractIds_1, contractId, current, previousDossierId, history_3, result, body, workspaceId, contractIds, status_3, timestamp, operator, statement, updatedCount, _b, contractIds_2, contractId, current, previousStatus, history_4, result, body, workspaceId, contractIds, durationMonths, timestamp, operator, statement, updatedCount, _c, contractIds_3, contractId, current, previousDuration, history_5, changes, status_4, result, body, id, workspaceId, timestamp, current, history_6, operator, body, id, workspaceId, contract, duplicate, timestamp, history_7, body, id, workspaceId, result, contractByIdMatch, id, row, id, body, current, nextNif, linkedIdentification, nextStatus, nextDuration, nextSalaryNumber, nextTitle, nextAssignment, nextDossierId, previousIdentifiers, nextIdentifiers, previousAlerts, nextAlerts, nextComment, nextCreatedAt, timestamp, operator, history_8, changes_1, addChange, nextFiscalYear, action, updatedRow, body, workspaceId, contractIds, timestamp, id, actor, body, workspaceId, id, result, actor, body, workspaceId, entry, rows, previous, label, prefix, timestamp, version, order, contracts, update, _d, contracts_1, contract, history_9, keywords, searchParams, workspaceId, rows, result_1, body, workspaceId_1, data, now_1, insertAuto_2, searchParams, nifParam, rawNif, nifFormatted, msppUrl, formData, msppRes, html, injectedStyle, err_1;
@@ -1478,6 +1514,9 @@ function handleApiRequest(req, res) {
                     sendJson(res, 200, mapTag(row));
                     return [2 /*return*/];
                 case 8:
+                    if (pathname === "".concat(API_PREFIX, "/tags/assignments") && method === "POST") {
+                        return [2 /*return*/, handleTagAssignments(req, res, db)];
+                    }
                     if (!(pathname === "".concat(API_PREFIX, "/tags/assign") && method === "POST")) return [3 /*break*/, 10];
                     return [4 /*yield*/, parseBody(req)];
                 case 9:

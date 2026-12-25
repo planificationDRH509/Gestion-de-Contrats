@@ -443,8 +443,13 @@ export function getPendingOutbox(): OutboxItem[] {
 }
 
 export function removeOutboxItem(id: string) {
+  removeOutboxItems([id]);
+}
+
+export function removeOutboxItems(ids: string[]) {
+  const acknowledged = new Set(ids);
   const db = loadDb();
-  db.outbox = db.outbox.filter((item) => item.id !== id);
+  db.outbox = db.outbox.filter(item => !acknowledged.has(item.id));
   saveDb(db);
 }
 

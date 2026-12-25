@@ -34,6 +34,14 @@ function nextOutboxSequence(outbox: OutboxItem[]) {
   return outbox.reduce((highest, item) => Math.max(highest, item.sequence ?? 0), 0) + 1;
 }
 
+/** Consecutive, independently retryable edits on one local snapshot. */
+export function createContractBatch(db: LocalDb, workspaceId: string) {
+  let sequence = nextOutboxSequence(db.outbox);
+  return (type: "tag.assign" | "tag.remove" | "contract.update" | "contract.delete", payload: Record<string, unknown>) => {
+    db.outbox.push(createOutboxItem(workspaceId, type, payload, sequence++));
+  };
+}
+
 function createOutboxItem<T extends OutboxItem["type"]>(
   workspaceId: string, type: T, payload: Record<string, unknown>, sequence: number
 ): OutboxItem & { type: T } {

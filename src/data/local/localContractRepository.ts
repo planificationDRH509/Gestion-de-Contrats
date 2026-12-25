@@ -12,7 +12,7 @@ import { assertNoFiscalYearDuplicate, identityDigits } from "../contractIdentity
 import { needsPrintCorrection } from "../contractPrintStatus";
 import { genderedTitle, type SalaryGridEntry } from "../../features/salary-grid/salaryGrid";
 import { getStoredFiscalYear } from "../../features/settings/settingsApi";
-import { ContractRepository, type ImportCreation, type ImportedCreation } from "../repositories/ContractRepository";
+import { ContractRepository, type ContractCommentEdit, type ImportCreation, type ImportedCreation } from "../repositories/ContractRepository";
 import {
   Contract,
   ContractListParams,
@@ -25,7 +25,7 @@ import {
 } from "../types";
 import { createId } from "../../lib/uuid";
 import { loadDb, saveDb, selectDb, flushLocalDbWrites, type LocalDb } from "./localDb";
-import { appendOutbox, notifyOutboxQueued, queueOutbox } from "./localOutbox";
+import { appendOutbox, createContractBatch, notifyOutboxQueued } from "./localOutbox";
 import { applyApplicantOffline, recordApplicantIdentityEdit, recordIdentityBatch, getPendingContractIds, removeCachedContract } from "./offlineStore";
 import { getContractFiscalYear, matchesContractDateFilter } from "../../lib/contractDateFilters";
 import { formatFirstName, formatLastName } from "../../lib/format";
@@ -195,14 +195,27 @@ export function readCachedContractsByIds(ids: string[], workspaceId: string): Co
 
 export function applyContractUpdate(db: LocalDb, input: UpdateContractInput, expected?: Contract, queueBase?: Contract,
   source: "edit" | "bulk-spelling" = "edit"): Contract {
-  if (input.durationMonths !== undefined) assertContractDuration(input.durationMonths);
   const contractIndex = db.contracts.findIndex((contract) => contract.id === input.id);
+  return updateContractAt(db, contractIndex, input, { expected, queueBase, source });
+}
+
+function updateContractAt(db: LocalDb, contractIndex: number, input: UpdateContractInput,
+  { expected, queueBase, source, visible, candidates = db.contracts, enqueue }: {
+    expected?: Contract;
+    queueBase?: Contract;
+    source?: "edit" | "bulk-spelling";
+    visible?: Contract;
+    candidates?: Contract[];
+    enqueue?: ReturnType<typeof createContractBatch>;
+  }): Contract {
+  if (input.durationMonths !== undefined) assertContractDuration(input.durationMonths);
   if (contractIndex === -1) {
     throw new Error("Contrat introuvable");
   }
   const previous = db.contracts[contractIndex];
   if (input.dossierId !== undefined) input = { ...input, dossierId: resolveDossierId(db, previous.workspaceId, input.dossierId) };
-  if (expected && (previous.workspaceId !== expected.workspaceId || previous.updatedAt !== expected.updatedAt || !sameImportContract(withTags([previous], db)[0], expected))) throw new Error("Le contrat a changé. Actualisez le lot avant de réessayer.");
+  if (expected && (previous.workspaceId !== expected.workspaceId || previous.updatedAt !== expected.updatedAt ||
+      !sameImportContract(visible ?? withTags([previous], db)[0], expected))) throw new Error("Le contrat a changé. Actualisez le lot avant de réessayer.");
   if (input.ministerId !== undefined && input.ministerId !== previous.ministerId) throw new Error("Le ministre d’un contrat existant ne peut pas être remplacé.");
   if (input.draftId !== undefined && input.draftId !== previous.draftId) throw new Error("Le draft d’un contrat existant ne peut pas être remplacé.");
   const timestamp = now();
@@ -238,10 +251,14 @@ export function applyContractUpdate(db: LocalDb, input: UpdateContractInput, exp
       at: timestamp
     })
   };
-  assertNoFiscalYearDuplicate(updated, db.contracts);
+  assertNoFiscalYearDuplicate(updated, candidates);
   updateListedContract(db, previous, updated);
   db.contracts[contractIndex] = updated;
-  if (!repairContractOutboxInDb(db, updated.workspaceId, input)) appendOutbox(db, updated.workspaceId, "contract.update", { ...input, baseContract: original });
+  if (!repairContractOutboxInDb(db, updated.workspaceId, input)) {
+    const payload = { ...input, baseContract: original };
+    if (enqueue) enqueue("contract.update", payload);
+    else appendOutbox(db, updated.workspaceId, "contract.update", payload);
+  }
   return updated;
 }
 
@@ -382,6 +399,42 @@ export class LocalContractRepository implements ContractRepository {
     return updated;
   }
 
+  async updateComments(workspaceId: string, edits: ContractCommentEdit[]): Promise<Set<string>> {
+    const db = loadDb();
+    const saved = new Set<string>();
+    const enqueue = createContractBatch(db, workspaceId);
+    const byId = new Map(edits.map(edit => [edit.expected.id, edit]));
+    const indices = new Map<string, number>();
+    // Comments cannot change identities. Reuse the same NIF groups and tag
+    // projection for all version and fiscal-year checks in this snapshot.
+    const byNif = new Map<string, Contract[]>();
+    for (const [index, contract] of db.contracts.entries()) {
+      if (contract.workspaceId !== workspaceId || contract.deletedAt) continue;
+      if (byId.has(contract.id)) indices.set(contract.id, index);
+      const nif = identityDigits(contract.nif || contract.applicantId);
+      const matches = byNif.get(nif);
+      if (matches) matches.push(contract);
+      else byNif.set(nif, [contract]);
+    }
+    for (const visible of withTags(Array.from(indices.values(), index => db.contracts[index]), db)) {
+      const { expected, commentaire } = byId.get(visible.id)!;
+      try {
+        updateContractAt(db, indices.get(visible.id)!, { id: visible.id, workspaceId, commentaire }, {
+          expected, visible, candidates: byNif.get(identityDigits(visible.nif || visible.applicantId)), enqueue
+        });
+        saved.add(expected.id);
+      } catch (error) {
+        console.error(error);
+      }
+    }
+    if (saved.size) {
+      saveDb(db);
+      notifyOutboxQueued();
+      await flushLocalDbWrites();
+    }
+    return saved;
+  }
+
   async assignToDossier(
     workspaceId: string,
     contractIds: string[],
@@ -401,9 +454,9 @@ export class LocalContractRepository implements ContractRepository {
     }
 
     const db = loadDb();
-    const previousContracts = db.contracts.filter(c => c.workspaceId === workspaceId && !c.deletedAt && contractIds.includes(c.id));
     dossierId = resolveDossierId(db, workspaceId, dossierId);
     const idSet = new Set(contractIds);
+    const enqueue = createContractBatch(db, workspaceId);
     let updatedCount = 0;
 
     const timestamp = now();
@@ -417,6 +470,7 @@ export class LocalContractRepository implements ContractRepository {
       }
 
       updatedCount += 1;
+      if (shouldQueue) enqueue("contract.update", { id: contract.id, dossierId, baseContract: contract });
       const changes = buildContractAuditChanges(contract, { dossierId });
       return {
         ...contract,
@@ -433,9 +487,7 @@ export class LocalContractRepository implements ContractRepository {
 
     if (updatedCount > 0) {
       saveDb(db);
-      if (shouldQueue) for (const before of previousContracts) queueOutbox(workspaceId, "contract.update", {
-        id: before.id, dossierId, baseContract: before
-      });
+      if (shouldQueue) notifyOutboxQueued();
     }
 
     await flushLocalDbWrites();
@@ -462,6 +514,7 @@ export class LocalContractRepository implements ContractRepository {
 
     const db = loadDb();
     const idSet = new Set(contractIds);
+    const enqueue = createContractBatch(db, workspaceId);
     let updatedCount = 0;
 
     const timestamp = now();
@@ -477,7 +530,7 @@ export class LocalContractRepository implements ContractRepository {
       if (shouldQueue) {
         assertListStatus(db, contract, status);
         // Save the whole print selection atomically, with one retryable operation per contract.
-        appendOutbox(db, workspaceId, "contract.update", {
+        enqueue("contract.update", {
           contractIds: [contract.id], status, previousStatus: contract.status, changedAt: timestamp
         });
       }
@@ -527,6 +580,7 @@ export class LocalContractRepository implements ContractRepository {
 
     const db = loadDb();
     const idSet = new Set(contractIds);
+    const enqueue = createContractBatch(db, workspaceId);
     let updatedCount = 0;
 
     const timestamp = now();
@@ -545,7 +599,7 @@ export class LocalContractRepository implements ContractRepository {
       const changes = buildContractAuditChanges(contract, patch);
       if (shouldQueue) {
         updateListedContract(db, contract, { ...contract, ...patch });
-        appendOutbox(db, workspaceId, "contract.update", { id: contract.id, ...patch, baseContract: contract });
+        enqueue("contract.update", { id: contract.id, ...patch, baseContract: contract });
       }
       return {
         ...contract,
@@ -601,29 +655,47 @@ export class LocalContractRepository implements ContractRepository {
   }
 
   async applySoftDelete(id: string, workspaceId: string, shouldQueue = false): Promise<void> {
+    await this.softDeleteMany(workspaceId, [id], shouldQueue);
+  }
+
+  async softDeleteMany(workspaceId: string, ids: string[], shouldQueue = true): Promise<Set<string>> {
     const db = loadDb();
-    const contractIndex = db.contracts.findIndex(
-      (contract) => contract.id === id && contract.workspaceId === workspaceId
-    );
-    if (contractIndex === -1) {
-      return;
+    const indices = new Map(db.contracts.map((contract, index) => [contract.id, index]));
+    const deleted = new Set<string>();
+    const enqueue = createContractBatch(db, workspaceId);
+    for (const id of new Set(ids)) {
+      const index = indices.get(id);
+      if (index === undefined) continue;
+      const previous = db.contracts[index];
+      if (previous.workspaceId !== workspaceId || previous.deletedAt) continue;
+      const timestamp = now();
+      if (shouldQueue) {
+        try {
+          updateListedContract(db, previous, { ...previous, deletedAt: timestamp });
+        } catch (error) {
+          if (ids.length === 1) throw error;
+          continue;
+        }
+        enqueue("contract.delete", { id, baseContract: previous });
+      }
+      db.contracts[index] = {
+        ...previous,
+        deletedAt: timestamp,
+        status: previous.status === "liste" ? "saisie" : previous.status,
+        modifiedAt: timestamp, updatedAt: timestamp,
+        auditHistory: appendContractAuditEntry(previous.auditHistory, {
+          action: "deletion",
+          changes: [],
+          at: timestamp
+        })
+      };
+      deleted.add(id);
     }
-    const timestamp = now();
-    const previous = db.contracts[contractIndex];
-    if (shouldQueue) updateListedContract(db, previous, { ...previous, deletedAt: timestamp });
-    db.contracts[contractIndex] = {
-      ...previous,
-      deletedAt: timestamp,
-      status: previous.status === "liste" ? "saisie" : previous.status,
-      modifiedAt: timestamp, updatedAt: timestamp,
-      auditHistory: appendContractAuditEntry(previous.auditHistory, {
-        action: "deletion",
-        changes: [],
-        at: timestamp
-      })
-    };
-    saveDb(db);
-    if (shouldQueue) queueOutbox(workspaceId, "contract.delete", { id, baseContract: previous });
-    await flushLocalDbWrites();
+    if (deleted.size) {
+      saveDb(db);
+      if (shouldQueue) notifyOutboxQueued();
+      await flushLocalDbWrites();
+    }
+    return deleted;
   }
 }

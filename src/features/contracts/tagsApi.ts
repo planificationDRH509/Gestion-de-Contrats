@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../auth/auth";
 import { getDataProvider } from "../../data/dataProvider";
 import { Tag } from "../../data/types";
-import { POST_IT_MAX_LENGTH } from "../../data/repositories/TagRepository";
+import { POST_IT_MAX_LENGTH, type TagAssignmentChange } from "../../data/repositories/TagRepository";
 import { readCachedTags } from "../../data/local/localTagRepository";
 import { hasWorkspaceOfflineCache } from "../../data/local/offlineStore";
 
@@ -91,16 +91,8 @@ export function useChangeContractTagAssignments() {
   const queryClient = useQueryClient();
   return useMutation({
     networkMode: "always",
-    mutationFn: ({ action, workspaceId, contractIds, tagId }: {
-      action: "add" | "remove";
-      workspaceId: string;
-      contractIds: string[];
-      tagId: string;
-    }) => Promise.allSettled(contractIds.map(id => action === "remove"
-      ? provider.tags.removeFromContract(workspaceId, id, tagId)
-      : provider.tags.assignToContract(workspaceId, id, tagId))),
-    onSuccess: async (results, { contractIds }) => {
-      const changed = new Set(contractIds.filter((_, index) => results[index].status === "fulfilled"));
+    mutationFn: (change: TagAssignmentChange) => provider.tags.changeAssignments(change),
+    onSuccess: async changed => {
       if (!changed.size) return;
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["contracts"] }),

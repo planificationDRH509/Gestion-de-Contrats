@@ -1,14 +1,14 @@
 import { expect, test, type Page } from '@playwright/test';
 import { getFiscalYearForDate } from '../../src/lib/contractDateFilters';
 
-async function openContracts(page: Page, role = 'admin') {
+async function openContracts(page: Page, role = 'admin', count = 26) {
   const now = new Date();
   const workspaceId = 'workspace_default';
   const actor = { id: 'tag-user', workspaceId, username: 'test', name: 'Test', role, taskSessionToken: 'fixture' };
   const [urgent, archive, review] = ['Urgent', 'Archives', 'À revoir'].map(name => ({
     id: name.toLowerCase(), workspaceId, name, color: '#475569', createdAt: now.toISOString(), updatedAt: now.toISOString()
   }));
-  const contracts = Array.from({ length: 26 }, (_, index) => {
+  const contracts = Array.from({ length: count }, (_, index) => {
     const date = new Date(now.getTime() - index * 60_000).toISOString();
     return {
       id: String(index), workspaceId, createdBy: actor.id, firstName: 'Marie', lastName: 'Jean ' + index,
@@ -259,6 +259,34 @@ test.describe('sur écran tactile', () => {
     await page.getByTitle('Retirer le filtre Post-it').tap();
     await expect(card(1)).toContainText('Urgent');
   });
+});
+
+test('ajoute et retire un Post-it sur 1 000 contrats avec une seule notification par action', async ({ page }) => {
+  const { card } = await openContracts(page, 'admin', 1000);
+  await page.getByRole('checkbox', { name: 'Sélectionner cette page' }).check();
+  await page.getByRole('button', { name: /^Sélectionner 1\s?000$/ }).click();
+  const manage = page.getByRole('button', { name: 'Gérer les Post-it de la sélection' });
+  const menu = page.getByRole('menu');
+  await manage.click();
+  await page.evaluate(() => {
+    let count = 0;
+    window.addEventListener('contribution-offline-sync', event => {
+      if ((event as CustomEvent).detail?.queued) document.body.dataset.queued = String(++count);
+    });
+  });
+  await menu.getByRole('button', { name: 'Ajouter Urgent' }).click();
+  await expect(page.getByText('Post-it « Urgent » ajouté à 997 contrats.')).toBeVisible();
+  await expect(page.locator('body')).toHaveAttribute('data-queued', '1');
+  await manage.click();
+  await expect(menu.getByRole('button', { name: 'Ajouter Urgent' })).toHaveCount(0);
+  await menu.getByRole('button', { name: 'Retirer Urgent' }).click();
+  await expect(page.getByText('Post-it « Urgent » retiré de 1000 contrats.')).toBeVisible();
+  await expect(page.locator('body')).toHaveAttribute('data-queued', '2');
+  await expect(page.locator('.selection-counter-toggle')).toHaveText(/1\s?000 sélectionnés/);
+  await page.reload();
+  await expect(card(0)).toContainText('Archives');
+  await expect(card(0)).not.toContainText('Urgent');
+  await expect(card(3)).toContainText('À revoir');
 });
 
 test('removes a shared tag across pages only from selected contracts that carry it', async ({ page }) => {

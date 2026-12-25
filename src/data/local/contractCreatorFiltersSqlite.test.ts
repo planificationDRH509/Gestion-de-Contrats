@@ -60,6 +60,16 @@ it("filters SQLite contracts by creators and dossiers before counting and pagina
       expect((await request("/contracts/list", { ...params, status: ["signe", "imprime"] })).total).toBe(1);
       expect((await request("/contracts/list", { ...params, createdByIds: ["missing"] })).total).toBe(0);
       expect((await request("/contracts/list", { ...params, createdByIds: [] })).total).toBe(4);
+      db.exec(`INSERT INTO tags(id, workspace_id, name, created_at, updated_at)
+        VALUES ('urgent', 'workspace_default', 'Urgent', '2026-01-01', '2026-01-01')`);
+      const change = { workspaceId: params.workspaceId, contractIds: ["contract-2", "contract-3", "contract-2", "missing"], tagId: "urgent" };
+      const tagged = () => request("/contracts/list", { workspaceId: params.workspaceId, tagId: "urgent" });
+      await request("/tags/assignments", { ...change, action: "add" });
+      expect((await tagged()).total).toBe(2);
+      await request("/tags/assignments", { ...change, workspaceId: "workspace_mouvement", action: "remove" });
+      expect((await tagged()).total).toBe(2);
+      await request("/tags/assignments", { ...change, action: "remove" });
+      expect((await tagged()).total).toBe(0);
       db.exec(`INSERT INTO dossiers (id, workspace_id, name, created_at, updated_at)
         VALUES ('a', 'workspace_default', 'A', '2026-01-01', '2026-01-01'),
                ('b', 'workspace_default', 'B', '2026-01-01', '2026-01-01');

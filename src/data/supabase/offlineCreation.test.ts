@@ -32,7 +32,7 @@ function online(value: boolean) {
 }
 function reply(data: unknown, error: unknown = null) {
   const chain: any = {};
-  for (const method of ["select", "eq", "is", "in", "order", "limit", "insert", "upsert", "update", "ilike"]) {
+  for (const method of ["select", "eq", "is", "in", "order", "limit", "insert", "upsert", "update", "delete", "ilike"]) {
     chain[method] = vi.fn(() => chain);
   }
   chain.maybeSingle = vi.fn(async () => ({ data, error }));
@@ -637,6 +637,52 @@ describe("offline status changes", () => {
 
 
 describe("sync recovery", () => {
+  it("replays only unconfirmed Post-it batches after a connection loss and preserves later removals", async () => {
+    const provider = createSupabaseProvider();
+    const { workspaceId } = input;
+    const date = "2026-01-01";
+    const tag = { id: "urgent", workspaceId, name: "Urgent", color: "blue", createdAt: date, updatedAt: date };
+    const ids = Array.from({ length: 220 }, (_, index) => "tagged-" + index);
+    cacheContracts(ids.map(id => ({ ...input, id, salaryText: "TRENTE MILLE", createdAt: date, updatedAt: date, tags: [] })));
+    replaceWorkspaceCache(workspaceId, { applicants: [], contracts: loadDb().contracts, dossiers: [], tags: [tag] });
+    const change = { workspaceId, tagId: tag.id, contractIds: ids };
+    await provider.tags.changeAssignments({ ...change, action: "add" });
+    await provider.tags.changeAssignments({ ...change, action: "remove" });
+    expect(getPendingOutbox()).toHaveLength(440);
+    const first = reply(null), interrupted = reply(null, { message: "Failed to fetch" });
+    mock.from.mockReturnValueOnce(first).mockReturnValueOnce(interrupted);
+    await expect(syncSupabaseOutbox()).rejects.toThrow(/ajouter le Post-it/);
+    expect(first.upsert.mock.calls[0][0]).toHaveLength(100);
+    expect(getPendingOutbox()).toHaveLength(340);
+    const saved = reply(null);
+    mock.from.mockReturnValue(saved);
+    await syncSupabaseOutbox();
+    expect(saved.upsert.mock.calls[0][0]).toEqual(interrupted.upsert.mock.calls[0][0]);
+    expect(saved.upsert.mock.calls.flatMap(([rows]: [unknown[]]) => rows)).toEqual(ids.slice(100).map(contract_id =>
+      ({ contract_id, tag_id: tag.id })));
+    expect(saved.in.mock.calls).toEqual([ids.slice(0, 100), ids.slice(100, 200), ids.slice(200)].map(part => ["contract_id", part]));
+    expect(saved.eq.mock.calls).toEqual(Array(3).fill(["tag_id", tag.id]));
+    expect(getPendingOutbox()).toEqual([]);
+    expect(loadDb().contractTags).toEqual([]);
+  });
+
+  it("isolates a rejected Post-it, leaves its dependent removal pending and retries the other contracts", async () => {
+    for (const type of ["tag.assign", "tag.remove"] as const) {
+      for (const contractId of ["a", "b", "c"]) queueOutbox(input.workspaceId, type, { contractId, tagId: "urgent" });
+    }
+    const rejected = reply(null, { code: "23503", message: "Contrat introuvable" });
+    const saved = reply(null);
+    mock.from.mockReturnValueOnce(rejected).mockReturnValueOnce(saved).mockReturnValueOnce(rejected).mockReturnValue(saved);
+    await syncSupabaseOutbox();
+    expect(rejected.upsert.mock.calls[0][0]).toHaveLength(3);
+    expect(saved.upsert.mock.calls.map(([row]: [{ contract_id: string }]) => row.contract_id)).toEqual(["a", "c"]);
+    expect(saved.eq.mock.calls.filter(([key]: [string]) => key === "contract_id")).toEqual([["contract_id", "a"], ["contract_id", "c"]]);
+    expect(getPendingOutbox()).toMatchObject([
+      { type: "tag.assign", payload: { contractId: "b" }, lastError: expect.stringContaining("introuvable") },
+      { type: "tag.remove", payload: { contractId: "b" }, failureKind: "dependency" }
+    ]);
+  });
+
   it.each([false, true])('synchronizes a new tag and its assignment with insert-only permissions (lost reply: %s)', async loseReply => {
     const provider = createSupabaseProvider();
     cacheContracts([{ ...input, salaryText: 'TRENTE MILLE', id: 'tagged-contract', createdAt: '2026-01-01', updatedAt: '2026-01-01' }]);

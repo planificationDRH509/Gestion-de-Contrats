@@ -31,6 +31,33 @@ beforeEach(() => {
 });
 
 describe("durable offline lists", () => {
+  it("keeps stale comments and sealed members out of partial selection changes", async () => {
+    const contracts = new LocalContractRepository();
+    const id = (await mutateContractListOffline(user, { action: "create", durationMonths: 6, contractIds: ["c1"] }))!;
+    await mutateContractListOffline(user, { action: "seal", listId: id, version: get(id).version });
+    const edits = (await contracts.getByIds(["c1", "c2"], "w")).map(expected => ({ expected, commentaire: "Note" }));
+    await contracts.update({ id: "c2", commentaire: "Autre note" });
+    const queued = vi.fn();
+    window.addEventListener("contribution-offline-sync", queued);
+    try {
+      expect(await contracts.updateComments("w", edits)).toEqual(new Set(["c1"]));
+      expect((await contracts.getById("c2"))?.commentaire).toBe("Autre note");
+      expect(await contracts.softDeleteMany("w", ["c1", "c2", "c2"])).toEqual(new Set(["c2"]));
+      expect((await contracts.getById("c1"))?.commentaire).toBe("Note");
+      expect(await contracts.getById("c2")).toBeNull();
+      expect(get(id).members.map(member => member.id)).toEqual(["c1"]);
+      expect(await contracts.assignToDossier("w", ["c1", "c2", "other"], null)).toBe(2);
+      expect(queued).toHaveBeenCalledTimes(3);
+      expect(getPendingOutbox().slice(-3)).toMatchObject([
+        { type: "contract.delete", payload: { id: "c2", baseContract: { commentaire: "Autre note" } } },
+        { type: "contract.update", payload: { id: "c1", baseContract: { commentaire: "Note" } } },
+        { type: "contract.update", payload: { id: "other" } }
+      ]);
+    } finally {
+      window.removeEventListener("contribution-offline-sync", queued);
+    }
+  });
+
   it("keeps the edit order through lot, dossier, Post-it, comment and status changes until a content edit", async () => {
     const db = loadDb();
     db.contracts.forEach((row, index) => { row.updatedAt = `2026-01-02T10:0${index}:00Z`; });

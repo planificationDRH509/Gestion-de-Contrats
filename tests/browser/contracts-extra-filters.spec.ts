@@ -107,6 +107,66 @@ for (const width of [1280, 320]) {
   });
 }
 
+for (const mobile of [false, true]) {
+  test.describe(mobile ? "Raccourcis tactiles" : "Raccourcis à la souris", () => {
+    test.use({ viewport: { width: mobile ? 390 : 1280, height: 800 }, hasTouch: mobile });
+    test("revient en haut depuis les Post-it, dossiers et lots des cartes, même en réappliquant le filtre", async ({ page }) => {
+      const { workspaceId } = actor;
+      const createdAt = now.toISOString();
+      const tag = { id: "urgent", name: "Urgent", color: "#475569", workspaceId, createdAt, updatedAt: createdAt };
+      const contracts = Array.from({ length: 45 }, (_, i) => ({
+        id: String(i), workspaceId, createdBy: actor.id, firstName: "Marie", lastName: "Jean " + i,
+        nif: String(1234567800 + i), status: "saisie", durationMonths: 6, salaryNumber: 35000,
+        annee_fiscale: year, createdAt: new Date(+now - i * 60_000).toISOString(), updatedAt: createdAt,
+        dossierId: i < 40 ? "bureau" : null, tags: i < 42 ? [tag] : []
+      }));
+      const db = {
+        contracts, tags: [tag],
+        contractTags: contracts.slice(0, 42).map(c => ({ contractId: c.id, tagId: tag.id, createdAt })),
+        dossiers: [{ id: "bureau", name: "Bureau", workspaceId, createdBy: actor.id, createdAt, status: "active" }],
+        contractLists: [{ id: "lot-1", workspaceId, createdAt, durationMonths: 6, history: [], version: 1,
+          members: contracts.slice(0, 38) }]
+      };
+      await page.addInitScript(db => {
+        Object.defineProperty(navigator, "onLine", { get: () => false });
+        localStorage.setItem("contribution_local_db", JSON.stringify(db));
+      }, db);
+      await page.route("**/*.supabase.co/**", route => route.abort("internetdisconnected"));
+      await page.goto(url);
+      const main = page.locator(".main");
+      const scrollTop = () => main.evaluate(el => el.scrollTop);
+      const rows = page.locator(".contracts-row");
+      const count = page.getByRole("status", { name: "Nombre de contrats" });
+      await expect(count).toHaveText("45");
+      async function filter(name: RegExp, expected: string) {
+        const card = rows.nth(11);
+        const toggle = card.locator(".mobile-contract-toggle");
+        if (mobile && await toggle.getAttribute("aria-expanded") !== "true") await toggle.tap();
+        const button = card.getByRole("button", { name });
+        await button.scrollIntoViewIfNeeded();
+        await expect.poll(scrollTop).toBeGreaterThan(300);
+        if (mobile) await button.tap();
+        else await button.click();
+        await expect(count).toHaveText(expected);
+        await expect.poll(scrollTop).toBe(0);
+      }
+      await filter(/Filtrer par Post-it Urgent/, "42");
+      if (!mobile) {
+        await page.getByRole("checkbox", { name: "Sélectionner cette page" }).check();
+        await main.evaluate(el => { el.scrollTop = 700; });
+        await page.locator(".selection-counter-toggle").click();
+        await expect(count).toHaveText("25");
+      }
+      await filter(/Filtrer par Post-it Urgent/, "42");
+      await filter(/Filtrer par dossier/, "40");
+      await filter(/Filtrer par lot/, "38");
+      await filter(/Filtrer par lot/, "38");
+      await filter(/Filtrer par dossier/, "38");
+      if (!mobile) await expect(page.locator(".contracts-row input:checked")).toHaveCount(25);
+    });
+  });
+}
+
 test("keeps filtered pages, bulk selection, navigation and wider search consistent offline", async ({ page }) => {
   const contracts = Array.from({ length: 60 }, (_, index) => {
     const date = new Date(now.getTime() - index * 60_000).toISOString();

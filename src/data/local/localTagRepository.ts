@@ -1,9 +1,9 @@
-import { CreateTagInput, TagRepository } from "../repositories/TagRepository";
+import { CreateTagInput, TagAssignmentChange, TagRepository } from "../repositories/TagRepository";
 import { Tag } from "../types";
 import { createId } from "../../lib/uuid";
 import { historyWithInitialEditTime } from "../../lib/contractAudit";
 import { flushLocalDbWrites, loadDb, saveDb, selectDb } from "./localDb";
-import { queueOutbox } from "./localOutbox";
+import { appendOutbox, createContractBatch, notifyOutboxQueued } from "./localOutbox";
 
 function now() {
   return new Date().toISOString();
@@ -64,96 +64,69 @@ export class LocalTagRepository implements TagRepository {
     };
 
     db.tags.push(tag);
+    appendOutbox(db, input.workspaceId, "tag.create", tag);
     saveDb(db);
-    queueOutbox(input.workspaceId, "tag.create", tag);
+    notifyOutboxQueued();
     await flushLocalDbWrites();
     return tag;
   }
 
-  async applyAssignment(
-    workspaceId: string,
-    contractId: string,
-    tagId: string,
-    shouldQueue = false
-  ): Promise<void> {
+  async changeAssignments({ workspaceId, contractIds, tagId, action }: TagAssignmentChange, shouldQueue = true): Promise<Set<string>> {
+    const saved = new Set<string>();
+    if (!contractIds.length) return saved;
     const db = loadDb();
-    const contractIndex = db.contracts.findIndex(
-      (contract) =>
-        contract.id === contractId &&
-        contract.workspaceId === workspaceId &&
-        !contract.deletedAt
-    );
-    if (contractIndex === -1) {
-      throw new Error("Contrat introuvable.");
-    }
+    const adding = action === "add";
+    const tag = adding ? db.tags.find(item => item.id === tagId && item.workspaceId === workspaceId && !item.deletedAt) : null;
+    if (adding && !tag) throw new Error("Post-it introuvable.");
 
-    const tag = db.tags.find(
-      (item) => item.id === tagId && item.workspaceId === workspaceId && !item.deletedAt
-    );
-    if (!tag) {
-      throw new Error("Post-it introuvable.");
+    const targets = new Set(contractIds);
+    const linked = new Set<string>();
+    for (const link of db.contractTags) if (link.tagId === tagId) linked.add(link.contractId);
+    const enqueue = createContractBatch(db, workspaceId);
+    const timestamp = now();
+    let changed = false;
+    for (const [index, contract] of db.contracts.entries()) {
+      if (!targets.has(contract.id) || contract.workspaceId !== workspaceId || contract.deletedAt) continue;
+      saved.add(contract.id);
+      const current = contract.tags ?? [];
+      const hasTag = current.some(item => item.id === tagId);
+      if (hasTag === adding && linked.has(contract.id) === adding) continue;
+      changed = true;
+      if (adding && !linked.has(contract.id)) {
+        db.contractTags.push({ contractId: contract.id, tagId, createdAt: timestamp });
+      }
+      if (hasTag !== adding) {
+        db.contracts[index] = {
+          ...contract,
+          tags: tag ? [...current, tag] : current.filter(item => item.id !== tagId),
+          auditHistory: historyWithInitialEditTime(contract),
+          updatedAt: timestamp
+        };
+      }
+      if (shouldQueue) enqueue(adding ? "tag.assign" : "tag.remove", { contractId: contract.id, tagId });
     }
-
-    const exists = db.contractTags.some(
-      (item) => item.contractId === contractId && item.tagId === tagId
-    );
-    if (!exists) {
-      db.contractTags.push({ contractId, tagId, createdAt: now() });
+    if (changed) {
+      if (!adding) db.contractTags = db.contractTags.filter(link => link.tagId !== tagId || !saved.has(link.contractId));
+      saveDb(db);
+      if (shouldQueue) notifyOutboxQueued();
     }
-
-    const currentTags = db.contracts[contractIndex].tags ?? [];
-    if (!currentTags.some((item) => item.id === tag.id)) {
-      db.contracts[contractIndex] = {
-        ...db.contracts[contractIndex],
-        tags: [...currentTags, tag],
-        auditHistory: historyWithInitialEditTime(db.contracts[contractIndex]),
-        updatedAt: now()
-      };
-    }
-
-    saveDb(db);
-    if (shouldQueue) {
-      queueOutbox(workspaceId, "tag.assign", { contractId, tagId });
-    }
+    // A previous attempt may still be awaiting durable storage.
     await flushLocalDbWrites();
+    return saved;
+  }
+
+  async applyAssignment(workspaceId: string, contractId: string, tagId: string, shouldQueue = false): Promise<void> {
+    const saved = await this.changeAssignments({ workspaceId, contractIds: [contractId], tagId, action: "add" }, shouldQueue);
+    if (!saved.has(contractId)) throw new Error("Contrat introuvable.");
   }
 
   async assignToContract(workspaceId: string, contractId: string, tagId: string): Promise<void> {
     await this.applyAssignment(workspaceId, contractId, tagId, true);
   }
 
-  async applyRemoval(
-    workspaceId: string,
-    contractId: string,
-    tagId: string,
-    shouldQueue = false
-  ): Promise<void> {
-    const db = loadDb();
-    const contractIndex = db.contracts.findIndex(
-      (contract) =>
-        contract.id === contractId &&
-        contract.workspaceId === workspaceId &&
-        !contract.deletedAt
-    );
-    if (contractIndex === -1) {
-      throw new Error("Contrat introuvable.");
-    }
-
-    db.contractTags = db.contractTags.filter(
-      (item) => !(item.contractId === contractId && item.tagId === tagId)
-    );
-    db.contracts[contractIndex] = {
-      ...db.contracts[contractIndex],
-      tags: (db.contracts[contractIndex].tags ?? []).filter((tag) => tag.id !== tagId),
-      auditHistory: historyWithInitialEditTime(db.contracts[contractIndex]),
-      updatedAt: now()
-    };
-
-    saveDb(db);
-    if (shouldQueue) {
-      queueOutbox(workspaceId, "tag.remove", { contractId, tagId });
-    }
-    await flushLocalDbWrites();
+  async applyRemoval(workspaceId: string, contractId: string, tagId: string, shouldQueue = false): Promise<void> {
+    const saved = await this.changeAssignments({ workspaceId, contractIds: [contractId], tagId, action: "remove" }, shouldQueue);
+    if (!saved.has(contractId)) throw new Error("Contrat introuvable.");
   }
 
   async removeFromContract(workspaceId: string, contractId: string, tagId: string): Promise<void> {

@@ -332,9 +332,13 @@ export function useAppendContractComments() {
     mutationFn: async ({ workspaceId, ids, text }: { workspaceId: string; ids: string[]; text: string }) => {
       if (!user || user.workspaceId !== workspaceId || !text.trim()) return new Set<string>();
       const contracts = await provider.contracts.getByIds(ids, workspaceId);
+      const edits = contracts.map(expected => ({
+        expected,
+        commentaire: writeComments([...readComments(expected.commentaire, expected.auditHistory), userComment(text, user)])
+      }));
+      if (provider.contracts.updateComments) return provider.contracts.updateComments(workspaceId, edits);
       const saved = new Set<string>();
-      for (const contract of contracts) {
-        const commentaire = writeComments([...readComments(contract.commentaire, contract.auditHistory), userComment(text, user)]);
+      for (const { expected: contract, commentaire } of edits) {
         try {
           await provider.contracts.update({ id: contract.id, workspaceId, commentaire }, contract);
           saved.add(contract.id);
@@ -415,9 +419,8 @@ export function useAssignContractsToDossier() {
       queryClient.invalidateQueries({
         queryKey: ["dossiers", "metrics", variables.workspaceId]
       });
-      variables.contractIds.forEach((id) => {
-        queryClient.invalidateQueries({ queryKey: ["contract", id] });
-      });
+      const ids = new Set(variables.contractIds);
+      queryClient.invalidateQueries({ queryKey: ["contract"], predicate: query => ids.has(String(query.queryKey[1])) });
     }
   });
 }
@@ -455,9 +458,8 @@ export function useChangeContractsStatus() {
       queryClient.invalidateQueries({
         queryKey: ["dossiers", "metrics", variables.workspaceId]
       });
-      variables.contractIds.forEach((id) => {
-        queryClient.invalidateQueries({ queryKey: ["contract", id] });
-      });
+      const ids = new Set(variables.contractIds);
+      queryClient.invalidateQueries({ queryKey: ["contract"], predicate: query => ids.has(String(query.queryKey[1])) });
     }
   });
 }
@@ -482,9 +484,8 @@ export function useChangeContractsDuration() {
       queryClient.invalidateQueries({
         queryKey: ["dossiers", "metrics", variables.workspaceId]
       });
-      variables.contractIds.forEach((id) => {
-        queryClient.invalidateQueries({ queryKey: ["contract", id] });
-      });
+      const ids = new Set(variables.contractIds);
+      queryClient.invalidateQueries({ queryKey: ["contract"], predicate: query => ids.has(String(query.queryKey[1])) });
     }
   });
 }
@@ -592,6 +593,14 @@ export function useDeleteContracts() {
     retry: false,
     mutationFn: async ({ ids, workspaceId }: { ids: string[]; workspaceId: string }) => {
       const deleted = new Set<string>();
+      if (provider.contracts.softDeleteMany && ids.length > 1) {
+        try {
+          return await provider.contracts.softDeleteMany(workspaceId, ids);
+        } catch (error) {
+          console.error(error);
+          return deleted;
+        }
+      }
       for (const id of new Set(ids)) {
         try {
           await provider.contracts.softDelete(id, workspaceId);

@@ -1,4 +1,4 @@
-import { CreateTagInput, TagRepository } from "../repositories/TagRepository";
+import { CreateTagInput, TagAssignmentChange, TagRepository } from "../repositories/TagRepository";
 import { Tag } from "../types";
 import { sqliteApiRequest } from "./sqliteApiClient";
 
@@ -12,6 +12,11 @@ export class SqliteTagRepository implements TagRepository {
       method: "POST",
       body: input
     });
+  }
+
+  async changeAssignments(change: TagAssignmentChange): Promise<Set<string>> {
+    const saved = await sqliteApiRequest<string[]>("/tags/assignments", { method: "POST", body: change });
+    return new Set(saved);
   }
 
   async assignToContract(workspaceId: string, contractId: string, tagId: string): Promise<void> {

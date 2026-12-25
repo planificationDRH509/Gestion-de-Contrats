@@ -10,6 +10,7 @@ import {
 
 export type ImportCreation = { contract: CreateContractInput; applicant: UpsertApplicantInput };
 export type ImportedCreation = { contract: Contract; applicant: Applicant };
+export type ContractCommentEdit = { expected: Contract; commentaire: string | null };
 
 export interface ContractRepository {
   /** Null means preflight failed before any write. Retry with individual error handling. */
@@ -20,6 +21,7 @@ export interface ContractRepository {
   create(input: CreateContractInput): Promise<Contract>;
   createMany(inputs: CreateContractInput[]): Promise<Contract[]>;
   update(input: UpdateContractInput, expected?: Contract): Promise<Contract>;
+  updateComments?(workspaceId: string, edits: ContractCommentEdit[]): Promise<Set<string>>;
   assignToDossier(
     workspaceId: string,
     contractIds: string[],
@@ -36,6 +38,7 @@ export interface ContractRepository {
     durationMonths: number
   ): Promise<number>;
   softDelete(id: string, workspaceId: string, expected?: Contract): Promise<void>;
+  softDeleteMany?(workspaceId: string, ids: string[]): Promise<Set<string>>;
   restore(id: string, workspaceId: string): Promise<void>;
   permanentlyDelete(id: string, workspaceId: string): Promise<void>;
 }

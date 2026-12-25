@@ -441,13 +441,18 @@ test('adds filtered results even when hidden checks bring the selection up to th
   await expect(counter).toHaveText('246 sélectionnés');
 });
 
-test('revient en haut à la recherche, au changement de filtre et à la réinitialisation sans perdre les coches', async ({ page }) => {
+function listScroll(page: Page) {
   const main = page.locator('.main');
   const scrollTop = () => main.evaluate(el => el.scrollTop);
   async function scrollDown() {
     await main.evaluate(el => { el.scrollTop = 600; });
     await expect.poll(scrollTop).toBeGreaterThan(500);
   }
+  return { scrollTop, scrollDown };
+}
+
+test('revient en haut à la recherche, au changement de filtre et à la réinitialisation sans perdre les coches', async ({ page }) => {
+  const { scrollTop, scrollDown } = listScroll(page);
   const marie = page.getByRole('checkbox', { name: 'Sélectionner Marie Jean' });
   const counter = page.locator('.selection-counter-toggle');
   await marie.check();
@@ -467,11 +472,41 @@ test('revient en haut à la recherche, au changement de filtre et à la réiniti
   await page.keyboard.press('Escape');
   await expect.poll(scrollTop).toBe(0);
   await expect(counter).toHaveText('1 sélectionné 1 hors filtre');
+  await page.locator('[aria-controls="contract-advanced-filters"]').click();
+  await scrollDown();
+  await page.getByTitle('Retirer le filtre · Femme').click();
+  await expect.poll(scrollTop).toBe(0);
+  await expect(page.getByRole('searchbox', { name: /Rechercher par nom/ })).toHaveValue('Camille');
+  await expect(counter).toHaveText('1 sélectionné 1 hors filtre');
   await scrollDown();
   await page.getByRole('button', { name: 'Réinitialiser', exact: true }).click();
   await expect(marie).toBeChecked();
   await expect.poll(scrollTop).toBe(0);
   await expect(counter).toHaveText('1 sélectionné');
+});
+
+test('remonte à chaque modification de filtre ou de tri même si le nombre de résultats reste identique', async ({ page }) => {
+  const { scrollTop, scrollDown } = listScroll(page);
+  const total = page.getByRole('status', { name: 'Nombre de contrats' });
+  await expect(total).toHaveText('246');
+  await page.getByRole('button', { name: 'Filtres', exact: true }).click();
+  await page.locator('#contract-advanced-filters').getByRole('button', { name: 'Contrat', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Contrat' }).getByRole('button', { name: 'Salaire' }).click();
+  const salary = page.getByRole('dialog', { name: 'Salaire' });
+  await scrollDown();
+  await salary.getByRole('button', { name: 'Exact', exact: true }).click();
+  await expect.poll(scrollTop).toBe(0);
+  await scrollDown();
+  await salary.getByLabel('Salaire exact').fill('35000');
+  await expect.poll(scrollTop).toBe(0);
+  await expect(total).toHaveText('246');
+  await page.keyboard.press('Escape');
+  await scrollDown();
+  await page.getByRole('button', { name: 'Trier', exact: true }).click();
+  await page.getByRole('menu').getByText('Plus anciens').click();
+  await expect(page.locator('.contracts-row').first()).toContainText('Exemple-245');
+  await expect.poll(scrollTop).toBe(0);
+  await expect(total).toHaveText('246');
 });
 
 test('the selection counter shows hidden checks and restores filters, page and scroll', async ({ page }, testInfo) => {

@@ -1681,6 +1681,35 @@ async function handleSpellingCorrection(req: IncomingMessage, res: ServerRespons
   sendJson(res, 200, { contracts: targets.size, references: references.size });
 }
 
+async function handleTagAssignments(req: IncomingMessage, res: ServerResponse, db: DatabaseSync) {
+  const { workspaceId, contractIds, tagId, action } = await parseBody(req);
+  if (!asString(workspaceId) || !asString(tagId) || !Array.isArray(contractIds) ||
+      contractIds.some(id => !asString(id)) || (action !== "add" && action !== "remove")) {
+    throw new HttpError(400, "Sélection de Post-it invalide.");
+  }
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const rows = db.prepare(`SELECT id_contrat FROM contrat
+      WHERE workspace_id = ? AND deleted_at IS NULL AND id_contrat IN (SELECT value FROM json_each(?))
+        AND EXISTS (SELECT 1 FROM tags WHERE id = ? AND workspace_id = contrat.workspace_id
+          AND (deleted_at IS NULL OR ? = 'remove'))`)
+      .all(asString(workspaceId), JSON.stringify(contractIds), asString(tagId), action);
+    const saved = rows.map(row => row.id_contrat);
+    if (action === "add") {
+      db.prepare(`INSERT OR IGNORE INTO contract_tags (contract_id, tag_id, created_at)
+        SELECT value, ?, ? FROM json_each(?)`).run(asString(tagId), nowIso(), JSON.stringify(saved));
+    } else {
+      db.prepare("DELETE FROM contract_tags WHERE tag_id = ? AND contract_id IN (SELECT value FROM json_each(?))")
+        .run(asString(tagId), JSON.stringify(saved));
+    }
+    db.exec("COMMIT");
+    sendJson(res, 200, saved);
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+}
+
 async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
   const db = getDb();
   const method = (req.method ?? "GET").toUpperCase();
@@ -1850,6 +1879,10 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
     const row = db.prepare("SELECT * FROM tags WHERE id = :id").get({ id }) as TagRow;
     sendJson(res, 200, mapTag(row));
     return;
+  }
+
+  if (pathname === `${API_PREFIX}/tags/assignments` && method === "POST") {
+    return handleTagAssignments(req, res, db);
   }
 
   if (pathname === `${API_PREFIX}/tags/assign` && method === "POST") {

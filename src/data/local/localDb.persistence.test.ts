@@ -118,6 +118,39 @@ it.each(['add', 'remove'] as const)('keeps list membership and contract status c
   } finally { vi.useRealTimers(); }
 });
 
+it("commits a selection and its Post-it queue together, including on retry after a storage failure", async () => {
+  const { LocalTagRepository } = await import("./localTagRepository");
+  const tags = new LocalTagRepository();
+  const tag = await tags.create({ workspaceId: "w", name: "Urgent" });
+  const initial = db.loadDb();
+  const row = { ...legacyPerson, gender: "Homme" as const, applicantId: legacyPerson.nif, status: "saisie" as const,
+    position: "Agent", assignment: "Centre", salaryNumber: 30000, salaryText: "TRENTE MILLE", durationMonths: 12 };
+  initial.contracts = [{ ...row, id: "a" }, { ...row, id: "b" }, { ...row, id: "other", workspaceId: "other" },
+    { ...row, id: "deleted", deletedAt: "2026-10-01" }];
+  db.saveDb(initial);
+  await db.flushLocalDbWrites();
+  const change = { workspaceId: "w", tagId: tag.id, contractIds: ["a", "a", "b", "missing", "other", "deleted"] };
+  const writes = vi.spyOn(records, "writeRecords").mockRejectedValueOnce(new DOMException("Full", "QuotaExceededError"));
+  await expect(tags.changeAssignments({ ...change, action: "add" })).rejects.toThrow();
+  expect(db.getLocalStorageError()).toBeTruthy();
+  const before = (await records.readRecords())!;
+  expect(before.contractTags).toHaveLength(0);
+  expect(before.outbox.map(item => item.type)).toEqual(["tag.create"]);
+  expect(await tags.changeAssignments({ ...change, action: "add" })).toEqual(new Set(["a", "b"]));
+  expect(writes).toHaveBeenCalledTimes(2);
+  expect(db.getLocalStorageError()).toBeNull();
+  const after = (await records.readRecords())!;
+  expect(after.contractTags.map(link => link.contractId)).toEqual(["a", "b"]);
+  expect(after.outbox.map(item => [item.type, item.sequence, item.payload.contractId])).toEqual([
+    ["tag.create", 1, undefined], ["tag.assign", 2, "a"], ["tag.assign", 3, "b"]
+  ]);
+  await tags.changeAssignments({ ...change, action: "remove" });
+  expect(writes).toHaveBeenCalledTimes(3);
+  const removed = (await records.readRecords())!;
+  expect(removed.contractTags).toHaveLength(0);
+  expect(removed.outbox.slice(3).map(item => item.type)).toEqual(["tag.remove", "tag.remove"]);
+});
+
 it.each(['assign', 'remove'] as const)('keeps tag changes after another tab edits the contract: %s', async action => {
   const { LocalContractRepository } = await import('./localContractRepository');
   const { LocalTagRepository } = await import('./localTagRepository');

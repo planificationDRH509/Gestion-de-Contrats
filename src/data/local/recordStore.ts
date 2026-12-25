@@ -1,5 +1,5 @@
 import { editTime, localEditWins } from "../latestEdit";
-import { sealLocalValue, openLocalValues } from "./deviceVault";
+import { sealLocalValues, openLocalValues } from "./deviceVault";
 import type { LocalDb } from "./localDb";
 import { compactContractRecord } from "./derivedContractStorage";
 
@@ -247,11 +247,18 @@ async function writeRows(previous: Map<string, unknown>, next: Map<string, unkno
     }
     // A rejected download cannot advertise its revision or overwrite unrelated
     // cache rows. Keep all user changes in the same atomic data/outbox commit.
-    const prepared = await Promise.all(changes.map(async change => {
+    const values: unknown[] = [];
+    for (const change of changes) {
       const value = compactContractRecord(change.key,
         discardCache && cacheKeys?.has(change.key) ? decrypted.get(change.key) : merged.get(change.key));
       merged.set(change.key, value);
-      return { key: change.key, value: value === undefined ? undefined : await sealLocalValue(value), revision: crypto.randomUUID() };
+      if (value !== undefined) values.push(value);
+    }
+    // Limit concurrent encryption even when one selection changes thousands of rows.
+    const sealed = values.length ? await sealLocalValues(values) : [];
+    let nextValue = 0;
+    const prepared = changes.map(({ key }) => ({
+      key, value: merged.get(key) === undefined ? undefined : sealed[nextValue++], revision: crypto.randomUUID()
     }));
     const committed = await new Promise<boolean>((resolve, reject) => {
       const transaction = db.transaction("records", "readwrite");

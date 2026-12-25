@@ -190,7 +190,7 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
     ? { mode: "with", ids: [storedDossier] } : storedDossier ?? allDossiers, [storedDossier]);
   function changeDossierFilter(next: DossierFilter) {
     setDossierFilter(next);
-    setPage(1);
+    showFirstFilteredPage();
   }
   const [lotFilter, setLotFilter] = useSessionState<LotFilter>("ContractsListPage.selectedLotIds", lot ? lot.ids ?? [lot.id] : []);
   const selectedLotIds = Array.isArray(lotFilter) ? lotFilter : undefined;
@@ -581,12 +581,12 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
     items: scopedItems.slice((page - 1) * pageSize, page * pageSize), total: scopedItems.length, page, pageSize
   } : baseData, [baseData, scopedItems, page, pageSize]);
   const wider = useWiderContractSearch(queryParams, filteredData, query, scopedItems, extraKey);
+  // Follow the controls themselves, even when an edit leaves the effective query unchanged.
   const filterKey = JSON.stringify({
-    view: contractViewKey(dossier, lot?.id), query: query.trim(), showAll, selectedUserIds, statusFilter, folder, selectedLotIds,
-    fiscalYearFilter, dateFilterMode, day: queryParams.dateFilterDate, start: queryParams.dateFilterStart,
-    end: queryParams.dateFilterEnd, tagFilterId: queryParams.tagId ?? queryParams.tagIds ?? null,
-    selectedAssignments, selectedDepartments, selectedCommunes,
-    selectedDurations, extraKey
+    view: contractViewKey(dossier, lot?.id), query, sort, showAll, selectedUserIds, statusFilter, folder, lotFilter,
+    fiscalYearFilter, dateFilterMode, dateFilterDate, dateFilterStart, dateFilterEnd, tagFilterIds,
+    selectedAssignments, selectedDepartments, selectedCommunes, selectedDurations, storedPositions,
+    personnelTypes, extra, invertFilters, expanded: wider.expanded
   });
   const filtersLoading = (needsLots && !listsQuery.data) ||
     ((selectedCommunes.length || selectedDepartments.length) && loadingInstitutions);
@@ -658,17 +658,16 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
   useLayoutEffect(() => {
     setSelectingResults(false);
     return () => { resultSelectionRequest.current?.abort(); };
-  }, [filterKey, wider.expanded, selected, showingSelection]);
-  const previousFilters = useRef({ filterKey, expanded: wider.expanded });
+  }, [filterKey, selected, showingSelection]);
+  const previousFilters = useRef(filterKey);
   useLayoutEffect(() => {
-    const previous = previousFilters.current;
-    if (previous.filterKey !== filterKey || previous.expanded !== wider.expanded) {
-      previousFilters.current = { filterKey, expanded: wider.expanded };
+    if (previousFilters.current !== filterKey) {
+      previousFilters.current = filterKey;
       const main = pageRef.current?.closest(".main");
       if (main) main.scrollTop = 0;
     }
     setContextMenu(menu => menu?.id === "tag-filter-trigger" ? menu : null);
-  }, [filterKey, wider.expanded]);
+  }, [filterKey]);
   useLayoutEffect(() => { setContextMenu(null); }, [isMobile]);
   useLayoutEffect(() => {
     if (hasSelection) return;
@@ -889,10 +888,20 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
     [selectedAssignments, selectedPositions, personnelTypes, selectedDurations, selectedDepartments, selectedCommunes]
       .some(values => values.length > 0)));
 
-  function applyTagFilters(ids: string[]) {
-    setSelectionView(null);
-    setTagFilterIds(ids);
+  function showFirstFilteredPage() {
+    // A card shortcut can reapply the same filter, even from the selection-only view.
+    if (view) {
+      previousView.current = null;
+      setSelectionView(null);
+    }
     setPage(1);
+    const main = pageRef.current?.closest(".main");
+    if (main) main.scrollTop = 0;
+  }
+
+  function applyTagFilters(ids: string[]) {
+    setTagFilterIds(ids);
+    showFirstFilteredPage();
   }
 
   function toggleTagFilter(id: string) {
@@ -904,9 +913,8 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
   }
 
   function applyLotFilter(filter: LotFilter) {
-    setSelectionView(null);
     setLotFilter(filter);
-    setPage(1);
+    showFirstFilteredPage();
     setContextMenu(null);
   }
 
@@ -1290,9 +1298,13 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
     setActionMessage(null);
     setActionError(null);
 
-    const results = await changeTag.mutateAsync({ action, workspaceId, contractIds, tagId: tag.id });
-    const failureCount = results.filter((result) => result.status === "rejected").length;
-    const successCount = contractIds.length - failureCount;
+    const saved = await changeTag.mutateAsync({ action, workspaceId, contractIds, tagId: tag.id }).catch(error => {
+      console.error(error);
+      return new Set<string>();
+    });
+    const failed = contractIds.filter(id => !saved.has(id));
+    const failureCount = failed.length;
+    const successCount = saved.size;
 
     if (failureCount === 0) {
       setContextMenu(null);
@@ -1304,10 +1316,7 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
       return;
     }
 
-    keepFailed(targets, contractIds.filter((_, index) => results[index].status === "rejected"));
-    results.forEach((result) => {
-      if (result.status === "rejected") console.error(result.reason);
-    });
+    keepFailed(targets, failed);
     const failures = `${failureCount} contrat${failureCount > 1 ? "s" : ""} sur ${contractIds.length}.`;
     setActionError(action === "remove"
       ? `Impossible de retirer le Post-it « ${tag.name} » de ${failures}`
@@ -1471,7 +1480,7 @@ function ContractResults({ dossier, lot, owner }: { dossier?: string; lot?: LotV
   const actions: RowEvents = {
     navigate, handleContextMenu, toggleContextMenu, toggleSelection, openResult, handlePrint,
     startEdit: cardEdit.start, setAttachmentContract, setCommentOpen, retryContractSync,
-    applyTagFilter, applyLotFilter, assignLot, openDossierPicker, changeDossierFilter, setSelectionView,
+    applyTagFilter, applyLotFilter, assignLot, openDossierPicker, changeDossierFilter,
     removeTag: (tag, id) => void changeTagsOnContracts(tag, "remove", [id]),
     togglePin: id => void pinnedContracts.toggle(id).catch(error => {
       setActionError(error instanceof Error ? error.message : "Épinglage impossible.");
@@ -2458,7 +2467,6 @@ type RowEvents = {
   assignLot: (id: string) => void;
   openDossierPicker: (ids: string[]) => void;
   changeDossierFilter: (filter: DossierFilter) => void;
-  setSelectionView: (view: null) => void;
   removeTag: (tag: Tag, id: string) => void;
   togglePin: (id: string) => void;
   togglePhone: (id: string) => void;
@@ -2646,7 +2654,6 @@ const ContractListRow = memo(function ContractListRow({
                 className={`badge dossier-badge assigned ${folder.ids.includes(contract.dossierId) ? "active" : ""}`}
                 aria-label="Filtrer par dossier"
                 {...badgeActions(() => {
-                  events.current.setSelectionView(null);
                   if (!contract.dossierId) return;
                   events.current.changeDossierFilter(folder.ids.length === 1 && folder.ids[0] === contract.dossierId
                     ? allDossiers : { mode: "with", ids: [contract.dossierId] });

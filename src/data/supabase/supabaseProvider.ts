@@ -29,11 +29,11 @@ import { setOutboxError } from "../local/localOutbox";
 import { assertNoFiscalYearDuplicate, FiscalYearDuplicateError } from "../contractIdentity";
 import { isImportedContractCreation, readSkippedContractIds, skipDuplicateContract } from "../local/skipDuplicateContract";
 import { ApplicantRepository } from "../repositories/ApplicantRepository";
-import { ContractRepository } from "../repositories/ContractRepository";
+import { ContractRepository, type ContractCommentEdit } from "../repositories/ContractRepository";
 import { DossierRepository } from "../repositories/DossierRepository";
 import { PrintJobRepository } from "../repositories/PrintJobRepository";
 import { AutocompleteRepository } from "../repositories/AutocompleteRepository";
-import { CreateTagInput, TagRepository } from "../repositories/TagRepository";
+import { CreateTagInput, TagAssignmentChange, TagRepository } from "../repositories/TagRepository";
 import {
   AddressSuggestion,
   PositionSuggestion,
@@ -92,6 +92,7 @@ import {
   replaceLocalTagId,
   replaceWorkspaceCache,
   removeOutboxItem,
+  removeOutboxItems,
   removeCachedContract,
   setWorkspaceSyncMetadata,
   upsertApplicantOffline
@@ -1322,34 +1323,31 @@ class SupabaseTagRepository implements TagRepository {
     return mapTag(data);
   }
 
-  async assignToContract(workspaceId: string, contractId: string, tagId: string): Promise<void> {
-    void workspaceId;
-    const client = getSupabaseClient();
-    const { error } = await (client
-      .from("contract_tags")
-      // Associations are insert/delete only. Ignoring an existing pair also
-      // makes retries safe when the first acknowledgement was lost.
-      .upsert({ contract_id: contractId, tag_id: tagId } as any, {
-        onConflict: "contract_id,tag_id", ignoreDuplicates: true
-      }) as any);
-
-    if (error) {
-      throw repositoryError("Impossible d'ajouter le Post-it au contrat.", error);
+  async changeAssignments({ action, contractIds, tagId }: TagAssignmentChange): Promise<Set<string>> {
+    if (!contractIds.length) return new Set();
+    const links = getSupabaseClient().from("contract_tags");
+    if (action === "add") {
+      const rows = contractIds.map(contract_id => ({ contract_id, tag_id: tagId }));
+      // Associations are insert/delete only. Retries after a lost reply are idempotent.
+      const options = { onConflict: "contract_id,tag_id", ignoreDuplicates: true };
+      const { error } = await (rows.length === 1 ? links.upsert(rows[0], options) : links.upsert(rows, options));
+      if (error) throw repositoryError("Impossible d'ajouter le Post-it au contrat.", error);
+    } else {
+      const deletion = links.delete().eq("tag_id", tagId);
+      const { error } = await (contractIds.length === 1
+        ? deletion.eq("contract_id", contractIds[0])
+        : deletion.in("contract_id", contractIds));
+      if (error) throw repositoryError("Impossible de retirer le Post-it du contrat.", error);
     }
+    return new Set(contractIds);
+  }
+
+  async assignToContract(workspaceId: string, contractId: string, tagId: string): Promise<void> {
+    await this.changeAssignments({ workspaceId, contractIds: [contractId], tagId, action: "add" });
   }
 
   async removeFromContract(workspaceId: string, contractId: string, tagId: string): Promise<void> {
-    void workspaceId;
-    const client = getSupabaseClient();
-    const { error } = await client
-      .from("contract_tags")
-      .delete()
-      .eq("contract_id", contractId)
-      .eq("tag_id", tagId);
-
-    if (error) {
-      throw repositoryError("Impossible de retirer le Post-it du contrat.", error);
-    }
+    await this.changeAssignments({ workspaceId, contractIds: [contractId], tagId, action: "remove" });
   }
 }
 
@@ -1731,6 +1729,25 @@ async function sendImportGroup(first: OutboxItem, queued: OutboxItem[], start: n
   return 2 * receipts.length;
 }
 
+/** Only combine adjacent, still-pending operations. A tag creation may have
+ * reconciled the local tag ID since the initial queue was read. */
+function pendingTagGroup(first: OutboxItem, queue: OutboxItem[], start: number, blocked: Set<string>) {
+  return selectDb(db => {
+    const index = db.outbox.findIndex(item => item.id === first.id);
+    const group: { id: string; contractId: string }[] = [];
+    // Bound the URL of DELETE ... IN as well as the size of inserts.
+    for (const item of db.outbox.slice(index, index + 100)) {
+      const { contractId, tagId } = item.payload;
+      if (item.id !== queue[start + group.length]?.id || item.syncedAt || item.type !== first.type ||
+          item.workspaceId !== first.workspaceId || item.actorId !== first.actorId ||
+          typeof contractId !== "string" || !contractId || tagId !== first.payload.tagId ||
+          outboxKeys(item).some(key => blocked.has(key))) break;
+      group.push({ id: item.id, contractId });
+    }
+    return group;
+  });
+}
+
 function syncPendingOutbox() {
   if (outboxSyncPromise) return outboxSyncPromise;
   let didBegin = false;
@@ -1760,6 +1777,7 @@ function syncPendingOutbox() {
       throw repositoryError(message, cause);
     }
     let batchesAvailable = true;
+    let individualTagsUntil = 0;
     for (let index = 0; index < queue.length; index++) {
       if (isSupabaseRestricted()) throw restrictionError();
       const queued = queue[index];
@@ -1793,10 +1811,11 @@ function syncPendingOutbox() {
         if (item.actorId && item.actorId !== actor?.id) throw new Error("Reconnectez le compte ayant effectué cette modification pour la synchroniser.");
         // Only earlier identity writes are prerequisites. Later edits must keep
         // their position, especially when a list operation separates them.
-        const pendingBefore = getPendingOutbox();
-        if ((item.type === "contract.create" || item.type === "contract.update") && pendingBefore.slice(0, pendingBefore.findIndex(pending => pending.id === item.id)).some(pending =>
+        let acknowledged = [item.id];
+        if ((item.type === "contract.create" || item.type === "contract.update") && selectDb(db =>
+          db.outbox.slice(0, db.outbox.findIndex(pending => pending.id === item.id)).some(pending => !pending.syncedAt &&
           pending.workspaceId === item.workspaceId && pending.type === "applicant.upsert" &&
-          (item.payload.nif && pending.payload.nif === item.payload.nif || item.payload.applicantId && pending.payload.id === item.payload.applicantId))) {
+          (item.payload.nif && pending.payload.nif === item.payload.nif || item.payload.applicantId && pending.payload.id === item.payload.applicantId)))) {
           keys.filter(key => key.includes(":contract:")).forEach(key => blockedKeys.add(key));
           setOutboxError(item.id, "La fiche d’identification doit être synchronisée avant ce contrat.", undefined, "dependency");
           continue;
@@ -1960,18 +1979,30 @@ function syncPendingOutbox() {
             replaceLocalTagId(item.workspaceId, payload.id, tag);
           }
           cacheTag(tag);
-        } else if (item.type === "tag.assign") {
+        } else if (item.type === "tag.assign" || item.type === "tag.remove") {
           const payload = item.payload as { contractId?: string; tagId?: string };
           if (payload.contractId && payload.tagId) {
-            await tags.assignToContract(item.workspaceId, payload.contractId, payload.tagId);
-          }
-        } else if (item.type === "tag.remove") {
-          const payload = item.payload as { contractId?: string; tagId?: string };
-          if (payload.contractId && payload.tagId) {
-            await tags.removeFromContract(item.workspaceId, payload.contractId, payload.tagId);
+            const group = index < individualTagsUntil ? [] : pendingTagGroup(item, queue, index, blockedKeys);
+            if (group.length > 1) {
+              try {
+                await tags.changeAssignments({ workspaceId: item.workspaceId, tagId: payload.tagId,
+                  contractIds: group.map(row => row.contractId), action: item.type === "tag.assign" ? "add" : "remove" });
+                acknowledged = group.map(row => row.id);
+              } catch (error) {
+                if (isTransientSyncFailure(error)) throw error;
+                // A rejected batch cannot identify the failing contract. Retry
+                // its rows separately with the usual dependency checks.
+                individualTagsUntil = index + group.length;
+              }
+            }
+            if (acknowledged.length === 1) {
+              if (item.type === "tag.assign") await tags.assignToContract(item.workspaceId, payload.contractId, payload.tagId);
+              else await tags.removeFromContract(item.workspaceId, payload.contractId, payload.tagId);
+            }
           }
         }
-        removeOutboxItem(item.id);
+        removeOutboxItems(acknowledged);
+        index += acknowledged.length - 1;
         if (syncedContract) cacheContract(syncedContract);
         cacheContracts(syncedContracts, identityRevision);
         if (syncedDossier) cacheDossier(syncedDossier);
@@ -1988,7 +2019,7 @@ function syncPendingOutbox() {
 
         setWorkspaceSyncMetadata(item.workspaceId, {
           lastSyncedAt: new Date().toISOString(),
-          lastError: getPendingOutbox().find((pending) => pending.workspaceId === item.workspaceId && pending.lastError)?.lastError ?? null
+          lastError: selectDb(db => db.outbox.find(pending => !pending.syncedAt && pending.workspaceId === item.workspaceId && pending.lastError)?.lastError) ?? null
         });
         await flushLocalDbWrites();
         notifySyncState();
@@ -2522,6 +2553,10 @@ class OfflineFirstContractRepository implements ContractRepository {
     return this.local.update(input, expected);
   }
 
+  updateComments(workspaceId: string, edits: ContractCommentEdit[]) {
+    return this.local.updateComments(workspaceId, edits);
+  }
+
   async assignToDossier(
     workspaceId: string,
     contractIds: string[],
@@ -2549,6 +2584,10 @@ class OfflineFirstContractRepository implements ContractRepository {
 
   async softDelete(id: string, workspaceId: string, expected?: Contract): Promise<void> {
     return this.local.softDelete(id, workspaceId, expected);
+  }
+
+  softDeleteMany(workspaceId: string, ids: string[]) {
+    return this.local.softDeleteMany(workspaceId, ids);
   }
 
   async restore(id: string, workspaceId: string): Promise<void> {
@@ -2591,6 +2630,10 @@ class OfflineFirstTagRepository implements TagRepository {
 
   async create(input: CreateTagInput): Promise<Tag> {
     return this.local.create(input);
+  }
+
+  async changeAssignments(change: TagAssignmentChange): Promise<Set<string>> {
+    return this.local.changeAssignments(change);
   }
 
   async assignToContract(workspaceId: string, contractId: string, tagId: string): Promise<void> {
