@@ -8,7 +8,7 @@ import { sameImportContract } from "../../features/contracts/contractImportBatch
 import { assertContractDuration } from "../../lib/contractDuration";
 import { bindContractMinister, migrateLegacyContract, readMinistersCache } from "../../features/settings/ministersCache";
 import { numberToFrenchWords } from "../../lib/numberToFrenchWords";
-import { assertNoFiscalYearDuplicate } from "../contractIdentity";
+import { assertNoFiscalYearDuplicate, identityDigits } from "../contractIdentity";
 import { needsPrintCorrection } from "../contractPrintStatus";
 import { genderedTitle, type SalaryGridEntry } from "../../features/salary-grid/salaryGrid";
 import { getStoredFiscalYear } from "../../features/settings/settingsApi";
@@ -69,7 +69,7 @@ function withTags(contracts: Contract[], db: LocalDb, project?: (contract: Contr
 }
 
 /** Returns the immediately available offline page without touching the network. */
-export function readCachedContracts(params: ContractListParams): ContractListResult {
+export function readCachedContracts(params: ContractListParams, exactNifDigits?: string): ContractListResult {
   return selectDb((db) => {
     const page = params.page ?? 1;
     const pageSize = params.pageSize ?? 10;
@@ -77,7 +77,8 @@ export function readCachedContracts(params: ContractListParams): ContractListRes
 
     let items = db.contracts.filter((contract) =>
       contract.workspaceId === params.workspaceId &&
-      (params.deletionState === "deleted" ? Boolean(contract.deletedAt) : !contract.deletedAt)
+      (params.deletionState === "deleted" ? Boolean(contract.deletedAt) : !contract.deletedAt) &&
+      (exactNifDigits === undefined || identityDigits(contract.nif || contract.applicantId) === exactNifDigits)
     ).map(projectAssignment);
 
     if (params.includeIds) {
@@ -103,8 +104,9 @@ export function readCachedContracts(params: ContractListParams): ContractListRes
       items = items.filter((contract) => matchesContractSearch(contract, query));
     }
 
-    if (params.status) {
-      items = items.filter((contract) => contract.status === params.status);
+    if (params.status?.length) {
+      const statuses = new Set(Array.isArray(params.status) ? params.status : [params.status]);
+      items = items.filter((contract) => statuses.has(contract.status));
     }
 
     if (params.dossierId !== undefined) {

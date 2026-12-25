@@ -824,8 +824,10 @@ class SupabaseContractRepository implements ContractRepository {
       query = query.in("created_by", params.createdByIds);
     }
 
-    if (params.status) {
-      query = params.status === "imprime" ? query.in("status", printedStatuses) : query.eq("status", params.status);
+    if (params.status?.length) {
+      const statuses = Array.isArray(params.status) ? params.status : [params.status];
+      const values = statuses.flatMap(status => status === "imprime" ? printedStatuses : [status]);
+      query = values.length === 1 ? query.eq("status", values[0]) : query.in("status", values);
     }
 
     if (params.assignments && params.assignments.length > 0) {

@@ -40,7 +40,7 @@ for (const width of [1280, 320]) {
         const contracts = ["Direction générale", "Hôpital Centre", "Hôpital Artibonite"].map((assignment, i) => ({
           id: "c" + i, workspaceId: actor.workspaceId, createdBy: actor.id, firstName: "Marie", lastName: "Jean",
           gender: "Femme", nif: String(1234567800 + i), position: "Analyste", assignment, address: "Delmas",
-          annee_fiscale: year, status: "imprime", durationMonths: 6, salaryNumber: 35000,
+          annee_fiscale: year, status: ["imprime", "signe", "saisie"][i], durationMonths: 6, salaryNumber: 35000,
           createdAt: new Date().toISOString(), updatedAt: new Date().toISOString()
         }));
         localStorage.setItem("contribution_local_db", JSON.stringify({ contracts }));
@@ -58,16 +58,26 @@ for (const width of [1280, 320]) {
       };
       await toggle.click();
       await shortcut("Étape").click();
+      const count = page.getByRole("status", { name: "Nombre de contrats" });
       await expect(option("Toutes les étapes")).toHaveAttribute("aria-pressed", "true");
       await checkGrid("etapes");
       await option("Imprimé").click();
-      await expect(menu).toBeHidden();
+      await expect(count).toHaveText("1");
+      if (width === 320) await option("Signé").tap();
+      else await option("Signé").click();
+      await expect(count).toHaveText("2");
+      await expect(option("Toutes les étapes")).toHaveAttribute("aria-pressed", "false");
+      await checkGrid("etapes-selection");
+      await page.reload();
+      await expect(count).toHaveText("2");
       await shortcut("Étape").click();
       await expect(option("Imprimé")).toHaveAttribute("aria-pressed", "true");
+      await expect(option("Signé")).toHaveAttribute("aria-pressed", "true");
+      await option("Toutes les étapes").click();
+      await expect(count).toHaveText("3");
       await shortcut("Affectation").click();
       await option("Département").click();
       const choices = grid.getByRole("checkbox");
-      const count = page.getByRole("status", { name: "Nombre de contrats" });
       await expect(choices).toHaveCount(DEPARTMENTS.length + 1);
       await expect(choices.first()).toHaveAccessibleName("Bureau Central");
       await expect(choices.nth(1)).toHaveAccessibleName("Artibonite");
@@ -155,7 +165,7 @@ test("keeps filtered pages, bulk selection, navigation and wider search consiste
   await expect(menu.getByLabel("Salaire minimum")).toHaveValue("35 000,50");
   await shortcut("Étape").click();
   await menu.getByRole("button", { name: /Saisie/ }).click();
-  await expect(menu).toBeHidden();
+  await expect(menu).toBeVisible();
   await shortcut("Contrat").click();
   await option("Durée").click();
   await menu.getByRole("checkbox", { name: "6 mois", exact: true }).check();
@@ -319,11 +329,12 @@ test("regroupe les fonctions et filtre par type de personnel sur toutes les page
   await expect(count).toHaveText("30");
   await toggle.click();
   await shortcut("Affectation").click();
+  await expect(option("Type de personnel")).toHaveCount(0);
+  await option("Fonction").click();
   await option("Type de personnel").click();
   await choice("Personnel de soutien").check();
   await expect(count).toHaveText("27");
-  await option("Retour").click();
-  await option("Fonction").click();
+  await option("Fonctions").click();
   const search = menu.getByRole("searchbox", { name: "Rechercher dans Fonction" });
   await search.fill("entretien");
   await expect(menu.getByRole("checkbox")).toHaveCount(1);
@@ -333,7 +344,6 @@ test("regroupe les fonctions et filtre par type de personnel sur toutes les page
   await expect(menu.getByRole("checkbox")).toHaveCount(1);
   await choice("Professionnel Senior").check();
   await expect(count).toHaveText("26");
-  await option("Retour").click();
   await option("Type de personnel").click();
   await choice("Personnel professionnel diplômé ou certifié").check();
   await expect(count).toHaveText("28");
@@ -348,12 +358,13 @@ test("regroupe les fonctions et filtre par type de personnel sur toutes les page
   await expect(names).toHaveText(["Test Nom26", "Test Nom29"]);
   await page.setViewportSize({ width: 320, height: 700 });
   await shortcut("Affectation").click();
+  await option("Fonction").click();
+  await expect(choice("Agent d’entretien")).toBeChecked();
   await option("Type de personnel").click();
   await expect(choice("Personnel de soutien")).toBeChecked();
   await expect(menu).toBeInViewport({ ratio: 1 });
   await expect(menu.evaluate(el => el.scrollWidth - el.clientWidth)).resolves.toBeLessThanOrEqual(1);
   await page.screenshot({ path: testInfo.outputPath("personnel-mobile.png") });
-  await option("Retour").click();
   await option("Effacer ce filtre").click();
   await expect(count).toHaveText("30");
   await expect(shortcut("Affectation")).not.toHaveClass(/active/);
@@ -467,7 +478,14 @@ test("filtre les anomalies des cartes avant pagination et les combine avec plusi
   await expect(names).toHaveCount(25);
   await toggle.click();
   await shortcut("Anomalies").click();
-  await option("Toutes les anomalies").click();
+  const count = page.getByRole("status", { name: "Nombre de contrats" });
+  await expect(option("Toutes")).toHaveAttribute("aria-pressed", "true");
+  await option("Sans").click();
+  await expect(count).toHaveText("23");
+  await expect(names.filter({ hasText: /^Marie Test(0|2|25|26)$/ })).toHaveCount(0);
+  await option("Toutes").click();
+  await expect(count).toHaveText("27");
+  await option("Avec").click();
   await expect(names).toHaveText(["Marie Test0", "Marie Test2", "Marie Test25", "Marie Test26"]);
   await expect(page.locator(".contracts-row:has(.contract-spelling-error)")).toHaveCount(3);
   await page.screenshot({ path: testInfo.outputPath("anomalies.png") });
@@ -489,7 +507,9 @@ test("filtre les anomalies des cartes avant pagination et les combine avec plusi
   await expect(option("Fautes d’orthographe")).toHaveAttribute("aria-pressed", "true");
   await expect(menu).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: testInfo.outputPath("anomalies-mobile.png") });
-  await option("Toutes les anomalies").click();
+  await option("Sans").click();
+  await expect(count).toHaveText("0");
+  await option("Avec").click();
   await expect(names).toHaveText(["Marie Test0", "Marie Test25", "Marie Test26"]);
   await option("Salaires hors grille").click();
   await expect(names).toHaveText(["Marie Test25"]);

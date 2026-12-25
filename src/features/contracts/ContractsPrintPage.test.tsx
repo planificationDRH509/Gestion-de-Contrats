@@ -37,9 +37,9 @@ vi.mock("./contractsApi", () => ({
 
 vi.mock("./ContractDocument", () => ({
   CONTRACT_PAGES: [1, 2, 3, 4],
-  ContractDocuments: ({ contracts, pageSelection }: { contracts: { id: string }[]; pageSelection: number[] }) => contracts.map(contract => (
-    <div key={contract.id} data-testid="contract-document" data-contract-id={contract.id} data-page-selection={pageSelection.join(" ")}>Contrat</div>
-  ))
+  ContractDocuments: vi.fn(({ contracts, pageSelection }: { contracts: { id: string }[]; pageSelection: number[] }) => contracts.map(contract => (
+    <div key={contract.id} id={`print-contract-${contract.id}`} data-testid="contract-document" data-contract-id={contract.id} data-page-selection={pageSelection.join(" ")}>Contrat</div>
+  )))
 }));
 
 vi.mock("./printContractList", () => ({ printContractList: mocks.printList }));
@@ -49,6 +49,7 @@ vi.mock("../../lib/printHistory", () => ({
 }));
 
 import { ContractsPrintPage } from "./ContractsPrintPage";
+import { ContractDocuments } from "./ContractDocument";
 import { ContractSelectionSession } from "./ContractSelectionSession";
 
 function render(page: ReactElement) {
@@ -282,6 +283,29 @@ describe("ContractsPrintPage", () => {
     expect(screen.getByTestId("contract-document")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Afficher la liste" }));
     expect(index).toBeVisible();
+  });
+
+  it("updates the active index link on scroll without rendering the documents again", () => {
+    mocks.searchParams = "ids=contract-1,contract-2";
+    mocks.contracts.push({ id: "contract-2", workspaceId: "workspace-1", status: "saisie" });
+    render(<ContractsPrintPage />);
+    const documents = screen.getAllByTestId("contract-document");
+    const preview = documents[0].parentElement!;
+    Object.defineProperty(preview, "clientHeight", { value: 400 });
+    documents.forEach((node, index) => {
+      vi.spyOn(node, "getBoundingClientRect").mockImplementation(() =>
+        new DOMRect(0, index * 1000 - preview.scrollTop, 800, 1000));
+    });
+    const [first, second] = screen.getAllByRole("link");
+    act(() => vi.advanceTimersByTime(32));
+    expect(first).toHaveAttribute("aria-current", "location");
+    vi.mocked(ContractDocuments).mockClear();
+
+    fireEvent.scroll(preview, { target: { scrollTop: 850 } });
+    act(() => vi.advanceTimersByTime(32));
+    expect(first).not.toHaveAttribute("aria-current");
+    expect(second).toHaveAttribute("aria-current", "location");
+    expect(ContractDocuments).not.toHaveBeenCalled();
   });
 
   it("prints the retained list independently of page selection, status and contract history", () => {

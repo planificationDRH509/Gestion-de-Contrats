@@ -16,7 +16,8 @@ import {
 } from "./contractFilterCriteria";
 
 const anomalyLabels = {
-  any: "Toutes les anomalies",
+  any: "Avec anomalie",
+  without: "Sans anomalie",
   salary: "Salaires hors grille",
   spelling: "Fautes d’orthographe"
 };
@@ -90,6 +91,25 @@ function Presence({ value, onChange, all = "Toutes" }: {
         if (option !== value) onChange(option);
       }}>{[all, "Avec", "Sans"][index]}</button>)}
   </div>;
+}
+
+export function PositionOptions({ positions, types }: {
+  positions: MultiSelectOptionsProps;
+  types: MultiSelectOptionsProps;
+}) {
+  const [tab, setTab] = useState<"Fonctions" | "Type de personnel">("Fonctions");
+  const options = { Fonctions: positions, "Type de personnel": types };
+  return <>
+    <div className="filter-tabs">
+      {(["Fonctions", "Type de personnel"] as const).map(name => {
+        const count = options[name].selectedValues.length;
+        return <button key={name} type="button" aria-label={name} aria-pressed={tab === name} onClick={() => setTab(name)}>
+          {name}{count > 0 && <span>{count}</span>}
+        </button>;
+      })}
+    </div>
+    <MultiSelectOptions key={tab} {...options[tab]} />
+  </>;
 }
 
 function DossierOptions({ dossiers, filter, onChange }: DossierOptionsProps) {
@@ -191,6 +211,19 @@ function RestrictionOptions({ filters, change, restrictionRows }: Pick<Props, "f
   </>;
 }
 
+function AnomalyOptions({ filters: { anomaly }, change, grid }: Pick<Props, "filters" | "change" | "grid">) {
+  const mode = anomaly === "without" ? "without" : anomaly ? "with" : "";
+  return <>
+    <Presence value={mode} onChange={value => change({ anomaly: value === "with" ? "any" : value })} />
+    {mode === "with" && (["salary", "spelling"] as const).map(option =>
+      <button key={option} type="button" className="filter-group-option contract-anomaly-option"
+        disabled={option === "salary" && !grid} aria-pressed={anomaly === option}
+        onClick={() => change({ anomaly: anomaly === option ? "any" : option })}>
+        {anomalyLabels[option]}{anomaly === option && <Check size={16} aria-hidden="true" />}
+      </button>)}
+  </>;
+}
+
 export function ContractExtraFilters({ filters, change, restrictionRows, restrictionsReady, contract, assignment, folders, lots, step, grid, yearParams }: Props) {
   const chips = extraFilterChips(filters);
   const value = (key: keyof ExtraFilters) => chips.find(chip => key in chip.clear)?.label;
@@ -221,12 +254,7 @@ export function ContractExtraFilters({ filters, change, restrictionRows, restric
     {
       label: "Anomalies", icon: CircleAlert, value: value("anomaly"),
       clear: () => change({ anomaly: "" }),
-      render: () => (["any", "salary", "spelling"] as const).map(option =>
-        <button key={option} type="button" className="filter-group-option contract-anomaly-option"
-          disabled={option === "salary" && !grid} aria-pressed={filters.anomaly === option}
-          onClick={() => change({ anomaly: filters.anomaly === option ? "" : option })}>
-          {anomalyLabels[option]}{filters.anomaly === option && <Check size={16} aria-hidden="true" />}
-        </button>)
+      render: () => <AnomalyOptions filters={filters} change={change} grid={grid} />
     },
     {
       label: "Restrictions", icon: Ban, value: value("restrictions"), disabled: !restrictionsReady && !filters.restrictions,

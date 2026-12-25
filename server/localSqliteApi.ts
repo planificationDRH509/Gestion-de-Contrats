@@ -75,7 +75,7 @@ type ContractListPayload = {
   onlyMine?: boolean;
   userId?: string;
   createdByIds?: string[];
-  status?: string;
+  status?: string | string[];
   dossierId?: string | null;
   dossierIds?: "any" | string[];
   fiscalYear?: string;
@@ -2591,8 +2591,9 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
       items = items.filter((item) => contractMatchesQuery(item, q));
     }
 
-    if (payload.status) {
-      items = items.filter((item) => item.status === payload.status);
+    if (payload.status && payload.status.length) {
+      const statuses = new Set(Array.isArray(payload.status) ? payload.status : [payload.status]);
+      items = items.filter((item) => statuses.has(item.status));
     }
 
     if (payload.dossierId !== undefined) {

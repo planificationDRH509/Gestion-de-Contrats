@@ -5,11 +5,13 @@ export function parseMoney(input: string): number {
   return Math.round(value * 100) / 100;
 }
 
+const currencyFormat = new Intl.NumberFormat("en-US", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2
+});
+
 export function formatCurrency(value: number) {
-  return new Intl.NumberFormat("en-US", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2
-  }).format(value);
+  return currencyFormat.format(value);
 }
 
 export function formatLastName(name: string): string {

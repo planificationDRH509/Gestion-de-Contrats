@@ -237,7 +237,7 @@ export type ContractListParams = {
   onlyMine?: boolean;
   userId?: string;
   createdByIds?: string[];
-  status?: ContractStatus;
+  status?: ContractStatus | ContractStatus[];
   dossierId?: string | null;
   dossierIds?: "any" | string[];
   fiscalYear?: string;

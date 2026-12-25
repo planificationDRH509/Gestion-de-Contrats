@@ -12,7 +12,7 @@ import {
   formatNifInputElement,
   prepareNifDigitOverwrite
 } from "../../lib/nifInput";
-import { matchesPersonSearch } from "../../lib/personSearch";
+import { createPersonSearch } from "../../lib/personSearch";
 import { getNextSpreadsheetCell } from "../../lib/spreadsheetNavigation";
 import {
   useAddresses
@@ -277,16 +277,14 @@ export function IdentificationSpreadsheetView({
   const [activeColumn, setActiveColumn] = useState<number | null>(null);
   const pageSize = 50;
 
-  const filteredIdentities = useMemo(() => {
-    if (!searchQuery.trim()) return identities;
-    return identities.filter((identity) => matchesPersonSearch({
-      firstName: identity.prenom,
-      lastName: identity.nom,
-      nif: identity.nif,
-      ninu: identity.ninu,
-      phone: identity.telephone
-    }, searchQuery));
-  }, [identities, searchQuery]);
+  const searchIdentities = useMemo(() => createPersonSearch(identities, identity => ({
+    firstName: identity.prenom,
+    lastName: identity.nom,
+    nif: identity.nif,
+    ninu: identity.ninu,
+    phone: identity.telephone
+  })), [identities]);
+  const filteredIdentities = useMemo(() => searchIdentities(searchQuery), [searchIdentities, searchQuery]);
 
   const totalPages = Math.ceil(filteredIdentities.length / pageSize) || 1;
   const previousSearch = useRef(searchQuery);

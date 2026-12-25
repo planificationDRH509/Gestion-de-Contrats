@@ -54,6 +54,10 @@ it("filters SQLite contracts by creators and dossiers before counting and pagina
       const result = await request("/contracts/list", params);
       expect(result.total).toBe(2);
       expect(result.items.map(item => item.id)).toEqual(["contract-2"]);
+      const steps = await request("/contracts/list", { ...params, status: ["saisie", "signe"], page: 3 });
+      expect(steps.total).toBe(3);
+      expect(steps.items.map(item => item.id)).toEqual(["contract-3"]);
+      expect((await request("/contracts/list", { ...params, status: ["signe", "imprime"] })).total).toBe(1);
       expect((await request("/contracts/list", { ...params, createdByIds: ["missing"] })).total).toBe(0);
       expect((await request("/contracts/list", { ...params, createdByIds: [] })).total).toBe(4);
       db.exec(`INSERT INTO dossiers (id, workspace_id, name, created_at, updated_at)

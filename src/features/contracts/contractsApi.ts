@@ -65,16 +65,16 @@ export interface NifLookupResult {
 }
 
 export async function lookupNif(rawNif: string, workspaceId: string): Promise<NifLookupResult> {
-  const nif = rawNif.replace(/\D/g, "").replace(/(\d{3})(\d{3})(\d{3})(\d)/, "$1-$2-$3-$4");
+  const digits = identityDigits(rawNif);
+  const nif = digits.replace(/(\d{3})(\d{3})(\d{3})(\d)/, "$1-$2-$3-$4");
   const applicant = usesSupabase
-    ? readCachedApplicants(workspaceId).find(person => identityDigits(person.nif || person.id) === identityDigits(nif)) ?? null
+    ? readCachedApplicants(workspaceId, digits)[0] ?? null
     : await provider.applicants.findByNifOrNinu(workspaceId, nif, null);
   // Contract checks never depend on the identification table being cached.
-  const matches = usesSupabase
-    ? readCachedContracts({ workspaceId, all: true, sort: "createdAt_desc" })
-    : await provider.contracts.list({ workspaceId, query: nif, all: true, sort: "createdAt_desc" });
-  const matchingContracts = matches.items.filter((contract) =>
-    identityDigits(contract.nif || contract.applicantId) === identityDigits(nif));
+  const matchingContracts = usesSupabase
+    ? readCachedContracts({ workspaceId, all: true, sort: "createdAt_desc" }, digits).items
+    : (await provider.contracts.list({ workspaceId, query: nif, all: true, sort: "createdAt_desc" }))
+      .items.filter(contract => identityDigits(contract.nif || contract.applicantId) === digits);
   const contracts: NifContractMatch[] = matchingContracts.map((contract) => ({
     contract, id_contrat: contract.id, annee_fiscale: getContractFiscalYear(contract), createdAt: contract.createdAt,
     titre: contract.position, lieu_affectation: contract.assignment, salaire: contract.salaryText,

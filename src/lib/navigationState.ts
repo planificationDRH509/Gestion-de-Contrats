@@ -5,8 +5,23 @@ export function navigationScope(workspaceId: string, userId: string) {
   return workspaceId && userId ? "navigation:v1:" + JSON.stringify([workspaceId, userId]) + ":" : "";
 }
 
+const pendingScrolls = new Map<string, { top: number; timer: number }>();
+
+function cancelScrollSave(key: string) {
+  const pending = pendingScrolls.get(key);
+  if (pending) {
+    window.clearTimeout(pending.timer);
+    pendingScrolls.delete(key);
+  }
+  return pending;
+}
+
 export function clearNavigation(prefix: string) {
   if (!prefix) return;
+  // Signing out can clear this scope before React unmounts the page.
+  for (const key of pendingScrolls.keys()) {
+    if (key.startsWith(prefix)) cancelScrollSave(key);
+  }
   try {
     for (const key of Object.keys(sessionStorage)) {
       if (key.startsWith(prefix)) sessionStorage.removeItem(key);
@@ -53,30 +68,63 @@ export function usePageScroll(ref: RefObject<HTMLElement>, scope: string, route:
     if (!main) return;
     const key = scope && scope + "scroll:" + route;
     const target = read(key, 0);
-    let restoring = true;
-    const stop = () => { restoring = false; observer?.disconnect(); changes.disconnect(); };
     const restore = () => {
-      if (!restoring) return;
       main.scrollTop = target;
-      if (Math.abs(main.scrollTop - target) < 1) stop();
+      return Math.abs(main.scrollTop - target) < 1;
     };
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(restore);
-    if (main.firstElementChild) observer?.observe(main.firstElementChild);
-    const changes = new MutationObserver(restore);
-    changes.observe(main, { childList: true, subtree: true });
-    restore();
-    const timeout = window.setTimeout(stop, 5000);
-    const save = () => { if (!restoring) writeNavigation(key, main.scrollTop); };
-    const inputs = ["wheel", "touchstart", "pointerdown", "keydown"];
-    for (const event of inputs) main.addEventListener(event, stop, true);
-    main.addEventListener("scroll", save);
-    window.addEventListener("pagehide", save);
+    let stopRestoring: (() => void) | undefined;
+    if (!restore()) {
+      const inputs = ["wheel", "touchstart", "pointerdown", "keydown"];
+      const stop = () => {
+        if (!stopRestoring) return;
+        stopRestoring = undefined;
+        observer?.disconnect();
+        changes.disconnect();
+        window.clearTimeout(timeout);
+        for (const event of inputs) main.removeEventListener(event, stop, true);
+      };
+      const retry = () => { if (stopRestoring && restore()) stop(); };
+      const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(retry);
+      const changes = new MutationObserver(retry);
+      const timeout = window.setTimeout(stop, 5000);
+      if (main.firstElementChild) observer?.observe(main.firstElementChild);
+      changes.observe(main, { childList: true, subtree: true });
+      for (const event of inputs) main.addEventListener(event, stop, { capture: true, passive: true });
+      stopRestoring = stop;
+    }
+
+    // AppLayout appends dossier and lot identifiers to the contracts path.
+    const batch = route.startsWith("/app/contrats");
+    const flush = () => {
+      const pending = cancelScrollSave(key);
+      if (pending) writeNavigation(key, pending.top);
+    };
+    const save = () => {
+      if (stopRestoring || !key) return;
+      const top = main.scrollTop;
+      if (!batch) return writeNavigation(key, top);
+      const pending = pendingScrolls.get(key);
+      if (pending) pending.top = top;
+      else pendingScrolls.set(key, { top, timer: window.setTimeout(flush, 100) });
+    };
+    const pageHide = () => {
+      if (stopRestoring) return;
+      cancelScrollSave(key);
+      writeNavigation(key, main.scrollTop);
+    };
+    const visibilityChange = () => { if (document.hidden) flush(); };
+    main.addEventListener("scroll", save, { passive: true });
+    window.addEventListener("pagehide", pageHide);
+    if (batch) document.addEventListener("visibilitychange", visibilityChange);
     return () => {
-      window.clearTimeout(timeout);
-      stop();
-      for (const event of inputs) main.removeEventListener(event, stop, true);
+      stopRestoring?.();
       main.removeEventListener("scroll", save);
-      window.removeEventListener("pagehide", save);
+      window.removeEventListener("pagehide", pageHide);
+      if (batch) {
+        document.removeEventListener("visibilitychange", visibilityChange);
+        // The next page may already have changed the height of the shared main.
+        flush();
+      }
     };
   }, [ref, scope, route]);
 }

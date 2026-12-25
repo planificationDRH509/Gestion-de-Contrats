@@ -1,14 +1,14 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import { Info, RotateCcw, X } from "lucide-react";
 import type { Contract } from "../../data/types";
 import { formatCurrency, formatFirstName, formatLastName } from "../../lib/format";
 
-export function PrintContractIndexItem({ contract, index, active, excluded, onToggle }: {
+export const PrintContractIndexItem = memo(function PrintContractIndexItem({ contract, index, active, excluded, onToggle }: {
   contract: Contract;
   index: number;
   active: boolean;
   excluded: boolean;
-  onToggle: () => void;
+  onToggle: (id: string) => void;
 }) {
   const [detailsOpen, setDetailsOpen] = useState(false);
   const name = [formatFirstName(contract.firstName ?? ""), formatLastName(contract.lastName ?? "")].filter(Boolean).join(" ") || contract.nif || contract.id;
@@ -63,7 +63,7 @@ export function PrintContractIndexItem({ contract, index, active, excluded, onTo
             className={`print-contract-action ${excluded ? "is-restore" : "is-remove"}`}
             aria-label={toggleLabel}
             title={excluded ? "Réintégrer à l’impression" : "Retirer de l’impression"}
-            onClick={onToggle}
+            onClick={() => onToggle(contract.id)}
           >
             {excluded ? <RotateCcw size={15} strokeWidth={1.8} aria-hidden="true" /> : <X size={15} strokeWidth={1.8} aria-hidden="true" />}
           </button>
@@ -93,4 +93,4 @@ export function PrintContractIndexItem({ contract, index, active, excluded, onTo
       )}
     </li>
   );
-}
+});

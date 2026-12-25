@@ -44,11 +44,32 @@ function matchesFields(values: Array<string | null | undefined>, query: SearchQu
   return tokens.every((token) => searchableText.includes(token));
 }
 
+function personFields(person: PersonSearchFields) {
+  return [person.firstName, person.lastName, person.nif, person.ninu, person.phone];
+}
+
 export function matchesPersonSearch(person: PersonSearchFields, query: string): boolean {
-  return matchesFields(
-    [person.firstName, person.lastName, person.nif, person.ninu, person.phone],
-    query
-  );
+  return matchesFields(personFields(person), query);
+}
+
+// Build each index only on its first use, for the lifetime of this list of rows.
+export function createPersonSearch<T>(rows: T[], personOf: (row: T) => PersonSearchFields) {
+  let numbers: string[] | undefined;
+  let texts: string[] | undefined;
+  return (query: string) => {
+    if (!query.trim()) return rows;
+    const { digits, tokens } = prepareSearchQuery(query);
+    if (digits) {
+      // Separate fields so the end of a NIF cannot match together with the start of a NINU.
+      const index = numbers ??= rows.map(row =>
+        personFields(personOf(row)).map(value => (value ?? "").replace(/\D/g, "")).join(" ")
+      );
+      return rows.filter((_, i) => index[i].includes(digits));
+    }
+    if (!tokens.length) return rows;
+    const index = texts ??= rows.map(row => normalizeText(personFields(personOf(row)).filter(Boolean).join(" ")));
+    return rows.filter((_, i) => tokens.every(token => index[i].includes(token)));
+  };
 }
 
 export function matchesContractSearch(contract: ContractSearchFields, query: SearchQuery): boolean {

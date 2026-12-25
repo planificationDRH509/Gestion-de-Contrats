@@ -1,6 +1,7 @@
 import { useSessionState } from "../../lib/navigationState";
 import { usesSalaryGridDraft } from "./contractDraftSelection";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import type { Contract } from "../../data/types";
 import { PanelLeftClose, PanelLeftOpen, Plus } from "lucide-react";
 import { printContractList } from "./printContractList";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
@@ -33,13 +34,11 @@ export function ContractsPrintPage() {
   const addedBatchRef = useRef<string | null>(null);
   const [indexVisible, setIndexVisible] = useSessionState("print.index", true);
   const documentsRef = useRef<HTMLDivElement>(null);
-  const indexRef = useRef<HTMLElement>(null);
   const [pageSelection, setPageSelection] = useSessionState<ContractPageSelection>(
     "print.pages:" + (searchParams.get("ids") ?? ""), CONTRACT_PAGES
   );
   const [forceLegacyDraft, setForceLegacyDraft] = useState(false);
   const [excludedIds, setExcludedIds] = useState<Set<string>>(() => new Set());
-  const [activeContractId, setActiveContractId] = useState<string | null>(null);
 
   const idsParam = searchParams.get("ids") ?? "";
   const ids = useMemo(() => idsParam.split(",").map((id) => id.trim()).filter(Boolean), [idsParam]);
@@ -92,72 +91,14 @@ export function ContractsPrintPage() {
     });
   }
 
-  function toggleContract(id: string) {
+  const toggleContract = useCallback((id: string) => {
     setExcludedIds(previous => {
       const next = new Set(previous);
       if (next.has(id)) next.delete(id);
       else next.add(id);
       return next;
     });
-  }
-
-  useEffect(() => {
-    const root = documentsRef.current;
-    if (!root || pageSelection.length === 0) {
-      setActiveContractId(null);
-      return;
-    }
-    const documents = printableContracts.flatMap(contract => {
-      const element = document.getElementById(`print-contract-${contract.id}`);
-      return element ? [{ id: contract.id, element }] : [];
-    });
-    let frame: number | null = null;
-    const updateActiveContract = () => {
-      frame = null;
-      // Follow the contract occupying the middle of the visible preview. Binary
-      // search keeps scroll work small even when the batch has hundreds of pages.
-      const readingLine = root.getBoundingClientRect().top + root.clientHeight / 2;
-      let left = 0;
-      let right = documents.length - 1;
-      let active = 0;
-      while (left <= right) {
-        const middle = Math.floor((left + right) / 2);
-        if (documents[middle].element.getBoundingClientRect().top <= readingLine) {
-          active = middle;
-          left = middle + 1;
-        } else {
-          right = middle - 1;
-        }
-      }
-      setActiveContractId(documents[active]?.id ?? null);
-    };
-    const scheduleUpdate = () => {
-      if (frame === null) frame = requestAnimationFrame(updateActiveContract);
-    };
-    root.addEventListener("scroll", scheduleUpdate, { passive: true });
-    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(scheduleUpdate) : null;
-    observer?.observe(root);
-    documents.forEach(({ element }) => observer?.observe(element));
-    scheduleUpdate();
-    return () => {
-      root.removeEventListener("scroll", scheduleUpdate);
-      observer?.disconnect();
-      if (frame !== null) cancelAnimationFrame(frame);
-    };
-  }, [printableContracts, isLoading, pageSelection, documentsReady]);
-
-  useEffect(() => {
-    const index = indexRef.current;
-    const activeLink = index?.querySelector('[aria-current="location"]');
-    if (!index || !activeLink || !indexVisible) return;
-    const listBounds = index.getBoundingClientRect();
-    const linkBounds = activeLink.getBoundingClientRect();
-    if (linkBounds.top < listBounds.top) {
-      index.scrollTop += linkBounds.top - listBounds.top - 6;
-    } else if (linkBounds.bottom > listBounds.bottom) {
-      index.scrollTop += linkBounds.bottom - listBounds.bottom + 6;
-    }
-  }, [activeContractId, indexVisible]);
+  }, []);
 
   function handlePrint() {
     listPrintInProgressRef.current = false;
@@ -257,20 +198,16 @@ export function ContractsPrintPage() {
               <Plus size={18} aria-hidden="true" />
             </button>
           </div>
-          <nav id="print-contract-index" hidden={!indexVisible} ref={indexRef} className="print-contract-index no-print" aria-label="Contrats sélectionnés">
-            <ol>
-              {orderedContracts.map((contract, index) => (
-                <PrintContractIndexItem
-                  key={contract.id}
-                  contract={contract}
-                  index={index}
-                  active={activeContractId === contract.id}
-                  excluded={excludedIds.has(contract.id)}
-                  onToggle={() => toggleContract(contract.id)}
-                />
-              ))}
-            </ol>
-          </nav>
+          <PrintContractIndex
+            documentsRef={documentsRef}
+            printableContracts={printableContracts}
+            orderedContracts={orderedContracts}
+            pageSelection={pageSelection}
+            documentsReady={documentsReady}
+            indexVisible={indexVisible}
+            excludedIds={excludedIds}
+            toggleContract={toggleContract}
+          />
         </aside>
         <div ref={documentsRef} className="print-preview-documents">
           <ContractDocuments
@@ -282,5 +219,103 @@ export function ContractsPrintPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+// Keep scroll updates local to the index so the batch and its print handlers stay untouched.
+function PrintContractIndex({
+  documentsRef, printableContracts, orderedContracts, pageSelection, documentsReady,
+  indexVisible, excludedIds, toggleContract
+}: {
+  documentsRef: RefObject<HTMLDivElement>;
+  printableContracts: Contract[];
+  orderedContracts: Contract[];
+  pageSelection: ContractPageSelection;
+  documentsReady: boolean;
+  indexVisible: boolean;
+  excludedIds: ReadonlySet<string>;
+  toggleContract: (id: string) => void;
+}) {
+  const indexRef = useRef<HTMLElement>(null);
+  const [activeContractId, setActiveContractId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const root = documentsRef.current;
+    if (!root || pageSelection.length === 0) {
+      setActiveContractId(null);
+      return;
+    }
+    const documents = printableContracts.flatMap(contract => {
+      const element = document.getElementById(`print-contract-${contract.id}`);
+      return element ? [{ id: contract.id, element }] : [];
+    });
+    let frame: number | null = null;
+    let lastId: string | null | undefined;
+    const updateActiveContract = () => {
+      frame = null;
+      // Follow the contract occupying the middle of the visible preview. Binary
+      // search keeps scroll work small even when the batch has hundreds of pages.
+      const readingLine = root.getBoundingClientRect().top + root.clientHeight / 2;
+      let left = 0;
+      let right = documents.length - 1;
+      let active = 0;
+      while (left <= right) {
+        const middle = Math.floor((left + right) / 2);
+        if (documents[middle].element.getBoundingClientRect().top <= readingLine) {
+          active = middle;
+          left = middle + 1;
+        } else {
+          right = middle - 1;
+        }
+      }
+      const id = documents[active]?.id ?? null;
+      if (lastId !== id) {
+        lastId = id;
+        setActiveContractId(id);
+      }
+    };
+    const scheduleUpdate = () => {
+      if (frame === null) frame = requestAnimationFrame(updateActiveContract);
+    };
+    root.addEventListener("scroll", scheduleUpdate, { passive: true });
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(scheduleUpdate) : null;
+    observer?.observe(root);
+    documents.forEach(({ element }) => observer?.observe(element));
+    scheduleUpdate();
+    return () => {
+      root.removeEventListener("scroll", scheduleUpdate);
+      observer?.disconnect();
+      if (frame !== null) cancelAnimationFrame(frame);
+    };
+  }, [documentsRef, printableContracts, pageSelection, documentsReady]);
+
+  useEffect(() => {
+    const index = indexRef.current;
+    const activeLink = index?.querySelector('[aria-current="location"]');
+    if (!index || !activeLink || !indexVisible) return;
+    const listBounds = index.getBoundingClientRect();
+    const linkBounds = activeLink.getBoundingClientRect();
+    if (linkBounds.top < listBounds.top) {
+      index.scrollTop += linkBounds.top - listBounds.top - 6;
+    } else if (linkBounds.bottom > listBounds.bottom) {
+      index.scrollTop += linkBounds.bottom - listBounds.bottom + 6;
+    }
+  }, [activeContractId, indexVisible]);
+
+  return (
+    <nav id="print-contract-index" hidden={!indexVisible} ref={indexRef} className="print-contract-index no-print" aria-label="Contrats sélectionnés">
+      <ol>
+        {orderedContracts.map((contract, index) => (
+          <PrintContractIndexItem
+            key={contract.id}
+            contract={contract}
+            index={index}
+            active={activeContractId === contract.id}
+            excluded={excludedIds.has(contract.id)}
+            onToggle={toggleContract}
+          />
+        ))}
+      </ol>
+    </nav>
   );
 }

@@ -79,6 +79,16 @@ describe("contract filter criteria", () => {
     expect(filter({ position: "Infirmier", salaryNumber: 38000 } as Contract)).toBe(false);
   });
 
+  it("excludes both kinds of anomaly without inverting the other filters", () => {
+    const clean = { anomaly: "without", gender: "Femme" } as const;
+    expect(matches(clean, { gender: "Femme" })).toBe(true);
+    expect(matches(clean, { gender: "Homme" })).toBe(false);
+    expect(matches(clean, { gender: "Femme", salaryNumber: 38000 })).toBe(false);
+    expect(matches(clean, { gender: "Femme", assignment: "Hopital" })).toBe(false);
+    expect(matches(clean, { gender: "Femme", position: "Infirmiere", salaryNumber: 38000 })).toBe(false);
+    expect(matches({ anomaly: "without", salaryMode: "outside" }, { salaryNumber: 38000 })).toBe(false);
+  });
+
   it("matches out-of-grid salaries and spelling on either card field, separately or together", () => {
     for (const anomaly of ["salary", "spelling", "any"] as const) {
       expect(matches({ anomaly }, {})).toBe(false);

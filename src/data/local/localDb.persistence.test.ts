@@ -440,6 +440,29 @@ it("recovers a full workspace download followed by synchronization metadata", as
   expect(db.loadDb().syncMetadata.w?.remoteRevision).not.toBe("2");
 });
 
+it("coalesces sync checks without cloning the full database or announcing a content change", async () => {
+  const { setWorkspaceSyncMetadata } = await import("./offlineStore");
+  const clone = vi.spyOn(globalThis, "structuredClone");
+  const changed = vi.fn();
+  window.addEventListener("contribution-backup-changed", changed);
+  try {
+    const patch = { lastCheckedAt: "1", remoteRevision: "original" };
+    setWorkspaceSyncMetadata("first", patch);
+    patch.remoteRevision = "changed by caller";
+    setWorkspaceSyncMetadata("second", { lastCheckedAt: "2" });
+    setWorkspaceSyncMetadata("first", { lastCheckedAt: "3" });
+    expect(clone).not.toHaveBeenCalledWith(expect.objectContaining({ contracts: expect.any(Array) }));
+    await db.flushLocalDbWrites();
+    expect((await records.readRecords())!.syncMetadata).toMatchObject({
+      first: { lastCheckedAt: "3", remoteRevision: "original" },
+      second: { lastCheckedAt: "2" }
+    });
+    expect(changed).not.toHaveBeenCalled();
+  } finally {
+    window.removeEventListener("contribution-backup-changed", changed);
+  }
+});
+
 it("does not block Retry when two tabs update synchronization timestamps", async () => {
   const cache = await import("./offlineStore");
   cache.setWorkspaceSyncMetadata("w", { lastSyncedAt: "1", lastError: null });

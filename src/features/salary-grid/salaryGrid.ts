@@ -47,11 +47,19 @@ export function salaryGroupKey(entry: SalaryGridEntry, grade = salaryEntryGrade(
     : entry.id;
 }
 
+// The same catalogue titles are compared for every contract. Only cache the
+// string transformation, never a grid match, salary or active status.
+const normalizedTitles = new Map<string, string>();
 export function normalizeTitle(value: string) {
+  const cached = normalizedTitles.get(value);
+  if (cached !== undefined) return cached;
   const title = normalizeSuggestionGrammarValue(stripSuggestionPrefix(value, 'position').replace(/[-‐‑–]/g, ' ')).replace(/\.+$/, '');
   const grade = salaryTitleGrade(title);
   const normalized = grade ? `${grade.base.toLowerCase()} ${salaryLevels.indexOf(grade.level) + 1}` : title;
-  return normalized.replace(/\./g, '');
+  const result = normalized.replace(/\./g, '');
+  if (normalizedTitles.size >= 2048) normalizedTitles.clear();
+  normalizedTitles.set(value, result);
+  return result;
 }
 export const contractTitleWithoutGrade = (title: string) => title.trim()
   .replace(/\s+S\.[1-4]$/i, ' Senior')

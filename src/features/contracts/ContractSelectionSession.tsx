@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { useLocation, useMatch } from "react-router-dom";
 
 export type SelectionView = { page: number; pageSize: number; scrollTop: number };
@@ -12,8 +12,8 @@ const idleDelay = 10 * 60_000;
 
 // Mounted inside the account/workspace boundary. A reload starts with no checks.
 export function ContractSelectionSession({ children }: { children: ReactNode }) {
-  const session = useState<Selection | null>(null);
-  const [selection, save] = session;
+  const [selection, save] = useState<Selection | null>(null);
+  const session = useMemo<Session>(() => [selection, save], [selection, save]);
   const mode = selection?.mode;
   const location = useLocation();
   const inList = Boolean(useMatch("/app/contrats"));

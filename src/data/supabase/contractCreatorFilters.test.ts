@@ -56,6 +56,22 @@ it("sorts the full filtered list by last edit before paging online and offline",
   expect(await provider.contracts.list({ ...params, page: 2 })).toEqual(second);
 });
 
+it("filters by multiple steps before pagination online and from the cache", async () => {
+  const provider = createSupabaseProvider();
+  await provider.contracts.list({ workspaceId, pageSize: 25 });
+  const params: ContractListParams = { workspaceId, status: ["saisie", "signe"], createdByIds: ["alice", "bob"], pageSize: 1, page: 3 };
+  const third = await provider.contracts.list(params);
+  expect(third.total).toBe(3);
+  expect(third.items.map(item => item.id)).toEqual(["contract-3"]);
+  const printed: ContractListParams = { workspaceId, status: ["signe", "imprime"] };
+  const matching = await provider.contracts.list(printed);
+  expect(mocks.inFilter).toHaveBeenCalledWith("status", ["signe", "imprime", "impression_partiel"]);
+  expect(matching.items.map(item => item.id)).toEqual(["contract-3"]);
+  vi.stubGlobal("navigator", { onLine: false });
+  expect(await provider.contracts.list(params)).toEqual(third);
+  expect(await provider.contracts.list(printed)).toEqual(matching);
+});
+
 it.each([true, false])("filters by dossier membership before pagination (online=%s)", async onLine => {
   const provider = createSupabaseProvider();
   await provider.contracts.list({ workspaceId, pageSize: 25 });

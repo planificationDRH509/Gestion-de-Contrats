@@ -225,6 +225,31 @@ test("la barre flotte et se réduit à la descente sans décaler les contrats", 
   expect(await rowOffset()).toBeCloseTo(initialOffset, 0);
 });
 
+test("la réduction de la barre ne recalcule pas le décalage de toutes les cartes", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await page.goto(base);
+  await expect(page.locator(".contracts-row").first()).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  const offsets = await page.locator(".contracts-page").evaluate(async root => {
+    const main = root.closest(".main")!;
+    const frame = root.querySelector(".contracts-toolbar-frame")!;
+    const offset = () => root.style.getPropertyValue("--contract-group-top");
+    const values = new Set([offset()]);
+    const observer = new MutationObserver(() => values.add(offset()));
+    observer.observe(root, { attributes: true, attributeFilter: ["style"] });
+    await new Promise<void>(resolve => {
+      main.addEventListener("scroll", () => resolve(), { once: true });
+      main.scrollTop = 335;
+    });
+    await Promise.all(frame.getAnimations().map(animation => animation.finished));
+    observer.disconnect();
+    return Array.from(values);
+  });
+  await expect(page.locator(".contracts-page-header")).toHaveAttribute("data-size", "compact");
+  expect(offsets).toHaveLength(1);
+  await expectSticky(page, "12 novembre 2026");
+});
+
 test("un clic sur la barre compacte reste sur le bouton jusqu’au relâchement", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 800 });
   await page.emulateMedia({ reducedMotion: "reduce" });

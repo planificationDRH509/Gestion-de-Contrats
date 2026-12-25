@@ -1,4 +1,5 @@
 import { newEditTimestamp } from "../latestEdit";
+import { identityDigits } from "../contractIdentity";
 import { ApplicantRepository } from "../repositories/ApplicantRepository";
 import { Applicant, UpsertApplicantInput } from "../types";
 import { flushLocalDbWrites, loadDb, saveDb, selectDb } from "./localDb";
@@ -9,10 +10,11 @@ function now() {
   return newEditTimestamp();
 }
 
-export function readCachedApplicants(workspaceId: string): Applicant[] {
+export function readCachedApplicants(workspaceId: string, exactNifDigits?: string): Applicant[] {
   return selectDb((db) =>
     db.applicants
-      .filter((applicant) => applicant.workspaceId === workspaceId && !applicant.deletedAt)
+      .filter((applicant) => applicant.workspaceId === workspaceId && !applicant.deletedAt &&
+        (exactNifDigits === undefined || identityDigits(applicant.nif || applicant.id) === exactNifDigits))
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
   );
 }

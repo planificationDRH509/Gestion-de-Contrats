@@ -38,9 +38,14 @@ export function useContractGroupOffset(pageRef: RefObject<HTMLElement>, mobile: 
     const page = pageRef.current;
     const bar = page?.querySelector<HTMLElement>(selectingPages ? ".phone-roadmap-selection" : ".contracts-page-header");
     if (!page || !bar) return;
+    let lastTop = NaN;
     const measure = () => {
       const style = getComputedStyle(bar);
       const top = style.position === "sticky" ? bar.getBoundingClientRect().height + parseFloat(style.top) : 0;
+      // The opposing padding and margin transitions can round by 0.03px.
+      // Don't invalidate the inherited styles of every card for that jitter.
+      if (Math.abs(top - lastTop) < 0.0625) return;
+      lastTop = top;
       page.style.setProperty("--contract-group-top", `${top}px`);
     };
     measure();

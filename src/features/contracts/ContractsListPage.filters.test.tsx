@@ -150,6 +150,26 @@ describe("contract list filters", () => {
     expect(screen.getByRole("button", { name: /Saisie/ })).toBeInTheDocument();
   });
 
+  it("keeps the step menu open and toggles each selected step independently", async () => {
+    setup();
+    await userEvent.click(screen.getByRole("button", { name: /Filtres/ }));
+    await userEvent.click(filterButton("Étape"));
+    await userEvent.click(filterButton("Imprimé"));
+    await userEvent.click(filterButton("Signé"));
+    expectParams({ status: ["imprime", "signe"], page: 1 });
+    expect(filterButton("Imprimé")).toHaveAttribute("aria-pressed", "true");
+    expect(filterButton("Signé")).toHaveAttribute("aria-pressed", "true");
+    expect(filterButton("Toutes les étapes")).toHaveAttribute("aria-pressed", "false");
+    expect(document.querySelector(".contract-filter-count")).toHaveTextContent("1");
+    await userEvent.click(filterButton("Imprimé"));
+    expectParams({ status: "signe" });
+    await userEvent.click(filterButton("En lot"));
+    await userEvent.click(filterButton("Toutes les étapes"));
+    expectParams({ status: undefined });
+    expect(filterButton("Toutes les étapes")).toHaveAttribute("aria-pressed", "true");
+    expect(filterButton("Étape")).not.toHaveClass("active");
+  });
+
   it("filters En lot from the database even when lists are not cached", async () => {
     setup();
     await userEvent.click(screen.getByRole("button", { name: /Filtres/ }));
@@ -421,6 +441,7 @@ describe("contract list filters", () => {
     setup();
     await userEvent.click(screen.getByRole("button", { name: /Filtres/ }));
     await userEvent.click(filterButton("Affectation"));
+    expect(screen.queryByRole("button", { name: "Type de personnel" })).not.toBeInTheDocument();
     await userEvent.click(filterButton("Fonction"));
     const search = screen.getByRole("searchbox", { name: "Rechercher dans Fonction" });
     expect(screen.queryByRole("checkbox", { name: "Infirmière" })).not.toBeInTheDocument();
@@ -431,9 +452,11 @@ describe("contract list filters", () => {
     await userEvent.clear(search);
     await userEvent.type(search, "soignant");
     expect(screen.getByRole("checkbox", { name: "Infirmier" })).toBeChecked();
-    await userEvent.click(filterButton("Retour"));
     await userEvent.click(filterButton("Type de personnel"));
     await userEvent.click(screen.getByRole("checkbox", { name: "Personnel médical" }));
+    await userEvent.click(filterButton("Fonctions"));
+    expect(screen.getByRole("checkbox", { name: "Infirmier" })).toBeChecked();
+    expect(filterButton("Type de personnel")).toHaveTextContent("1");
     expect(document.querySelector(".contract-filter-count")).toHaveTextContent("2");
     await userEvent.click(filterButton("Étape"));
     await userEvent.click(screen.getByRole("button", { name: /Imprimé/ }));

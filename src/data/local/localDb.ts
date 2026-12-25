@@ -320,9 +320,9 @@ function queueIndexedDbWrite(db: LocalDb, cacheOnly = false, userKeys?: Set<stri
         } else {
           let merged: Map<string, unknown>;
           try {
-            const cacheKeys = new Set([...flattenDatabase(base ?? snapshot).keys(), ...flattenDatabase(snapshot).keys()]
+            const cacheKeys = cacheOnly ? undefined : new Set([...flattenDatabase(base ?? snapshot).keys(), ...flattenDatabase(snapshot).keys()]
               .filter(key => !userKeys.has(key)));
-            merged = await writeRecords(base, snapshot, cacheOnly ? undefined : cacheKeys);
+            merged = await writeRecords(base, snapshot, cacheKeys);
           } catch (error) {
             if (!cacheOnly || !(error instanceof LocalRecordConflictError)) throw error;
             // Only explicitly downloaded cache snapshots may be discarded. User
@@ -464,6 +464,17 @@ function commitLocalSnapshot(snapshot: LocalDb, cacheOnly?: boolean, userKeys?: 
   memoryDb = snapshot;
   localStorage.setItem(INIT_MARKER_KEY, "1");
   void queueIndexedDbWrite(snapshot, cacheOnly, userKeys);
+}
+
+/** A sync check updates only the workspace metadata. Share the normalized rows
+ * without mutating the snapshot used by pending writes or concurrent edits. */
+export function setWorkspaceSyncMetadata(workspaceId: string, metadata: LocalSyncMetadata) {
+  const current = getMemoryDb();
+  const syncMetadata = {
+    ...current.syncMetadata,
+    [workspaceId]: { ...current.syncMetadata[workspaceId], ...metadata }
+  };
+  commitLocalSnapshot({ ...current, syncMetadata }, true);
 }
 
 /** A pin appends one outbox row and leaves the existing normalized data intact. */

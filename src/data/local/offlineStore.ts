@@ -486,25 +486,7 @@ export function getPendingOutboxCount(workspaceId?: string): number {
   return selectDb(db => db.outbox.filter(item => !item.syncedAt && (!workspaceId || item.workspaceId === workspaceId)).length);
 }
 
-export function setWorkspaceSyncMetadata(
-  workspaceId: string,
-  metadata: {
-    snapshotVersion?: number;
-    remoteRevision?: string | null;
-    lastSyncedAt?: string | null;
-    lastCheckedAt?: string;
-    lastFullSyncedAt?: string | null;
-    lastTrashSyncedAt?: string | null;
-    lastError?: string | null;
-  }
-) {
-  const db = loadDb();
-  db.syncMetadata[workspaceId] = {
-    ...db.syncMetadata[workspaceId],
-    ...metadata
-  };
-  saveDb(db, { cacheOnly: true });
-}
+export { setWorkspaceSyncMetadata } from "./localDb";
 
 export function getWorkspaceSyncMetadata(workspaceId: string) {
   return selectDb((db) => db.syncMetadata[workspaceId] ?? {});

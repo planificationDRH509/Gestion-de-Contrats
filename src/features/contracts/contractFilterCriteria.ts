@@ -10,7 +10,7 @@ type Presence = "" | "with" | "without";
 export type ExtraFilters = {
   gender: Gender | "";
   comment: string;
-  anomaly: "" | "any" | "salary" | "spelling";
+  anomaly: "" | "any" | "salary" | "spelling" | "without";
   alerts: Presence;
   documents: string[];
   reasons: string[];
@@ -67,6 +67,7 @@ export function contractExtraMatcher(filters: ExtraFilters, refs: References) {
   const categories = new Set(filters.categories.map(categoryKey));
   const { min, max, invalidMin, invalidMax } = salaryBounds(filters);
   const requireOutsideGrid = salaryMode === "outside" || anomaly === "salary";
+  const checkBoth = anomaly === "any" || anomaly === "without";
   if (invalidMin || invalidMax || (requireOutsideGrid && !refs.grid)) return () => false;
   const salaries = new Map<string, number[]>();
   const identifiers = new Set(alertReasons(documents).filter(code => !reasons.length || reasons.includes(code)));
@@ -89,7 +90,7 @@ export function contractExtraMatcher(filters: ExtraFilters, refs: References) {
       const salary = Math.round(contract.salaryNumber * 100);
       if (!Number.isFinite(salary) || (min !== undefined && salary < min) || (max !== undefined && salary > max)) return false;
     }
-    if ((requireOutsideGrid || anomaly === "any") && refs.grid) {
+    if ((requireOutsideGrid || checkBoth) && refs.grid) {
       const { position, salaryNumber } = contract;
       let approved = salaries.get(position);
       if (!approved) {
@@ -98,10 +99,11 @@ export function contractExtraMatcher(filters: ExtraFilters, refs: References) {
       }
       const outside = salaryOutsideGrid(refs.grid, position, salaryNumber, approved);
       if (requireOutsideGrid && !outside) return false;
-      if (anomaly === "any" && outside) return true;
+      if (checkBoth && outside) return anomaly === "any";
     }
-    if (anomaly === "spelling" || anomaly === "any") {
-      return Boolean(refs.spelling("position", contract.position) || refs.spelling("assignment", contract.assignment));
+    if (anomaly === "spelling" || checkBoth) {
+      const misspelled = Boolean(refs.spelling("position", contract.position) || refs.spelling("assignment", contract.assignment));
+      return anomaly === "without" ? !misspelled : misspelled;
     }
     return true;
   };
