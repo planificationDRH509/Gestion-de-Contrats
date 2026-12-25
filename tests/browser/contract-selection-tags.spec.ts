@@ -159,7 +159,7 @@ test('le formulaire limite aussi le nom du Post-it à 15 caractères', async ({ 
   await expect(page.locator('.contract-tag-selector-selected .post-it')).toHaveText('Révision finale');
 });
 
-test('le clic sur le Post-it filtre la liste et met la sélection en attente', async ({ page }) => {
+test('le clic sur le Post-it filtre la liste et conserve les coches', async ({ page }) => {
   const { card, checkbox } = await openContracts(page);
   await checkbox(0).check();
   await page.getByRole('button', { name: '1 sélectionné', exact: true }).click();
@@ -168,8 +168,6 @@ test('le clic sur le Post-it filtre la liste et met la sélection en attente', a
   await expect(page.getByTitle('Retirer le filtre Post-it')).toHaveAccessibleName('Urgent');
   await expect(page.locator('.contracts-row')).toHaveCount(3);
   for (const index of [0, 1, 25]) await expect(card(index)).toContainText('Urgent');
-  await expect(checkbox(0)).not.toBeChecked();
-  await page.getByRole('button', { name: 'Reprendre le contrat' }).click();
   await expect(checkbox(0)).toBeChecked();
   await card(0).getByRole('button', { name: 'Filtrer par Post-it Archives' }).click();
   await expect(page.getByTitle('Retirer le filtre Post-it')).toHaveAccessibleName('Archives');
@@ -277,8 +275,6 @@ test('removes a shared tag across pages only from selected contracts that carry 
   await expect(menu.getByRole('button', { name: 'Ajouter Urgent' })).toBeVisible();
   await menu.getByRole('button', { name: 'Retirer Urgent' }).click();
   await expect(page.getByText('Post-it « Urgent » retiré de 2 contrats.')).toBeVisible();
-  await expect(checkbox(25)).not.toBeChecked();
-  await page.getByRole('button', { name: 'Resélectionner (3)' }).click();
   await expect(checkbox(25)).toBeChecked();
   await expect(card(25)).not.toContainText('Urgent');
 
@@ -289,7 +285,7 @@ test('removes a shared tag across pages only from selected contracts that carry 
   await expect(menu.getByRole('button', { name: 'Retirer Archives' })).toBeVisible();
   await menu.getByRole('button', { name: 'Ajouter Archives' }).click();
   await expect(page.getByText('Post-it « Archives » ajouté à 2 contrats.')).toBeVisible();
-  await page.getByRole('button', { name: 'Resélectionner (3)' }).click();
+  await expect(page.locator('.selection-counter-toggle')).toHaveText('3 sélectionnés');
   await manageTags.click();
   await expect(menu.getByRole('button', { name: 'Ajouter Archives' })).toHaveCount(0);
   await expect(menu.getByRole('button', { name: 'Retirer Archives' })).toBeVisible();

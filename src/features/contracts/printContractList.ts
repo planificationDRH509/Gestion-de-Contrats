@@ -39,21 +39,25 @@ export function buildContractListHtml(contracts: Contract[]) {
 }
 
 // Isolate the summary from the contract print styles and afterprint handlers.
-export function printContractList(contracts: Contract[], onComplete: () => void) {
+export function printContractList(contracts: Contract[], onComplete: (printed: boolean) => void) {
   const frame = document.createElement("iframe");
   frame.title = "Impression de la liste des contrats";
   frame.setAttribute("aria-hidden", "true");
   frame.tabIndex = -1;
   frame.style.cssText = "position:fixed;bottom:0;left:0;width:0;height:0;border:0;";
-  const cleanup = () => { frame.remove(); onComplete(); };
+  const cleanup = (printed: boolean) => {
+    if (!frame.isConnected) return;
+    frame.remove();
+    onComplete(printed);
+  };
   frame.addEventListener("load", () => {
     const printWindow = frame.contentWindow;
-    if (!printWindow) { cleanup(); return; }
-    printWindow.addEventListener("afterprint", () => setTimeout(cleanup, 0), { once: true });
+    if (!printWindow) { cleanup(false); return; }
+    printWindow.addEventListener("afterprint", () => setTimeout(() => cleanup(true), 0), { once: true });
     printWindow.focus();
     printWindow.print();
   }, { once: true });
   frame.srcdoc = buildContractListHtml(contracts);
   document.body.appendChild(frame);
-  return cleanup;
+  return () => cleanup(false);
 }

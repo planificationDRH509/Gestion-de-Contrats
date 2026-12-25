@@ -12,7 +12,11 @@ const rows = ["me", "alice", "bob", "bob", "charlie", null, "alice", "alice"].ma
   salaire_en_chiffre: 30000, duree_contrat: index === 3 ? 12 : 6, annee_fiscale: "2025-2026",
   deleted_at: index === 6 ? "2026-01-02" : null, dossier_id: [null, "a", "b", "c", null, "a", "b", "a"][index], contract_tags: [],
   status: index === 3 ? "signe" : "saisie", created_at: "2026-01-01T12:00:00Z", updated_at: "2026-01-01T12:00:00Z",
-  modified_at: index === 3 ? "2026-01-02T12:00:00Z" : null,
+  modified_at: index === 3 ? "2026-01-02T12:00:00Z" : index === 2 ? "2026-01-05T12:00:00Z" : null,
+  historique_saisie: index === 2 ? JSON.stringify({ version: 2, entries: [
+    { id: "edit", action: "modification", at: "2026-01-02T11:59:59Z", changes: [{ field: "position" }] },
+    { id: "status", action: "status", at: "2026-01-05T12:00:00Z", changes: [{ field: "status" }] }
+  ] }) : null,
   identification: { nom: "LOUIS", prenom: `Jean ${index}`, sexe: "Homme", adresse: "Delmas" }
 }));
 
@@ -44,9 +48,12 @@ it("sorts the full filtered list by last edit before paging online and offline",
   const connected = await provider.contracts.list(params);
   expect(connected.items.map(item => item.id)).toEqual(["contract-3"]);
   expect(connected.total).toBe(3);
+  const second = await provider.contracts.list({ ...params, page: 2 });
+  expect(second.items.map(item => item.id)).toEqual(["contract-2"]);
   await provider.contracts.list({ workspaceId, pageSize: 25 });
   vi.stubGlobal("navigator", { onLine: false });
   expect(await provider.contracts.list(params)).toEqual(connected);
+  expect(await provider.contracts.list({ ...params, page: 2 })).toEqual(second);
 });
 
 it.each([true, false])("filters by dossier membership before pagination (online=%s)", async onLine => {

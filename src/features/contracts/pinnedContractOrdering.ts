@@ -1,6 +1,6 @@
 import type { ContractListParams, ContractListResult } from "../../data/types";
 
-/** Keep personal pins ahead of the normal sort without changing page size or filters. */
+/** Exclude pins from recent edits, and put them first in the other sorts. */
 export async function listContractsPinnedFirst(
   list: (params: ContractListParams) => Promise<ContractListResult>,
   params: ContractListParams
@@ -13,6 +13,7 @@ export async function listContractsPinnedFirst(
   const page = params.page ?? 1;
   const pageSize = params.pageSize ?? 10;
   const base = { ...params, pinnedIds: undefined };
+  if (params.sort === "modifiedAt_desc") return list({ ...base, excludeIds: excludedIds });
   const pinned = await list({
     ...base,
     includeIds: pinnedIds,

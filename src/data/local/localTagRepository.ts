@@ -1,6 +1,7 @@
 import { CreateTagInput, TagRepository } from "../repositories/TagRepository";
 import { Tag } from "../types";
 import { createId } from "../../lib/uuid";
+import { historyWithInitialEditTime } from "../../lib/contractAudit";
 import { flushLocalDbWrites, loadDb, saveDb, selectDb } from "./localDb";
 import { queueOutbox } from "./localOutbox";
 
@@ -105,6 +106,7 @@ export class LocalTagRepository implements TagRepository {
       db.contracts[contractIndex] = {
         ...db.contracts[contractIndex],
         tags: [...currentTags, tag],
+        auditHistory: historyWithInitialEditTime(db.contracts[contractIndex]),
         updatedAt: now()
       };
     }
@@ -143,6 +145,7 @@ export class LocalTagRepository implements TagRepository {
     db.contracts[contractIndex] = {
       ...db.contracts[contractIndex],
       tags: (db.contracts[contractIndex].tags ?? []).filter((tag) => tag.id !== tagId),
+      auditHistory: historyWithInitialEditTime(db.contracts[contractIndex]),
       updatedAt: now()
     };
 

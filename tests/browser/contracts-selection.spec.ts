@@ -162,7 +162,8 @@ test('keeps row actions aligned and navigation and filters within the viewport',
         .every(element => element.scrollWidth <= element.clientWidth + 1)
     )).toBe(true);
     await expect(row.getByLabel('Imprimer le contrat')).toHaveCount(width <= 760 ? 0 : 1);
-    await expect(row.getByLabel('Voir le contrat')).toHaveCount(width <= 760 ? 0 : 1);
+    await expect(row.getByLabel('Voir le contrat')).toHaveCount(0);
+    await expect(row.getByLabel('Actions autorisées')).toHaveCount(width <= 760 ? 0 : 1);
     await expect(links).toHaveCount(width <= 760 ? 4 : 8);
     await expect.poll(() => links.evaluateAll(items => items.every(item => {
       const rect = item.getBoundingClientRect();
@@ -272,15 +273,31 @@ for (const width of [320, 820, 1366]) {
     const up = page.getByRole('button', { name: 'Retour en haut' });
     const next = nav.getByRole('button', { name: 'Suivant', exact: true });
     const last = page.locator('.contracts-row').last();
-    await expect(down).toBeInViewport({ ratio: 1 });
     await expect(nav.getByRole('button')).toHaveCount(2);
+    await expect(page.locator('.contracts-scroll-edge button')).toBeHidden();
     await main.evaluate(el => el.scrollTop = 600);
+    await expect(down).toBeInViewport({ ratio: 1 });
+    const corner = await down.boundingBox();
+    const navTop = await page.locator('.mobile-navigation, .sidebar').evaluate(el => el.getBoundingClientRect().top);
+    expect(width - corner!.x - corner!.width).toBeCloseTo(2);
+    expect((navTop || 768) - corner!.y - corner!.height).toBeCloseTo(16);
+    const content = await main.locator('.app-content').boundingBox();
+    const cards = await page.locator('.contracts-row').evaluateAll(rows => rows.map(row => {
+      const { left, right } = row.getBoundingClientRect();
+      return { left, right };
+    }));
+    expect(cards.length).toBeGreaterThan(0);
+    for (const card of cards) {
+      expect(card.left - content!.x).toBeCloseTo(content!.x + content!.width - card.right, 1);
+      expect(corner!.x - card.right).toBeCloseTo(2);
+    }
     await expect(nav).not.toBeInViewport();
     await main.evaluate(el => el.scrollTop = 400);
     await expect(up).toBeVisible();
     await main.evaluate(el => el.scrollTop = 500);
     await down.click();
     await expect(up).toBeInViewport({ ratio: 1 });
+    expect(await up.boundingBox()).toEqual(corner);
     await expect(next).toBeInViewport({ ratio: 1 });
     const clearance = () => last.evaluate(row =>
       document.querySelector('.pagination')!.getBoundingClientRect().top - row.getBoundingClientRect().bottom);
@@ -290,7 +307,11 @@ for (const width of [320, 820, 1366]) {
     if (width > 760) {
       await page.getByRole('checkbox', { name: 'Sélectionner cette page' }).check();
       await expect(page.locator('.selection-actions-head')).toBeInViewport({ ratio: 1 });
+      await main.evaluate(el => el.scrollTop = 300);
       await expect(down).toBeInViewport({ ratio: 1 });
+      const bar = await page.locator('.selection-actions-shell.active').boundingBox();
+      const arrow = await down.boundingBox();
+      expect(arrow!.y + arrow!.height).toBeLessThanOrEqual(bar!.y);
     }
     await down.click();
     await expect(up).toBeVisible();
@@ -298,9 +319,31 @@ for (const width of [320, 820, 1366]) {
     await next.click();
     await expect(nav).toContainText('Page 2 / 10');
     await expect.poll(() => main.evaluate(el => el.scrollTop)).toBe(0);
-    await expect(down).toBeInViewport({ ratio: 1 });
   });
 }
+
+test('la flèche disparaît après trois secondes sans défilement et les cartes restent en place', async ({ page }) => {
+  const main = page.locator('.main');
+  const arrow = page.locator('.contracts-scroll-edge button');
+  const card = page.locator('.contracts-row').first();
+  await expect(arrow).toBeAttached();
+  await expect(arrow).toBeHidden();
+  const width = await card.evaluate(el => el.clientWidth);
+  await page.clock.install();
+  await main.evaluate(el => el.scrollTop = 400);
+  await expect(arrow).toBeVisible();
+  await page.clock.fastForward(2000);
+  await main.evaluate(el => el.scrollTop = 300);
+  await expect(arrow).toHaveAccessibleName('Retour en haut');
+  await page.clock.fastForward(2000);
+  await expect(arrow).toBeVisible();
+  expect(await card.evaluate(el => el.clientWidth)).toBe(width);
+  await page.clock.fastForward(1100);
+  await expect(arrow).toBeHidden();
+  expect(await card.evaluate(el => el.clientWidth)).toBe(width);
+  await main.evaluate(el => el.scrollTop = 500);
+  await expect(arrow).toBeVisible();
+});
 
 test('demande confirmation avant de changer de page avec une saisie non validée', async ({ page }) => {
   const first = page.locator('.contracts-row').first();
@@ -365,7 +408,6 @@ test('selects the current page first and optionally all results in its scope', a
 
   await page.getByRole('searchbox', { name: 'Rechercher par nom, NIF ou NINU' }).fill('Marie Jean');
   await expect(cardCheckboxes).toHaveCount(1);
-  await resume(page, 245);
   await expect(cardCheckboxes.first()).toBeChecked();
   await expect(counter).toHaveText('245 sélectionnés 244 hors filtre');
   await expect(page.getByRole('button', { name: 'Sélectionner 1', exact: true })).toBeHidden();
@@ -389,16 +431,47 @@ test('adds filtered results even when hidden checks bring the selection up to th
   await expect(counter).toHaveText('243 sélectionnés');
   await search.fill('Camille');
   await expect(page.getByRole('status', { name: 'Nombre de contrats' })).toHaveText('243');
-  await resume(page, 243);
   await expect(selectPage).toBeChecked();
   const selectAll = page.getByRole('button', { name: 'Sélectionner 243', exact: true });
   await selectAll.click();
   await expect(counter).toHaveText('246 sélectionnés 3 hors filtre');
   await expect(selectAll).toBeHidden();
   await search.clear();
-  await resume(page, 246);
   await expect(page.getByRole('checkbox', { name: 'Sélectionner Marie Jean' })).toBeChecked();
   await expect(counter).toHaveText('246 sélectionnés');
+});
+
+test('revient en haut à la recherche, au changement de filtre et à la réinitialisation sans perdre les coches', async ({ page }) => {
+  const main = page.locator('.main');
+  const scrollTop = () => main.evaluate(el => el.scrollTop);
+  async function scrollDown() {
+    await main.evaluate(el => { el.scrollTop = 600; });
+    await expect.poll(scrollTop).toBeGreaterThan(500);
+  }
+  const marie = page.getByRole('checkbox', { name: 'Sélectionner Marie Jean' });
+  const counter = page.locator('.selection-counter-toggle');
+  await marie.check();
+  await page.getByRole('button', { name: 'Suivant', exact: true }).click();
+  await scrollDown();
+  await page.getByRole('searchbox', { name: /Rechercher par nom/ }).fill('Camille');
+  await expect(page.getByRole('status', { name: 'Nombre de contrats' })).toHaveText('243');
+  await expect(page.locator('.contracts-row').first()).toContainText('Exemple-3');
+  await expect.poll(scrollTop).toBe(0);
+  await expect(counter).toHaveText('1 sélectionné 1 hors filtre');
+
+  await page.getByRole('button', { name: 'Filtres', exact: true }).click();
+  await scrollDown();
+  await page.locator('#contract-advanced-filters').getByRole('button', { name: 'Contrat', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Contrat' }).getByRole('button', { name: 'Sexe', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Sexe' }).getByRole('button', { name: 'Femme' }).click();
+  await page.keyboard.press('Escape');
+  await expect.poll(scrollTop).toBe(0);
+  await expect(counter).toHaveText('1 sélectionné 1 hors filtre');
+  await scrollDown();
+  await page.getByRole('button', { name: 'Réinitialiser', exact: true }).click();
+  await expect(marie).toBeChecked();
+  await expect.poll(scrollTop).toBe(0);
+  await expect(counter).toHaveText('1 sélectionné');
 });
 
 test('the selection counter shows hidden checks and restores filters, page and scroll', async ({ page }, testInfo) => {
@@ -407,7 +480,8 @@ test('the selection counter shows hidden checks and restores filters, page and s
   const search = page.getByRole('searchbox', { name: /Rechercher par nom/ });
   const counter = page.locator('.selection-counter-toggle');
   const total = page.getByRole('status', { name: 'Nombre de contrats' });
-  const gender = page.locator('#contract-advanced-filters').getByRole('button', { name: 'Sexe', exact: true });
+  const contract = page.locator('#contract-advanced-filters').getByRole('button', { name: 'Contrat', exact: true });
+  const gender = page.getByRole('dialog', { name: 'Contrat' }).getByRole('button', { name: 'Sexe', exact: true });
   const female = page.getByRole('dialog', { name: 'Sexe' }).getByRole('button', { name: 'Femme' });
   const marie = page.getByRole('checkbox', { name: 'Sélectionner Marie Jean', exact: true });
   const camille = page.getByRole('checkbox', { name: 'Sélectionner Camille Exemple-42', exact: true });
@@ -415,11 +489,11 @@ test('the selection counter shows hidden checks and restores filters, page and s
   await search.fill('Camille');
   await expect(total).toHaveText('243');
   await page.getByRole('button', { name: /Filtres/ }).click();
+  await contract.click();
   await gender.click();
   await female.click();
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Suivant', exact: true }).click();
-  await resume(page, 1);
   await camille.check();
   await expect(counter).toHaveAccessibleName('2 sélectionnés 1 hors filtre');
   await expect(counter).toHaveAttribute('aria-pressed', 'false');
@@ -447,6 +521,7 @@ test('the selection counter shows hidden checks and restores filters, page and s
   await expect(rows.first()).toContainText('Exemple-28');
   await expect(camille).toBeChecked();
   await expect(total).toHaveText('243');
+  await contract.click();
   await gender.click();
   await expect(female).toHaveAttribute('aria-pressed', 'true');
 });
@@ -461,7 +536,8 @@ test('the selection counter has its own pages and contract navigation', async ({
   await counter.click();
   await expect(pagination).toContainText('Page 1 / 2');
   await expect(counter).toHaveText('26 sélectionnés');
-  await rows.nth(24).getByLabel('Voir le contrat').click();
+  await rows.nth(24).getByLabel('Actions autorisées').click();
+  await page.getByRole('menuitem', { name: 'Voir le contrat' }).click();
   await page.getByRole('button', { name: 'Contrat suivant' }).click();
   await expect(page).toHaveURL(/contract-245$/);
   await page.goBack();
@@ -491,7 +567,6 @@ test.describe('touch selection counter', () => {
     await marie.tap();
     await search.fill('Introuvable');
     await expect(total).toHaveText('0');
-    await page.getByRole('button', { name: 'Reprendre le contrat' }).tap();
     await expect(counter).toHaveText('1 sélectionné 1 hors filtre');
     await expect(counter).toBeInViewport();
     await counter.tap();
@@ -529,14 +604,19 @@ test('moves only the confirmed selection across pages to the trash', async ({ pa
   await expect(last).toBeVisible();
   await page.getByRole('checkbox', { name: 'Sélectionner cette page' }).check();
 
-  await page.locator('.contracts-row').filter({ has: last }).getByRole('button', { name: 'Actions autorisées' }).click();
-  await expect(page.getByRole('menuitem', { name: 'Téléphone' })).toHaveCount(0);
+  const selectedRow = page.locator('.contracts-row').filter({ has: last });
+  await selectedRow.getByRole('button', { name: 'Actions autorisées' }).click();
+  await expect(page.getByRole('menuitem')).toHaveText(['Voir le contrat']);
+  await page.keyboard.press('Escape');
+  await selectedRow.click({ button: 'right' });
+  await expect(page.getByRole('menuitem')).toHaveText(['Voir le contrat']);
+  await page.keyboard.press('Escape');
   const confirmMessage = 'Mettre les 22 contrats sélectionnés dans la corbeille ?';
   page.once('dialog', async dialog => {
     expect(dialog.message()).toBe(confirmMessage);
     await dialog.dismiss();
   });
-  await page.getByRole('menuitem', { name: 'Supprimer la sélection…' }).click();
+  await remove.click();
   await expect(last).toBeChecked();
   await expect(page.getByRole('status', { name: 'Nombre de contrats' })).toHaveText('246');
 
@@ -577,8 +657,8 @@ test('keeps checks on a detail round trip and restores only search, controls and
   await checked.check();
   await rows.nth(14).scrollIntoViewIfNeeded();
   await expect(checked).toBeChecked();
-  const viewButton = rows.nth(14).getByLabel('Voir le contrat');
-  await expect.poll(() => viewButton.evaluate(button => {
+  const actionsButton = rows.nth(14).getByLabel('Actions autorisées');
+  await expect.poll(() => actionsButton.evaluate(button => {
     const rect = button.getBoundingClientRect();
     return button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
   })).toBe(true);
@@ -587,7 +667,8 @@ test('keeps checks on a detail round trip and restores only search, controls and
   for (const action of ['browser', 'button', 'reload']) {
     if (action === 'reload') await page.reload();
     else {
-      await viewButton.click();
+      await actionsButton.click();
+      await page.getByRole('menuitem', { name: 'Voir le contrat' }).click();
       await expect(page).toHaveURL(/contract-42$/);
       if (action === 'browser') await page.goBack();
       else await page.getByRole('button', { name: /Retour/ }).click();
@@ -604,12 +685,11 @@ test('keeps checks on a detail round trip and restores only search, controls and
   await search.fill('Marie');
   await expect(rows).toHaveCount(1);
   await expect(rows.first().getByRole('checkbox')).not.toBeChecked();
-  await resume(page, 1);
   await rows.first().getByRole('checkbox').check();
   await expect(page.locator('.selection-actions-head')).toContainText('2 sélectionnés 1 hors filtre');
   await search.fill('Introuvable');
   await expect(page.getByRole('status', { name: 'Nombre de contrats' })).toHaveText('0');
-  await expect(page.getByRole('button', { name: 'Reprendre les 2 contrats' })).toBeVisible();
+  await expect(page.locator('.selection-counter-toggle')).toHaveText('2 sélectionnés 2 hors filtre');
   await page.reload();
   await expect(page.locator('.selection-resume')).toHaveCount(0);
   await search.fill('Exemple-42');
@@ -618,7 +698,8 @@ test('keeps checks on a detail round trip and restores only search, controls and
 
 test('moves across result pages and returns directly to the last contract', async ({ page }) => {
   const rows = page.locator('.contracts-row');
-  await rows.nth(24).getByLabel('Voir le contrat').click();
+  await rows.nth(24).getByLabel('Actions autorisées').click();
+  await page.getByRole('menuitem', { name: 'Voir le contrat' }).click();
   await page.getByRole('button', { name: 'Contrat suivant' }).click();
   await expect(page).toHaveURL(/contract-25$/);
   await page.getByRole('button', { name: 'Contrat précédent' }).click();
@@ -676,7 +757,8 @@ test('revalidates checks after a contract leaves the search and isolates tabs', 
   await expect(rows.first()).toContainText('Exemple-3');
   await rows.first().getByRole('checkbox').check();
   await rows.nth(1).getByRole('checkbox').check();
-  await rows.first().getByLabel('Voir le contrat').click();
+  await rows.first().getByLabel('Actions autorisées').click();
+  await page.getByRole('menuitem', { name: 'Voir le contrat' }).click();
   await expect(page).toHaveURL(/contract-3$/);
   const other = await context.newPage();
   await other.addInitScript(() => Object.defineProperty(navigator, 'onLine', { get: () => false }));
@@ -744,7 +826,7 @@ for (const phone of [false, true]) {
   });
 }
 
-test('reprend volontairement entre recherches et rubriques, puis repart de zéro dès une nouvelle coche', async ({ page }, info) => {
+test('cumule les recherches et propose la reprise après un changement de rubrique', async ({ page }, info) => {
   const search = page.getByRole('searchbox', { name: /Rechercher par nom/ });
   const marie = page.getByRole('checkbox', { name: 'Sélectionner Marie Jean', exact: true });
   const paul = page.getByRole('checkbox', { name: 'Sélectionner Paul Louis', exact: true });
@@ -753,9 +835,8 @@ test('reprend volontairement entre recherches et rubriques, puis repart de zéro
   await search.fill('Paul');
   await expect(page.getByRole('status', { name: 'Nombre de contrats' })).toHaveText('1');
   await expect(paul).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Reprendre le contrat' })).toBeInViewport();
-  await page.screenshot({ path: info.outputPath('reprise.png') });
-  await resume(page, 1);
+  await expect(counter).toHaveText('1 sélectionné 1 hors filtre');
+  await expect(page.locator('.selection-resume')).toHaveCount(0);
   await paul.check();
   await expect(counter).toHaveText('2 sélectionnés 1 hors filtre');
   await page.screenshot({ path: info.outputPath('hors-filtre.png') });
@@ -768,6 +849,7 @@ test('reprend volontairement entre recherches et rubriques, puis repart de zéro
   await page.getByRole('button', { name: /Historique d.Impressions/i }).click();
   await page.getByRole('button', { name: 'Retour aux contrats' }).click();
   await expect(page.getByRole('button', { name: 'Reprendre les 2 contrats' })).toBeVisible();
+  await page.screenshot({ path: info.outputPath('reprise.png') });
   await search.fill('Anne');
   const anne = page.getByRole('checkbox', { name: 'Sélectionner Anne Pierre', exact: true });
   await anne.check();
@@ -778,14 +860,15 @@ test('reprend volontairement entre recherches et rubriques, puis repart de zéro
   await expect(anne).toBeChecked();
   await counter.click();
   await search.clear();
-  await page.getByRole('button', { name: 'Oublier la sélection' }).click();
+  await expect(anne).toBeChecked();
+  await page.getByRole('button', { name: 'Tout désélectionner' }).click();
   await expect(page.locator('.selection-resume')).toHaveCount(0);
   await expect(marie).not.toBeChecked();
   await expect(paul).not.toBeChecked();
   await expect(anne).not.toBeChecked();
 });
 
-test('conserve le tri, relance le délai à chaque interaction et oublie les sélections inactives', async ({ page }) => {
+test('relance le délai à chaque interaction et propose de reprendre la sélection après dix minutes d’inactivité', async ({ page }) => {
   await page.clock.install();
   await page.reload();
   const counter = page.locator('.selection-counter-toggle');
@@ -796,31 +879,31 @@ test('conserve le tri, relance le délai à chaque interaction et oublie les sé
   await page.clock.fastForward(2 * 60_000);
   await expect(counter).toHaveText('25 sélectionnés');
   await page.clock.fastForward(8 * 60_000 + 1000);
-  await expect(counter).toBeHidden();
-  await expect(page.locator('.selection-resume')).toHaveCount(0);
-  await page.getByRole('checkbox', { name: 'Sélectionner cette page' }).check();
-  await page.getByRole('searchbox', { name: /Rechercher par nom/ }).fill('Marie');
+  await expect(page.getByRole('button', { name: 'Reprendre les 25 contrats' })).toBeInViewport();
+  await resume(page, 25);
+  await expect(counter).toHaveText('25 sélectionnés');
+  await counter.click();
+  await expect(page.locator('.contracts-row input:checked')).toHaveCount(25);
+  await expect(page.getByRole('checkbox', { name: 'Sélectionner Marie Jean' })).toBeChecked();
+  await counter.click();
+  await page.getByRole('button', { name: /Historique d.Impressions/i }).click();
+  await page.getByRole('button', { name: 'Retour aux contrats' }).click();
   await expect(page.locator('.selection-resume')).toBeVisible();
   await page.clock.fastForward(10 * 60_000 + 1000);
   await expect(page.locator('.selection-resume')).toHaveCount(0);
 });
 
-test('propose brièvement la resélection après une modification groupée réussie', async ({ page }) => {
-  await page.clock.install();
-  await page.reload();
+test('garde les coches après un changement groupé de durée puis d’étape', async ({ page }) => {
   const check = page.getByRole('checkbox', { name: 'Sélectionner cette page' });
   await check.check();
   await page.getByLabel('Durée de la sélection en mois').fill('9');
   await page.getByRole('button', { name: 'Appliquer la durée' }).click();
-  const reselect = page.getByRole('button', { name: 'Resélectionner (25)' });
-  await expect(reselect).toBeVisible();
-  await expect(check).not.toBeChecked();
-  await reselect.click();
+  await expect(page.getByText(/mis à jour avec une durée de 9 mois/)).toBeVisible();
   await expect(check).toBeChecked();
   await page.getByRole('button', { name: 'Changer l’étape de la sélection' }).click();
   await page.getByRole('menu').getByText('Signé', { exact: true }).click();
-  await expect(reselect).toBeVisible();
-  await page.clock.fastForward(8100);
-  await expect(reselect).toHaveCount(0);
-  await expect(check).not.toBeChecked();
+  await expect(page.getByText(/passé.*à l’étape "Signé"/)).toBeVisible();
+  await expect(check).toBeChecked();
+  await expect(page.locator('.selection-counter-toggle')).toHaveText('25 sélectionnés');
+  await expect(page.locator('.selection-resume')).toHaveCount(0);
 });

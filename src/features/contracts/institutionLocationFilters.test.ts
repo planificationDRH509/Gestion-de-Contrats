@@ -97,6 +97,27 @@ describe("institution location filters", () => {
 
 
 describe("linked location choices", () => {
+  it("lists Bureau Central first and matches its institutions independently of Centre or missing locations", () => {
+    const catalogue: InstitutionSuggestion[] = [
+      ...institutions,
+      { ...institutions[0], id: "art", label: "Hôpital des Gonaïves", department: "Artibonite", commune: "Gonaïves" },
+      { ...institutions[0], id: "centre", label: "Hôpital de Hinche", department: "Centre", commune: "Hinche" },
+      { ...institutions[0], id: "central", label: "Direction générale", institutionType: "Bureau Central" },
+      { id: "unit", label: "Unité juridique", institutionType: "Bureau Central", addressKeywords: [], order: 6 },
+      { id: "other", label: "Sans localisation", addressKeywords: [], order: 7 }
+    ];
+    const selection = { department: ["Bureau Central"], institution: [], commune: [] };
+    const filters = getLinkedInstitutionFilters(catalogue, selection);
+    expect(filters.department.options).toEqual(["Bureau Central", "Artibonite", "Centre", "Nord", "Ouest"]);
+    expect(filters.institution.options).toEqual(["Direction générale", "Unité juridique"]);
+    expect(filters.commune.options).toEqual([]);
+    expect(combineAssignmentAndInstitutionLocationFilters(catalogue, [], selection.department, []))
+      .toEqual(filters.institution.options);
+    expect(combineAssignmentAndInstitutionLocationFilters(catalogue, [], ["Centre"], [])).toEqual(["Hôpital de Hinche"]);
+    const linked = updateInstitutionFilterSelection(catalogue, selection, "institution", ["Unité juridique"]);
+    expect(getLinkedInstitutionFilters(catalogue, linked).department).toMatchObject({ disabled: true, values: ["Bureau Central"] });
+  });
+
   it("narrows institutions and communes but keeps ambiguous choices editable", () => {
     const filters = getLinkedInstitutionFilters(institutions, { institution: [], department: ["Ouest"], commune: [] });
     expect(filters.institution.options).toEqual(["Centre de Pétion-Ville", "Hôpital de Delmas"]);

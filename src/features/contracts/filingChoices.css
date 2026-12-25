@@ -42,6 +42,27 @@
 
 .contract-filter-popover label:has(input:checked) .filing-label small { color: inherit; }
 
+.lot-filter-magnet {
+  margin-block: 4px;
+  border-inline-start: 3px solid var(--magnet-color);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--magnet-color) 6%, transparent);
+}
+.lot-filter-magnet .lot-magnet-ref {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 10px 3px;
+  color: color-mix(in srgb, var(--magnet-color) 70%, var(--ink));
+  background: none;
+  box-shadow: none;
+  font-size: 12px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  cursor: default;
+}
+.lot-filter-magnet .lot-magnet-ref svg { flex: none; }
+
 .select.filing-select {
   min-width: 0;
   font-family: var(--font-body);

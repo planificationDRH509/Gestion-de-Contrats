@@ -33,6 +33,8 @@ import { migrateListedStatus } from "./listedStatusMigration";
 import { randomUUID } from "node:crypto";
 import { getContractFiscalYear, getFiscalYearForDate } from "../src/lib/contractFiscalYear";
 import { checkPendingDecision, listNifKey, pendingNifChanges, updatePendingNifs } from "../src/lib/listPendingNif";
+// These operations change updated_at without adding a contract audit entry.
+export var needsInitialEditTime = "json_valid(historique_saisie) AND json_type(historique_saisie) = 'object'\n  AND json_extract(historique_saisie, '$.initialModifiedAt') IS NULL\n  AND coalesce(json_array_length(historique_saisie, '$.entries'), json_array_length(historique_saisie, '$.updates'), 0) = 0";
 export function initializeContractLists(db) {
     migrateListedStatus(db);
     var updatedAt = db.prepare("PRAGMA table_info(contrat)").all().some(function (c) { return c.name === "updated_at"; })
@@ -116,6 +118,11 @@ export function mutateContractList(db, workspaceId, input, actor) {
                 if (old) {
                     db.prepare("DELETE FROM contract_list_members WHERE contract_id=?").run(contractId);
                     changedLists.add(old.list_id);
+                }
+                // Preserve the earlier edit while the contract is outside both lots.
+                if ((old || id) && contract.updated_at && contract.historique_saisie) {
+                    db.prepare("UPDATE contrat SET historique_saisie = json_insert(historique_saisie, '$.initialModifiedAt', ?)\n            WHERE id_contrat = ? AND ".concat(needsInitialEditTime))
+                        .run(contract.updated_at, contractId);
                 }
                 if (id) {
                     db.prepare("INSERT INTO contract_list_members(contract_id,list_id) VALUES(?,?)").run(contractId, id);

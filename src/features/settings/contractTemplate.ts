@@ -15,7 +15,7 @@ import { loadSuggestions } from "../../data/local/suggestionsDb";
 import type { InstitutionSuggestion } from "../../lib/institutions";
 import { contractInstitutionForms, formatInstitutionAssignment, readInstitutionPrepositions, splitInstitutionName, type InstitutionPrepositionRule } from "../institutions/institutionPrepositions";
 import { referenceContractTemplate } from "./referenceContractTemplate";
-import { getContractPeriod } from "../contracts/contractPeriod";
+import { formatReferenceDate, getContractPeriod } from "../contracts/contractPeriod";
 import {
   getContractFiscalYear
 } from "../../lib/contractDateFilters";
@@ -614,17 +614,6 @@ export function buildTemplateVariables(
   const fiscalYear = getContractFiscalYear(contract);
   const { startDate, endDate } = getContractPeriod(contract);
 
-  const formatReferenceDate = (value: Date) => {
-    const parts = new Intl.DateTimeFormat("fr-FR", {
-      year: "numeric",
-      month: "long",
-      day: "2-digit"
-    }).formatToParts(value);
-    const day = parts.find((part) => part.type === "day")?.value ?? "";
-    const month = parts.find((part) => part.type === "month")?.value ?? "";
-    const year = parts.find((part) => part.type === "year")?.value ?? "";
-    return `${day} ${month.charAt(0).toUpperCase()}${month.slice(1)} ${year}`.trim();
-  };
   const dateDebut = formatReferenceDate(startDate);
   const dateFin = formatReferenceDate(endDate);
 

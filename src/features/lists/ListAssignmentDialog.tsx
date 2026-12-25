@@ -12,9 +12,8 @@ type Props = {
   contractIds: string[];
   initialMode?: "assign" | "create";
   onClose: () => void;
-  onAssigned?: () => void;
 };
-export function ListAssignmentDialog({ contractIds, initialMode = "assign", onClose, onAssigned }: Props) {
+export function ListAssignmentDialog({ contractIds, initialMode = "assign", onClose }: Props) {
   const { user } = useAuth();
   const listsQuery = useContractLists();
   const contractsQuery = useContractsByIds(contractIds, user?.workspaceId ?? "");
@@ -49,7 +48,6 @@ export function ListAssignmentDialog({ contractIds, initialMode = "assign", onCl
         await operation.mutateAsync(mode === "create"
           ? { action: "create", durationMonths: duration, visaNumber: visa.trim(), contractIds }
           : { action: "assign", listId: target || null, contractIds });
-        onAssigned?.();
         onClose();
       } catch { /* displayed below */ }
     }}>

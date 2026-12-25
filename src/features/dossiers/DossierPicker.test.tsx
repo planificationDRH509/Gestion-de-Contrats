@@ -75,6 +75,13 @@ describe("Dossier selection", () => {
     expect(mocks.done).toHaveBeenCalledWith(null);
   });
 
+  it("removes the selection from all its sources without changing unassigned rows", async () => {
+    render(<DossierPicker {...props} />);
+    await userEvent.click(screen.getByRole("button", { name: "Retirer de tous les dossiers" }));
+    expect(mocks.move).toHaveBeenCalledWith({ workspaceId: "w", contractIds: ["c1", "c2"], dossierId: null });
+    expect(mocks.done).toHaveBeenCalledWith(null);
+  });
+
   it("creates a subfolder from the selection and immediately assigns it", async () => {
     render(<DossierPicker {...props} />);
     await userEvent.click(screen.getByRole("button", { name: "Créer un dossier" }));

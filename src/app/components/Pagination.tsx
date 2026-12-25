@@ -6,6 +6,7 @@ import "./pagination.css";
 export function ScrollToEdge() {
   const anchor = useRef<HTMLDivElement>(null);
   const [edge, setEdge] = useState<"top" | "bottom" | null>(null);
+  const [visible, setVisible] = useState(false);
 
   useLayoutEffect(() => {
     const main = anchor.current?.closest(".main");
@@ -14,6 +15,7 @@ export function ScrollToEdge() {
 
     let previous = main.scrollTop;
     let current: typeof edge = null;
+    let hideTimer: number;
     const update = () => {
       const limit = main.scrollHeight - main.clientHeight;
       const top = main.scrollTop;
@@ -27,16 +29,25 @@ export function ScrollToEdge() {
       if (next !== current) {
         current = next;
         setEdge(next);
+        if (!next) setVisible(false);
       }
+    };
+    const onScroll = () => {
+      update();
+      window.clearTimeout(hideTimer);
+      if (!current) return;
+      setVisible(true);
+      hideTimer = window.setTimeout(() => setVisible(false), 3000);
     };
     const resize = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
     resize?.observe(main);
     resize?.observe(content);
-    main.addEventListener("scroll", update, { passive: true });
+    main.addEventListener("scroll", onScroll, { passive: true });
     update();
     return () => {
       resize?.disconnect();
-      main.removeEventListener("scroll", update);
+      main.removeEventListener("scroll", onScroll);
+      window.clearTimeout(hideTimer);
     };
   }, []);
 
@@ -50,7 +61,7 @@ export function ScrollToEdge() {
 
   const destination = edge === "top" ? "Retour en haut" : "Aller en bas";
   return (
-    <div ref={anchor} className="contracts-scroll-edge no-print">
+    <div ref={anchor} className="contracts-scroll-edge no-print" data-visible={visible}>
       {edge && <button type="button" data-edge={edge} aria-label={destination} title={destination} onClick={jump}>
         <ArrowDown size={16} aria-hidden />
       </button>}

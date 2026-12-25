@@ -1,4 +1,4 @@
-import type { InstitutionSuggestion } from "../../data/local/suggestionsDb";
+import { CENTRAL_OFFICE, type InstitutionSuggestion } from "../../lib/institutions";
 
 export const NO_MATCHING_INSTITUTION_ASSIGNMENT =
   "__contribution_no_matching_institution_location__";
@@ -52,8 +52,8 @@ export function getAssignmentsForInstitutionLocation(
 
   return institutions
     .filter((institution) => {
-      const department = normalizeLocationValue(institution.department);
-      const commune = normalizeLocationValue(institution.commune);
+      const department = normalizeLocationValue(locationValue(institution, "department"));
+      const commune = normalizeLocationValue(locationValue(institution, "commune"));
       return (
         (normalizedDepartments.size === 0 || normalizedDepartments.has(department)) &&
         (normalizedCommunes.size === 0 || normalizedCommunes.has(commune))
@@ -142,8 +142,11 @@ export type InstitutionFilterSelection = {
 
 type InstitutionFilterKey = keyof InstitutionFilterSelection;
 const locationKeys: InstitutionFilterKey[] = ["institution", "department", "commune"];
-const locationValue = (institution: InstitutionSuggestion, key: InstitutionFilterKey) =>
-  key === "institution" ? institution.label : institution[key];
+function locationValue(institution: InstitutionSuggestion, key: InstitutionFilterKey) {
+  if (key === "institution") return institution.label;
+  if (institution.institutionType === CENTRAL_OFFICE) return key === "department" ? CENTRAL_OFFICE : null;
+  return institution[key];
+}
 
 function matchesLocationSelection(institution: InstitutionSuggestion, selection: InstitutionFilterSelection, except?: InstitutionFilterKey) {
   return locationKeys.every(key => key === except || selection[key].length === 0 ||
@@ -154,6 +157,10 @@ export function getLinkedInstitutionFilters(institutions: InstitutionSuggestion[
   const field = (key: InstitutionFilterKey) => {
     const candidates = institutions.filter(institution => matchesLocationSelection(institution, selection, key));
     const options = uniqueSortedValues(candidates.map(institution => locationValue(institution, key)));
+    if (key === "department" && options.includes(CENTRAL_OFFICE)) {
+      options.splice(options.indexOf(CENTRAL_OFFICE), 1);
+      options.unshift(CENTRAL_OFFICE);
+    }
     const hasOtherSelection = locationKeys.some(other => other !== key && selection[other].length > 0);
     const determined = selection[key].length === 0 && hasOtherSelection && options.length === 1 &&
       candidates.every(institution => Boolean(normalizeLocationValue(locationValue(institution, key))));

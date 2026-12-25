@@ -68,6 +68,8 @@ for (const touch of [false, true]) {
       const panel = page.locator('.contract-filter-popover');
       const option = (name: string) => panel.getByRole('button', { name, exact: true });
       await checkToggle(shortcut('Contrat'), panel);
+      await checkToggle(shortcut('Lots'), panel);
+      await checkToggle(shortcut('Étape'), panel);
       await expect(shortcut('Utilisateurs')).toHaveCount(0);
       await activate(shortcut('Dossiers'));
       await activate(panel.getByRole('checkbox', { name: 'Campagne' }));
@@ -89,7 +91,7 @@ for (const touch of [false, true]) {
       await activate(shortcut('Commentaire'));
       await expect(panel.getByRole('searchbox', { name: 'Commentaire' })).toBeFocused();
       await activate(shortcut('Contrat'));
-      for (const name of ['Étape', 'Date']) {
+      for (const name of ['Date', 'Sexe', 'Salaire']) {
         await activate(option(name));
         await expect(panel).toHaveAccessibleName(name);
         await activate(option('Retour'));
@@ -145,11 +147,19 @@ for (const touch of [false, true]) {
       await checkToggle(card.getByRole('button', { name: /Saisie/ }));
       const actions = card.getByRole('button', { name: 'Actions autorisées' });
       await activate(actions);
+      const menuStyle = () => menu.evaluate(element => {
+        const { width, borderRadius, boxShadow, animationName } = getComputedStyle(element);
+        const group = getComputedStyle(element.querySelector('.contract-menu-group')!);
+        return { width, borderRadius, boxShadow, animationName, reveal: group.animationName };
+      });
+      const buttonMenuStyle = await menuStyle();
       await expect(menu.getByRole('menuitem', { name: 'Alertes' })).toBeEnabled();
       await expect(menu.getByRole('menuitem', { name: 'Téléphone' })).toBeEnabled();
       await expect(menu.getByRole('menuitem')).toHaveCount(5);
       await expect(menu.getByRole('menuitem', { name: 'Afficher les informations' })).toBeEnabled();
-      await expect(menu.getByRole('menuitem', { name: 'Lettre d’affectation' })).toBeDisabled();
+      await expect(menu.getByRole('menuitem').first()).toHaveAccessibleName('Voir le contrat');
+      await expect(menu.getByRole('menuitem', { name: /Lettre d’affectation|Imprimer|Modifier le contrat|Post-it|étape/ })).toHaveCount(0);
+      await expect(actions).toHaveAttribute('aria-expanded', 'true');
       await expect(menu.getByRole('menuitem', { name: 'Supprimer le contrat…' })).toBeEnabled();
       await activate(actions);
       await expect(menu).toBeHidden();
@@ -233,9 +243,9 @@ for (const touch of [false, true]) {
       const assignedActions = assignedCard.getByRole('button', { name: 'Actions autorisées' });
       await activate(assignedActions);
       await expect(menu.getByRole('menuitem', { name: 'Alertes (1)', exact: true })).toBeEnabled();
-      await expect(menu.getByRole('menuitem', { name: 'Changer de dossier' })).toBeEnabled();
+      await expect(menu.getByRole('menuitem', { name: 'Changer de dossier' })).toHaveCount(touch ? 1 : 0);
       await expect(menu.getByRole('menuitem', { name: 'Téléphone' })).toBeEnabled();
-      await expect(menu.getByRole('menuitem')).toHaveCount(6);
+      await expect(menu.getByRole('menuitem')).toHaveCount(touch ? 6 : 5);
       for (const name of ['Attribuer à un dossier', 'Créer un dossier…', 'Retirer du dossier']) {
         await expect(menu.getByRole('menuitem', { name })).toHaveCount(0);
       }
@@ -246,10 +256,22 @@ for (const touch of [false, true]) {
       await activate(tags);
       await expect(menu).toBeHidden();
 
+      if (!touch) {
+        await card.getByText('Marie Jean', { exact: true }).click({ button: 'right' });
+        await expect(menu.getByRole('menuitem')).toHaveText([
+          'Voir le contrat', 'Afficher les informations', 'Lettre d’affectation', 'Alertes', 'Supprimer le contrat…'
+        ]);
+        await page.keyboard.press('Escape');
+      }
       await activate(card.getByRole('checkbox'));
       if (!touch) {
         await card.getByText('Marie Jean', { exact: true }).click({ button: 'right' });
-        await expect(menu.getByRole('menuitem', { name: 'Attribuer à un dossier' })).toBeVisible();
+        await expect(menu.getByRole('menuitem')).toHaveText([
+          'Voir le contrat', 'Afficher les informations', 'Lettre d’affectation', 'Alertes'
+        ]);
+        expect(await menuStyle()).toEqual(buttonMenuStyle);
+        await expect(menu.getByRole('menuitem').first()).toBeFocused();
+        await expect(menu.locator('[role="menuitem"] > svg:first-child')).toHaveCount(await menu.getByRole('menuitem').count());
         await expect(menu.getByRole('menuitem', { name: 'Téléphone' })).toHaveCount(0);
         await page.keyboard.press('Escape');
         await expect(menu).toBeHidden();

@@ -69,7 +69,7 @@ test('filters contracts by several users on desktop and mobile', async ({ page }
   await page.getByRole('checkbox', { name: 'Robert Pierre', exact: true }).check();
   await expect.poll(userRows).toBe(2);
   await expect(total).toHaveText('2');
-  await expect(page.getByRole('button', { name: 'Reprendre le contrat' })).toBeVisible();
+  await expect(counter).toHaveText('1 sélectionné 1 hors filtre');
   await expect(checks.first()).not.toBeChecked();
   await expect(scope).toHaveAccessibleName('2 personnes');
   await expect(scope.locator('.contracts-scope-label')).toHaveText('2 personnes');
@@ -102,7 +102,6 @@ test('filters contracts by several users on desktop and mobile', async ({ page }
   await page.keyboard.press('Escape');
   await expect(checks).toHaveCount(0);
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.getByRole('button', { name: 'Reprendre le contrat' }).click();
   await checks.first().check();
   await expect(counter).toHaveText('2 sélectionnés 1 hors filtre');
   await filters.click();
@@ -112,7 +111,6 @@ test('filters contracts by several users on desktop and mobile', async ({ page }
   await expect(total).toHaveText('3');
   await page.getByRole('button', { name: 'Réinitialiser', exact: true }).click();
   await expect(total).toHaveText('4');
-  await page.getByRole('button', { name: 'Reprendre les 2 contrats' }).click();
   await expect(counter).toHaveText('2 sélectionnés');
   await expect(page.getByRole('checkbox', { name: /Sélectionner Jean 0/ })).toBeChecked();
   await expect(page.getByRole('checkbox', { name: /Sélectionner Jean 1/ })).toBeChecked();

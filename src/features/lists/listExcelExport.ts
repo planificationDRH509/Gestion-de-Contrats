@@ -1,52 +1,64 @@
-import { normalizeTitle, type SalaryGridEntry } from "../salary-grid/salaryGrid";
+import { contractGridTitle, matchingEntries, normalizeTitle, salaryGroupForPosition, salaryTitleGrade, type SalaryGridEntry } from "../salary-grid/salaryGrid";
 import type { Contract } from "../../data/types";
-import type { InstitutionSuggestion } from "../../data/local/suggestionsDb";
 import { createExcelPackageBlob, escapeExcelXml as xml } from "../../lib/excelExport";
 import { getContractFiscalYear } from "../../lib/contractDateFilters";
-import { normalizeInstitutionLocation } from "../../lib/institutions";
+import { normalizeInstitution, normalizeInstitutionLocation, type InstitutionSuggestion } from "../../lib/institutions";
 import { formatFirstName, formatLastName } from "../../lib/format";
-import { normalizeSuggestionGrammarValue, stripSuggestionPrefix } from "../../lib/suggestionPrefixes";
-import { getContractPeriod } from "../contracts/contractPeriod";
-import { listName, listTotals, sortedMembers, type ContractList } from "./listModel";
+import { stripSuggestionPrefix } from "../../lib/suggestionPrefixes";
+import { formatReferenceDate, getContractPeriod } from "../contracts/contractPeriod";
+import { splitInstitutionName } from "../institutions/institutionPrepositions";
+import { listTotals, sortedMembers, type ContractList } from "./listModel";
 import styles from "./excel/styles.json";
 
 const MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 const REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const PACKAGE_REL = "http://schemas.openxmlformats.org/package/2006/relationships";
-const widths = [4.35, 24.67, 17.35, 17.85, 20.5, 21, 47.85, 13, 13.35, 11.5, 13.17, 14.85, 14.85, 18.5, 17.85];
-const headers = ["No", "Nom", "Prénom", "NIF", "NINU", "Titre Emploi", "Institutions", "Département",
-  "Formation", "Nbre d’années\nd’expérience", "Description de\ntâches", "Début", "Fin", "Rémunération", "Remarque de la\nCSCCA"];
 const letters = "ABCDEFGHIJKLMNO";
-type Style = keyof typeof styles.ids;
+const firstContractRow = 10;
 
-function cell(ref: string, value: string | number, style: Style, formula?: string) {
-  const start = `<c r="${ref}" s="${styles.ids[style]}"`;
-  // All user data is literal text. Only the fixed total formulas below can execute.
-  return typeof value === "number"
-    ? `${start}>${formula ? `<f>${xml(formula)}</f>` : ""}<v>${value}</v></c>`
-    : `${start} t="inlineStr"><is><t xml:space="preserve">${xml(value)}</t></is></c>`;
+type CellValue = string | number | { formula: string; value: number };
+type RowValues = Record<string, CellValue>;
+
+function cell(ref: string, style: number, value?: CellValue) {
+  const start = `<c r="${ref}" s="${style}"`;
+  if (value === undefined || value === "") return `${start}/>`;
+  // The only formula is the monthly total. User data always stays literal.
+  if (typeof value === "string") return `${start} t="inlineStr"><is><t xml:space="preserve">${xml(value)}</t></is></c>`;
+  if (typeof value === "number") return `${start}><v>${value}</v></c>`;
+  return `${start}><f>${xml(value.formula)}</f><v>${value.value}</v></c>`;
 }
 
-function serialDate(date: Date) {
-  return (Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) - Date.UTC(1899, 11, 30)) / 86_400_000;
-}
-
-/** Use the same fiscal year and configured start day as the printed contract. */
 export function listContractDates(contract: Contract) {
   const { startDate, endDate } = getContractPeriod(contract);
-  return [serialDate(startDate), serialDate(endDate)];
+  return [formatReferenceDate(startDate), formatReferenceDate(endDate)];
 }
 
-export function listContractFormation(title: string, entries: SalaryGridEntry[]) {
-  const key = normalizeTitle(title);
-  if (!key) return "";
-  const types = new Set(entries.filter(entry => [entry.masculine, entry.feminine, ...entry.aliases].some(value => normalizeTitle(value) === key))
-    .map(entry => entry.jobType).filter(type => type === "Universitaire" || type === "Technique"));
-  return types.size === 1 ? [...types][0] : "";
+// The HIC model also covers jobs that are absent from the salary grid.
+const universityTitles = new Set([
+  "Technicienne de laboratoire", "Médecin de service", "Médecin généraliste", "Directeur médical",
+  "Infirmière de ligne", "Comptable", "Assistante Administrative", "Administrateur adjoint",
+  "Gynécologue", "Technicien de laboratoire", "Administrateur", "Infirmière spécialiste en santé communautaire",
+  "Infirmière Anesthésiste", "Comptable J.3", "Chef Personnel", "Professionnel junior II"
+].map(normalizeTitle));
+
+export function listContractFormation(title: string, entries: SalaryGridEntry[], salary = 0) {
+  const exact = matchingEntries(entries, title, true);
+  const priced = exact.filter(entry => entry.salaries.some(amount => Math.round(amount * 100) === Math.round(salary * 100)));
+  const candidates = priced.length ? priced : exact;
+  const active = candidates.filter(entry => entry.active);
+  const types = new Set((active.length ? active : candidates).map(entry => entry.jobType)
+    .filter(type => type === "Universitaire" || type === "Technique"));
+  if (types.size === 1) return [...types][0];
+  if (universityTitles.has(normalizeTitle(title))) return "Universitaire";
+  const family = salaryGroupForPosition(entries, title, salary);
+  return family.length && family.every(entry => entry.jobType === "Universitaire") ? "Universitaire" : "Technique";
 }
 
-function institutionKey(value: string) {
-  return normalizeSuggestionGrammarValue(stripSuggestionPrefix(value, "institution")).replace(/^(?:l'|le |la |les )/, "");
+function listTitle(contract: Contract, grid: SalaryGridEntry[]) {
+  const title = contractGridTitle(grid, contract.position, contract.gender, contract.salaryNumber);
+  if (title) return title.label;
+  const raw = stripSuggestionPrefix(contract.position, "position");
+  return salaryTitleGrade(raw)?.base ?? raw;
 }
 
 /** Refuse a partial or stale export instead of silently omitting a contract. */
@@ -70,65 +82,77 @@ export function orderedListContracts(list: ContractList, contracts: Contract[]) 
   });
 }
 
-/** MSPP layout based on “Lot 25 Delice Darbicha.xlsx”; never includes its sample personnel. */
+/** HIC reference layout. Only the current lot supplies personnel and amounts. */
 export function createListExcelWorkbook(list: ContractList, contracts: Contract[], institutions: InstitutionSuggestion[], emblem: Uint8Array, salaryGrid: SalaryGridEntry[] = []) {
   const ordered = orderedListContracts(list, contracts);
   const years = [...new Set(ordered.map(getContractFiscalYear))].sort();
+  const exercise = years.map(year => year.replace("-", "- ")).join(" / ");
+  const departments = new Map<string, string>();
+  for (const institution of institutions) {
+    const department = normalizeInstitutionLocation(institution).department ?? "";
+    for (const label of [institution.label, institution.labelFeminine]) {
+      if (label) departments.set(normalizeInstitution(splitInstitutionName(label).name), department);
+    }
+  }
+
   const rows: string[] = [];
-  const merges: string[] = [];
-  const row = (number: number, height: number, content = "") => rows.push(`<row r="${number}" ht="${height}" customHeight="1">${content}</row>`);
-  const merged = (number: number, text: string, style: Style, height: number) => {
-    merges.push(`A${number}:O${number}`);
-    row(number, height, cell(`A${number}`, text, style));
-  };
-  for (let i = 1; i <= 4; i++) row(i, 22);
-  merged(5, "MINISTÈRE DE LA SANTÉ PUBLIQUE ET DE LA POPULATION", "title", 22);
-  merged(6, "Tableau résumé de contrat d’Agents Publics", "subtitle", 20);
-  merged(7, `${years.length > 1 ? "EXERCICES" : "EXERCICE"} ${years.join(" / ")}`, "subtitle", 18);
-  merged(8, "CODE BUDGÉTAIRE : ………………………………    DISPONIBILITÉS BUDGÉTAIRES À LA DATE DE SIGNATURE DU CONTRAT : ………………………………    DATE : ……/……/…………", "metadata", 24);
-  merged(9, `${listName(list)}   ·   ${ordered.length} contrat(s)   ·   ${list.durationMonths} mois   ·   ${list.sealedAt ? "Scellé" : "En préparation"}`, "subtitle", 30);
-  row(10, 24, headers.map((label, index) => {
-    merges.push(`${letters[index]}10:${letters[index]}11`);
-    return cell(`${letters[index]}10`, label, "header");
-  }).join(""));
-  row(11, 20);
+  function row(style: keyof typeof styles.rows, height: number, values: RowValues = {}) {
+    const number = rows.length + 1;
+    const cells = styles.rows[style].map((id, col) => cell(letters[col] + number, id, values[letters[col]]));
+    rows.push(`<row r="${number}" ht="${height}" customHeight="1">${cells.join("")}</row>`);
+  }
+  row("top", 21);
+  row("top", 34.8);
+  row("top", 21);
+  row("heading", 20.4, { A: "MINISTERE DE LA SANTE PUBLIQUE ET DE LA POPULATION" });
+  row("heading", 20.4, { A: "Tableau résumé de contrat d'Agents Publics" });
+  row("heading", 20.4, { A: `EXERCICE ${exercise}` });
+  row("budget", 15.6, { A: `CODE BUDGETAIRE:………………………….………………….DISPONIBILITES BUDGETAIRES A LA DATE DE SIGNATURE DU CONTRAT……………………….…………..DATE:………./………./${years[0].slice(2, 4)}` });
+  row("spacer", 21);
+  row("columns", 27.6, {
+    A: "No", B: "NOM", C: "PRENOM", D: "NIF", E: "NINU", F: "TITRE EMPLOI", G: "INSTITUTIONS",
+    H: "DEPARTEMENTS", I: "Universitaire/Technique", J: "d'expériences", K: "tâches",
+    L: "Début", M: "Fin", N: "Rémunération", O: "CSCCA"
+  });
 
   ordered.forEach((contract, index) => {
-    const number = index + 12;
-    const institution = institutions.find(item => [item.label, item.labelFeminine].some(label => label && institutionKey(label) === institutionKey(contract.assignment)));
-    const department = institution && normalizeInstitutionLocation(institution).department;
+    const institution = splitInstitutionName(contract.assignment).name;
     const [start, end] = listContractDates(contract);
-    const values = [index + 1, formatLastName(contract.lastName), formatFirstName(contract.firstName), contract.nif ?? "", contract.ninu ?? "",
-      stripSuggestionPrefix(contract.position, "position"), stripSuggestionPrefix(contract.assignment, "institution"), department ?? "",
-      listContractFormation(contract.position, salaryGrid), "", "", start, end, Math.round(contract.salaryNumber * 100) / 100, ""];
-    const height = Math.max(38.25, ...values.map((value, col) => typeof value === "string" ? Math.ceil(value.length / Math.max(1, widths[col] - 3)) * 14 : 0));
-    row(number, height, values.map((value, col) => cell(`${letters[col]}${number}`, value,
-      col === 3 || col === 4 ? "identifier" : col === 11 || col === 12 ? "date" : col === 13 ? "money" : "body")).join(""));
+    const values: RowValues = {
+      A: index + 1, B: formatLastName(contract.lastName), C: formatFirstName(contract.firstName),
+      D: contract.nif ?? "", E: contract.ninu ?? "", F: listTitle(contract, salaryGrid), G: institution,
+      H: departments.get(normalizeInstitution(institution)) ?? "",
+      I: listContractFormation(contract.position, salaryGrid, contract.salaryNumber),
+      J: contract.durationMonths === 12 ? "Ancien" : "Nouveau", K: "Doc. En Annexe",
+      L: start, M: end, N: Math.round(contract.salaryNumber * 100) / 100
+    };
+    // The reference reserves two 13.8 pt lines and expands long entries.
+    const lines = Math.max(2, ...styles.widths.map((width, col) => {
+      const value = values[letters[col]];
+      return typeof value === "string" ? Math.ceil(value.length / width) : 0;
+    }));
+    row("contract", Math.min(409, lines * 138 / 10), values);
   });
-  const totalRow = 12 + ordered.length;
-  const totals = listTotals(list);
-  row(totalRow, 22, cell(`M${totalRow}`, "Total", "header") + cell(`N${totalRow}`, totals.monthly, "total", `SUM(N12:N${totalRow - 1})`) + cell(`O${totalRow}`, "HTG / mois", "header"));
-  const signatureRow = totalRow + 4;
-  merges.push(`B${signatureRow}:F${signatureRow}`, `H${signatureRow}:O${signatureRow}`);
-  row(signatureRow, 24, cell(`B${signatureRow}`, "Signature du Ministre : ………………………………", "signature")
-    + cell(`H${signatureRow}`, "Visa du Contrôleur Financier : ……………………………………………………", "signature"));
-  const lastRow = signatureRow + 1;
+
+  row("total", 15, { M: "TOTAL", N: { formula: `SUM(N${firstContractRow}:N${rows.length})`, value: listTotals(list).monthly } });
+  row("gap1", 14.4);
+  row("gap2", 14.4);
+  row("signature", 14.4, { B: "Dr. Bertrand SINAL", G: "Visa du Controleur Financier" });
+  row("minister", 14.5, { B: "Ministre" });
+
   const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="${MAIN}" xmlns:r="${REL}">
-  <sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:O${lastRow}"/>
-  <sheetViews><sheetView workbookViewId="0" showGridLines="0"><pane ySplit="11" topLeftCell="A12" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>
-  <sheetFormatPr defaultRowHeight="15"/>
-  <cols>${widths.map((width, i) => `<col min="${i + 1}" max="${i + 1}" width="${width}" customWidth="1"/>`).join("")}</cols>
+  <sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:O${rows.length}"/>
+  <sheetViews><sheetView workbookViewId="0" showGridLines="0" defaultGridColor="1"/></sheetViews>
+  <sheetFormatPr defaultColWidth="8.83333" defaultRowHeight="14.4" customHeight="1" outlineLevelRow="0" outlineLevelCol="0"/>
+  <cols>${styles.widths.map((width, i) => `<col min="${i + 1}" max="${i + 1}" width="${width}" style="1" customWidth="1"/>`).join("")}<col min="16" max="16384" width="8.85156" style="1" customWidth="1"/></cols>
   <sheetData>${rows.join("")}</sheetData>
-  <mergeCells count="${merges.length}">${merges.map(ref => `<mergeCell ref="${ref}"/>`).join("")}</mergeCells>
-  <printOptions horizontalCentered="1"/>
-  <pageMargins left="0.25" right="0.25" top="0.3" bottom="0.3" header="0.15" footer="0.15"/>
-  <pageSetup paperSize="8" orientation="landscape" fitToWidth="1" fitToHeight="0"/>
-  <headerFooter><oddFooter>&amp;RPage &amp;P / &amp;N</oddFooter></headerFooter>
+  <mergeCells count="4"><mergeCell ref="A4:O4"/><mergeCell ref="A5:O5"/><mergeCell ref="A6:O6"/><mergeCell ref="A7:O7"/></mergeCells>
+  <pageMargins left="0.25" right="0.25" top="0.25" bottom="0.25" header="0.3" footer="0.3"/>
+  <pageSetup firstPageNumber="1" fitToHeight="1" fitToWidth="1" scale="100" useFirstPageNumber="0" orientation="landscape" pageOrder="downThenOver"/>
+  <headerFooter><oddFooter>&amp;C&amp;&quot;Helvetica Neue,Regular&quot;&amp;12&amp;K000000&amp;P</oddFooter></headerFooter>
   <drawing r:id="rId1"/>
 </worksheet>`;
-  const imageOffsetPx = widths.reduce((sum, width) => sum + width * 7 + 5, 0) / 2
-    - widths.slice(0, 6).reduce((sum, width) => sum + width * 7 + 5, 0) - 52;
   return createExcelPackageBlob([
     { name: "[Content_Types].xml", data: `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
       <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/>
@@ -138,15 +162,12 @@ export function createListExcelWorkbook(list: ContractList, contracts: Contract[
       <Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/></Types>` },
     { name: "_rels/.rels", data: `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rId1" Type="${REL}/officeDocument" Target="xl/workbook.xml"/></Relationships>` },
     { name: "xl/workbook.xml", data: `<workbook xmlns="${MAIN}" xmlns:r="${REL}"><sheets><sheet name="Lot" sheetId="1" r:id="rId1"/></sheets>
-      <definedNames><definedName name="_xlnm.Print_Area" localSheetId="0">'Lot'!$A$1:$O$${lastRow}</definedName><definedName name="_xlnm.Print_Titles" localSheetId="0">'Lot'!$10:$11</definedName></definedNames>
       <calcPr calcMode="auto" fullCalcOnLoad="1"/></workbook>` },
     { name: "xl/_rels/workbook.xml.rels", data: `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rId1" Type="${REL}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${REL}/styles" Target="styles.xml"/></Relationships>` },
     { name: "xl/worksheets/sheet1.xml", data: sheet },
     { name: "xl/styles.xml", data: styles.xml },
     { name: "xl/worksheets/_rels/sheet1.xml.rels", data: `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rId1" Type="${REL}/drawing" Target="../drawings/drawing1.xml"/></Relationships>` },
-    { name: "xl/drawings/drawing1.xml", data: `<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
-      <xdr:oneCellAnchor><xdr:from><xdr:col>6</xdr:col><xdr:colOff>${Math.round(imageOffsetPx * 9525)}</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:ext cx="990600" cy="990600"/>
-      <xdr:pic><xdr:nvPicPr><xdr:cNvPr id="1" name="Armoiries d’Haïti"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip xmlns:r="${REL}" r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor></xdr:wsDr>` },
+    { name: "xl/drawings/drawing1.xml", data: styles.drawing },
     { name: "xl/drawings/_rels/drawing1.xml.rels", data: `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rId1" Type="${REL}/image" Target="../media/emblem.png"/></Relationships>` },
     { name: "xl/media/emblem.png", data: emblem }
   ]);

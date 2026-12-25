@@ -21,6 +21,22 @@ async function list(params: ContractListParams): Promise<ContractListResult> {
 }
 
 describe("pinned contract ordering", () => {
+  it("excludes pins from recent edits before counting, paging and selecting all matches", async () => {
+    const params: ContractListParams = {
+      workspaceId: "w", sort: "modifiedAt_desc", pageSize: 2,
+      pinnedIds: ["c01", "c30", "c05"], excludeIds: ["c04"],
+      includeIds: ["c01", "c02", "c03", "c04", "c05", "c06", "c30"], onlyMine: true, userId: "me"
+    };
+    const first = await listContractsPinnedFirst(list, params);
+    const second = await listContractsPinnedFirst(list, { ...params, page: 2 });
+    const all = await listContractsPinnedFirst(list, { ...params, all: true });
+    expect(first.total).toBe(3);
+    expect(first.items.map(item => item.id)).toEqual(["c02", "c03"]);
+    expect(second.items.map(item => item.id)).toEqual(["c06"]);
+    expect(all.items).toEqual([...first.items, ...second.items]);
+    expect((await listContractsPinnedFirst(list, { ...params, query: "c01" })).total).toBe(0);
+  });
+
   it("keeps the creator filter for both pinned and unpinned contracts", async () => {
     const result = await listContractsPinnedFirst(list, {
       workspaceId: "w", pageSize: 25, createdByIds: ["other"], pinnedIds: ["c01", "c30"]

@@ -59,9 +59,9 @@ function setMembershipStatus(contract: Contract, listed: boolean, at: string) {
   const status = listed ? "liste" : "saisie";
   if (contract.status === status || (!listed && contract.status !== "liste")) return;
   const changes = buildContractAuditChanges(contract, { status });
+  contract.auditHistory = appendContractAuditEntry(contract.auditHistory, { action: "status", changes, at, previous: contract });
   contract.status = status;
   contract.updatedAt = at;
-  contract.auditHistory = appendContractAuditEntry(contract.auditHistory, { action: "status", changes, at });
 }
 
 export function assertListStatus(db: LocalDb, contract: Contract, status: Contract["status"]) {

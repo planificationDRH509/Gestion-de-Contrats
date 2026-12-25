@@ -73,13 +73,14 @@ import { describeDocumentAlerts, describeIdentifierAlerts, documentAlertsSchema,
 import { initializeDrafts, readDrafts, selectContractDraft, manageDrafts } from "./drafts";
 import { initializeMinisters, readMinisters, readContractMinister, selectContractMinister, manageMinisters } from "./ministers";
 import { assertContractDuration } from "../src/lib/contractDuration";
+import { isIgnoredContractChange, sortByContractModification } from "../src/lib/contractModification";
 import { numberToFrenchWords } from "../src/lib/numberToFrenchWords";
 import fs from "node:fs";
 import path from "node:path";
 import { randomInt, randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { migrateSalaryText } from "./salaryTextMigration";
-import { initializeContractLists, readContractLists, mutateContractList } from "./contractLists";
+import { initializeContractLists, readContractLists, mutateContractList, needsInitialEditTime } from "./contractLists";
 import { normalizeInstitution, validateInstitution } from "../src/lib/institutions";
 function readContractDuration(value) {
     try {
@@ -354,14 +355,12 @@ function contractMatchesQuery(contract, query) {
     return normalizedQuery.split(/\s+/).every(function (token) { return searchableText.includes(token); });
 }
 function sortContracts(contracts, sort) {
+    if (sort === "modifiedAt_desc")
+        return sortByContractModification(contracts);
     var sorted = __spreadArray([], contracts, true);
     switch (sort) {
         case "createdAt_asc":
             return sorted.sort(function (a, b) { return a.createdAt.localeCompare(b.createdAt); });
-        case "modifiedAt_desc":
-            return sorted.sort(function (a, b) {
-                return Date.parse(b.updatedAt || b.createdAt) - Date.parse(a.updatedAt || a.createdAt) || a.id.localeCompare(b.id);
-            });
         case "name_asc":
             return sorted.sort(function (a, b) { return "".concat(a.lastName, " ").concat(a.firstName).localeCompare("".concat(b.lastName, " ").concat(b.firstName)); });
         case "name_desc":
@@ -399,6 +398,7 @@ function parseHistory(value) {
                 version: 2,
                 createdAt: asString(parsed.createdAt) || nowIso(),
                 createdBy: normalizeAuditActor(parsed.createdBy, fallbackActor),
+                initialModifiedAt: asString(parsed.initialModifiedAt) || undefined,
                 entries: parsed.entries
                     .filter(function (entry) { return entry && typeof entry === "object"; })
                     .map(function (entry) {
@@ -432,6 +432,7 @@ function parseHistory(value) {
             version: 2,
             createdAt: createdAt_1,
             createdBy: createdBy_1,
+            initialModifiedAt: asString(parsed === null || parsed === void 0 ? void 0 : parsed.initialModifiedAt) || undefined,
             entries: legacyUpdates
                 .filter(function (update) { return update && typeof update === "object"; })
                 .map(function (update) {
@@ -501,10 +502,14 @@ function normalizeAuditAction(value) {
     }
     return "modification";
 }
-function appendHistoryEntry(history, actor, action, changes, at) {
+function appendHistoryEntry(history, actor, action, changes, at, previousUpdatedAt) {
+    var _a;
     if (at === void 0) { at = nowIso(); }
     if (changes.length === 0 && action !== "deletion")
         return;
+    if (!history.entries.length && isIgnoredContractChange({ action: action, changes: changes })) {
+        (_a = history.initialModifiedAt) !== null && _a !== void 0 ? _a : (history.initialModifiedAt = previousUpdatedAt);
+    }
     history.entries.push({
         id: randomUUID(),
         action: action,
@@ -1793,7 +1798,7 @@ function handleApiRequest(req, res) {
                         return [2 /*return*/];
                     }
                     unassigned = db
-                        .prepare("\n        UPDATE contrat\n        SET dossier_id = NULL,\n            updated_at = :timestamp\n        WHERE workspace_id = :workspace_id\n          AND deleted_at IS NULL\n          AND dossier_id = :dossier_id\n      ")
+                        .prepare("\n        UPDATE contrat\n        SET dossier_id = NULL,\n            historique_saisie = CASE WHEN ".concat(needsInitialEditTime, "\n              THEN json_insert(historique_saisie, '$.initialModifiedAt', updated_at) ELSE historique_saisie END,\n            updated_at = :timestamp\n        WHERE workspace_id = :workspace_id\n          AND deleted_at IS NULL\n          AND dossier_id = :dossier_id\n      "))
                         .run({
                         timestamp: timestamp,
                         workspace_id: workspaceId,
@@ -2094,7 +2099,7 @@ function handleApiRequest(req, res) {
                     updatedCount = 0;
                     for (_i = 0, contractIds_1 = contractIds; _i < contractIds_1.length; _i++) {
                         contractId = contractIds_1[_i];
-                        current = db.prepare("\n        SELECT dossier_id, historique_saisie\n        FROM contrat\n        WHERE id_contrat = :id_contrat\n          AND workspace_id = :workspace_id\n          AND deleted_at IS NULL\n      ").get({
+                        current = db.prepare("\n        SELECT dossier_id, historique_saisie, updated_at\n        FROM contrat\n        WHERE id_contrat = :id_contrat\n          AND workspace_id = :workspace_id\n          AND deleted_at IS NULL\n      ").get({
                             id_contrat: contractId,
                             workspace_id: workspaceId
                         });
@@ -2108,7 +2113,7 @@ function handleApiRequest(req, res) {
                                 field: "dossierId",
                                 previousValue: previousDossierId,
                                 newValue: dossierId
-                            }], timestamp);
+                            }], timestamp, asString(current.updated_at));
                         result = statement.run({
                             dossier_id: dossierId,
                             historique_saisie: JSON.stringify(history_3),
@@ -2146,7 +2151,7 @@ function handleApiRequest(req, res) {
                     updatedCount = 0;
                     for (_b = 0, contractIds_2 = contractIds; _b < contractIds_2.length; _b++) {
                         contractId = contractIds_2[_b];
-                        current = db.prepare("\n        SELECT status, historique_saisie\n        FROM contrat\n        WHERE id_contrat = :id_contrat\n          AND workspace_id = :workspace_id\n          AND deleted_at IS NULL\n      ").get({
+                        current = db.prepare("\n        SELECT status, historique_saisie, updated_at\n        FROM contrat\n        WHERE id_contrat = :id_contrat\n          AND workspace_id = :workspace_id\n          AND deleted_at IS NULL\n      ").get({
                             id_contrat: contractId,
                             workspace_id: workspaceId
                         });
@@ -2160,7 +2165,7 @@ function handleApiRequest(req, res) {
                                 field: "status",
                                 previousValue: previousStatus,
                                 newValue: status_3
-                            }], timestamp);
+                            }], timestamp, asString(current.updated_at));
                         result = statement.run({
                             status: status_3,
                             historique_saisie: JSON.stringify(history_4),
@@ -2413,7 +2418,7 @@ function handleApiRequest(req, res) {
                                     : changes_1.length === 1 && changes_1[0].field === "commentaire"
                                         ? "comment"
                                         : "modification";
-                        appendHistoryEntry(history_8, operator, action, changes_1, timestamp);
+                        appendHistoryEntry(history_8, operator, action, changes_1, timestamp, asString(current.updated_at));
                         db.prepare("\n        UPDATE contrat\n        SET nif = :nif,\n            duree_contrat = :duree_contrat,\n            salaire_en_chiffre = :salaire_en_chiffre,\n            titre = :titre,\n            lieu_affectation = :lieu_affectation,\n            historique_saisie = :historique_saisie,\n            identifier_alerts = :identifier_alerts,\n            document_alerts = :document_alerts,\n            commentaire = :commentaire,\n            dossier_id = :dossier_id,\n            status = :status,\n            annee_fiscale = :annee_fiscale,\n            created_at = :created_at,\n            updated_at = :updated_at\n        WHERE id_contrat = :id_contrat\n      ").run({
                             id_contrat: id,
                             nif: nextNif,

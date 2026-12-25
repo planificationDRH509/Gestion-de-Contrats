@@ -4,6 +4,8 @@ import type { Contract } from "../types";
 import { loadDb, saveDb } from "./localDb";
 import { cacheContractLists, mutateContractListOffline, readCachedContractLists } from "./localListRepository";
 import { LocalContractRepository } from "./localContractRepository";
+import { LocalDossierRepository } from "./localDossierRepository";
+import { LocalTagRepository } from "./localTagRepository";
 import { getPendingOutbox, upsertApplicantOffline } from "./offlineStore";
 import { syncSupabaseOutbox } from "../supabase/supabaseProvider";
 import { getFiscalYearForDate } from "../../lib/contractFiscalYear";
@@ -29,6 +31,39 @@ beforeEach(() => {
 });
 
 describe("durable offline lists", () => {
+  it("keeps the edit order through lot, dossier, Post-it, comment and status changes until a content edit", async () => {
+    const db = loadDb();
+    db.contracts.forEach((row, index) => { row.updatedAt = `2026-01-02T10:0${index}:00Z`; });
+    saveDb(db);
+    const contracts = new LocalContractRepository();
+    const dossiers = new LocalDossierRepository();
+    const tags = new LocalTagRepository();
+    const order = async () => (await contracts.list({ workspaceId: "w", sort: "modifiedAt_desc" })).items.map(c => c.id);
+    const expected = ["other", "c2", "c1"];
+    expect(await order()).toEqual(expected);
+    for (const commentaire of ["À vérifier", "Vérifié", null]) {
+      await contracts.update({ id: "c2", commentaire });
+      expect(await order()).toEqual(expected);
+    }
+    const tag = await tags.create({ workspaceId: "w", name: "Urgent" });
+    await tags.assignToContract("w", "c1", tag.id);
+    expect(await order()).toEqual(expected);
+    await tags.removeFromContract("w", "c1", tag.id);
+    const folder = await dossiers.create({ workspaceId: "w", name: "Direction" });
+    await contracts.assignToDossier("w", ["c2"], folder.id);
+    expect(await order()).toEqual(expected);
+    await dossiers.delete(folder.id, "w");
+    const lot = await create();
+    await mutateContractListOffline(user, { action: "assign", listId: lot, contractIds: ["c1"] });
+    expect(await order()).toEqual(expected);
+    await mutateContractListOffline(user, { action: "assign", listId: null, contractIds: ["c1"] });
+    await contracts.updateStatus("w", ["c1", "c2"], "imprime");
+    expect(await order()).toEqual(expected);
+    await contracts.update({ id: "c1", assignment: "Autre lieu" });
+    await contracts.assignToDossier("w", ["c1", "c2"], null);
+    expect(await order()).toEqual(["c1", "other", "c2"]);
+  });
+
   it("persists En lot across assignment, moves and reloads, and resets after removal", async () => {
     const a = (await create())!, b = (await create())!;
     await mutateContractListOffline(user, { action: "assign", listId: a, contractIds: ["c1"] });

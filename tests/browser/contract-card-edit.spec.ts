@@ -490,6 +490,9 @@ test('le nom filtre par lot sans croix, l’icône ouvre le lot et le double-cli
   await dialog.getByRole('button', { name: 'Annuler' }).click();
   await expect(page.getByTitle('Retirer le filtre par lot')).toHaveCount(0);
   await card.getByRole('button', { name: 'Actions autorisées' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Changer de lot' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await card.getByRole('button', { name: 'Actions autorisées' }).press('Enter');
   await page.getByRole('menuitem', { name: 'Changer de lot' }).click();
   await expect(dialog).toBeVisible();
   await dialog.getByRole('button', { name: 'Annuler' }).click();
@@ -508,7 +511,7 @@ test('un lot scellé peut être filtré mais ne peut pas être changé depuis le
   await card.getByRole('button', { name: /Filtrer par lot/ }).press('Enter');
   await expect(page.locator('.contracts-row')).toHaveCount(1);
   await card.getByRole('button', { name: 'Actions autorisées' }).click();
-  await expect(page.getByRole('menuitem', { name: 'Changer de lot' })).toBeDisabled();
+  await expect(page.getByRole('menuitem', { name: 'Changer de lot' })).toHaveCount(0);
 });
 
 test('le menu de la carte permet de saisir un téléphone et de retrouver le numéro dans Identification', async ({ page }, info) => {
@@ -648,12 +651,24 @@ test('un agent peut consulter le téléphone sans accès au journal des modifica
 
 test('un lecteur ne peut pas ouvrir la saisie', async ({ page }) => {
   const card = await openCard(page, 'reader');
-  await expect(card.getByRole('button', { name: 'Actions autorisées' })).toHaveCount(0);
+  const trigger = card.getByRole('button', { name: 'Actions autorisées' });
+  await trigger.press('Enter');
+  const actions = page.getByRole('menuitem');
+  await expect(actions).toHaveText(['Voir le contrat', 'Afficher les informations']);
+  await expect(actions.first()).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(actions.last()).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
   await card.locator('.contracts-name').dblclick();
   await expect(card.getByRole('textbox')).toHaveCount(0);
   await card.locator('.contract-gender').dblclick();
   await expect(card.getByRole('combobox', { name: 'Sexe' })).toHaveCount(0);
   await expect(card.getByRole('button', { name: 'Valider' })).toHaveCount(0);
+  await trigger.press('Enter');
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/contrats\/test-card$/);
 });
 
 test.describe('téléphone', () => {

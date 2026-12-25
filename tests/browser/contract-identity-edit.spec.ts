@@ -168,7 +168,8 @@ test('une correction du NIF sur la carte garde la même personne et les contrats
   await nif.fill('2345678901');
   await save.click();
   await expect(card.getByText('234-567-890-1', { exact: true })).toBeVisible();
-  await card.getByRole('button', { name: 'Voir le contrat' }).click();
+  await card.getByRole('button', { name: 'Actions autorisées' }).click();
+  await page.getByRole('menuitem', { name: 'Voir le contrat' }).click();
   await expect(page.locator('.contract-document')).toContainText('234-567-890-1');
   await fixture.synchronize();
   expect(fixture.identities).toHaveLength(1);

@@ -25,12 +25,12 @@ it("filters SQLite contracts by creators and dossiers before counting and pagina
     const use = vi.fn();
     configure.call({} as never, { middlewares: { use } } as unknown as ViteDevServer);
     const middleware = use.mock.calls[0][0] as Connect.NextHandleFunction;
-    const request = (path: string, body?: unknown) => new Promise<ContractListResult>((resolve, reject) => {
+    const request = (path: string, body?: unknown, method = body === undefined ? "GET" : "POST") => new Promise<ContractListResult>((resolve, reject) => {
       const stream = new PassThrough();
       const req = stream as unknown as IncomingMessage;
       req.url = `/api/local${path}`;
-      req.method = body === undefined ? "GET" : "POST";
-      req.headers = {};
+      req.method = method;
+      req.headers = { "x-operator-role": "admin" };
       const response = {
         statusCode: 200, headersSent: false, setHeader: () => undefined,
         end: (payload: string) => resolve(JSON.parse(payload))
@@ -68,6 +68,30 @@ it("filters SQLite contracts by creators and dossiers before counting and pagina
       expect((await list(["a"])).total).toBe(1);
       expect((await list([])).total).toBe(0);
       expect((await request("/contracts/list", { workspaceId: params.workspaceId, dossierId: null })).total).toBe(3);
+
+      // A status change must neither promote the record nor lose its previous minute.
+      const recent = { workspaceId: params.workspaceId, sort: "modifiedAt_desc", pageSize: 1 };
+      db.exec(`UPDATE contrat SET updated_at = '2026-01-02T12:02:00Z' WHERE id_contrat = 'contract-3';
+        UPDATE contrat SET updated_at = '2026-01-02T12:01:00Z' WHERE id_contrat = 'contract-2';
+        UPDATE contrat SET updated_at = '2026-01-02T12:00:00Z' WHERE id_contrat = 'contract-1';`);
+      const contractIds = ["contract-2"];
+      const firstThree = async () => Promise.all([1, 2, 3].map(async page =>
+        (await request("/contracts/list", { ...recent, page })).items[0].id));
+      const expected = ["contract-3", "contract-2", "contract-1"];
+      await request("/contracts/contract-2", { commentaire: "À vérifier" }, "PATCH");
+      expect((await request("/contracts/list", { ...recent, page: 2 })).items[0].commentaire).toBe("À vérifier");
+      expect(await firstThree()).toEqual(expected);
+      await request("/contracts/assign-dossier", { workspaceId: params.workspaceId, contractIds: ["contract-3"], dossierId: "b" });
+      expect(await firstThree()).toEqual(expected);
+      await request("/dossiers/delete", { workspaceId: params.workspaceId, id: "b" });
+      expect(await firstThree()).toEqual(expected);
+      await request("/contracts/update-status", { workspaceId: params.workspaceId, contractIds, status: "imprime" });
+      expect(await firstThree()).toEqual(expected);
+      await request("/lists", { workspaceId: params.workspaceId, contractIds: ["contract-1"], action: "create", durationMonths: 6 });
+      expect((await request("/contracts/list", { ...recent, status: "liste" })).items[0].id).toBe("contract-1");
+      expect(await firstThree()).toEqual(expected);
+      await request("/lists", { workspaceId: params.workspaceId, contractIds: ["contract-1"], action: "assign", listId: null });
+      expect(await firstThree()).toEqual(expected);
     } finally { db.close(); }
   } finally { vi.unstubAllEnvs(); }
 });

@@ -48,14 +48,13 @@ test('appends a comment to each checked contract across pages and preserves earl
   await field.fill('Premier passage');
   await field.press('Enter');
   await expect(page.getByText('Commentaire ajouté à 3 contrats.')).toBeVisible();
-  await expect(field).toBeHidden();
-  await page.getByRole('button', { name: 'Resélectionner (3)' }).click();
+  await expect(checkbox(25)).toBeChecked();
   await expect(field).toHaveValue('');
   await page.setViewportSize({ width: 1024, height: 844 });
   await field.fill('Second passage');
   await apply.click();
-  await expect(page.getByRole('button', { name: 'Resélectionner (3)' })).toBeVisible();
-  await expect(field).toBeHidden();
+  await expect(field).toHaveValue('');
+  await expect(page.locator('.selection-counter-toggle')).toHaveText('3 sélectionnés');
 
   const dialog = page.getByRole('dialog');
   const open = async (index: number) => {

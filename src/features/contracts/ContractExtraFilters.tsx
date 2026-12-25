@@ -2,6 +2,10 @@ import { useMemo, useState } from "react";
 import { Banknote, Bell, Ban, Building2, Check, CircleAlert, FileText, Folder, MessageSquareText, Search, VenusAndMars, type LucideIcon } from "lucide-react";
 import type { ContractListParams, Dossier } from "../../data/types";
 import { DossierChoice, useDossierChoices } from "../dossiers/DossierSelectOptions";
+import { listName, type ContractList } from "../lists/listModel";
+import { LotCover, lotStyle } from "../lists/LotCover";
+import { MagnetName, magnetStyle } from "../lists/LotMagnets";
+import { useListOrder } from "../lists/useListOrder";
 import { ContractFilterBar, type FilterItem } from "./ContractFilterBar";
 import type { SalaryGridEntry } from "../salary-grid/salaryGrid";
 import { ContractSalaryFilter } from "./ContractSalaryFilter";
@@ -68,6 +72,8 @@ type Props = {
   restrictionsReady: boolean;
   contract: FilterItem[];
   assignment: FilterItem[];
+  lots: FilterItem;
+  step: FilterItem;
   folders: DossierOptionsProps & { summary: string };
   grid?: SalaryGridEntry[];
   yearParams: ContractListParams;
@@ -97,6 +103,51 @@ function DossierOptions({ dossiers, filter, onChange }: DossierOptionsProps) {
       options={[...choices.keys()]} getOptionLabel={id => choices.get(id)?.path ?? id}
       renderOption={id => <DossierChoice {...choices.get(id)!} />}
       selectedValues={filter.ids} onChange={ids => onChange({ mode: ids.length ? "with" : "", ids })} />}
+  </>;
+}
+
+export type LotFilter = string[] | "with" | "without";
+
+export function LotOptions({ lists, workspaceId, userId, year, filter, onChange }: {
+  lists: ContractList[];
+  workspaceId: string;
+  userId: string;
+  year: string;
+  filter: LotFilter;
+  onChange: (filter: LotFilter) => void;
+}) {
+  const { blocks } = useListOrder(lists, workspaceId, userId, year);
+  const choices = useMemo(() => new Map(lists.map(lot => [
+    lot.id, { name: listName(lot), reference: lot.visaNumber || lot.id.slice(0, 8), sealed: Boolean(lot.sealedAt) }
+  ])), [lists]);
+  const labels = new Map(blocks.flatMap(({ magnet, lots }) => lots.map(({ id }) => {
+    const { name, reference } = choices.get(id)!;
+    return [id, [name, reference, magnet?.label].filter(Boolean).join(" · ")] as const;
+  })));
+  const mode = Array.isArray(filter) ? (filter.length ? "with" : "") : filter;
+  return <>
+    <Presence value={mode} all="Tous" onChange={value => onChange(value || [])} />
+    {mode !== "without" && <MultiSelectOptions searchable compactActions label="Lots"
+      options={[...labels.keys()]} getOptionLabel={id => labels.get(id)!}
+      selectedValues={Array.isArray(filter) ? filter : []} onChange={onChange}
+      renderOptions={(visible, render) => {
+        const shown = new Set(visible);
+        return blocks.map(({ key, magnet, lots }) => {
+          const rows = lots.filter(lot => shown.has(lot.id)).map(lot => render(lot.id));
+          if (!rows.length || !magnet) return rows;
+          return <div key={key} role="group" aria-label={magnet.label} className="lot-filter-magnet" style={magnetStyle(magnet)}>
+            <MagnetName magnet={magnet} />
+            {rows}
+          </div>;
+        });
+      }}
+      renderOption={id => {
+        const { name, reference, sealed } = choices.get(id)!;
+        return <span className="filing-choice" style={lotStyle(id)}>
+          <LotCover sealed={sealed} decorative />
+          <span className="filing-label"><strong>{name}</strong><small>{reference}</small></span>
+        </span>;
+      }} />}
   </>;
 }
 
@@ -140,12 +191,11 @@ function RestrictionOptions({ filters, change, restrictionRows }: Pick<Props, "f
   </>;
 }
 
-export function ContractExtraFilters({ filters, change, restrictionRows, restrictionsReady, contract, assignment, folders, grid, yearParams }: Props) {
+export function ContractExtraFilters({ filters, change, restrictionRows, restrictionsReady, contract, assignment, folders, lots, step, grid, yearParams }: Props) {
   const chips = extraFilterChips(filters);
   const value = (key: keyof ExtraFilters) => chips.find(chip => key in chip.clear)?.label;
-  return <ContractFilterBar shortcuts={[
-    { label: "Contrat", icon: FileText, items: contract },
-    { label: "Affectation", icon: Building2, items: assignment },
+  const contractItems: FilterItem[] = [
+    ...contract,
     {
       label: "Sexe", icon: VenusAndMars, value: filters.gender,
       clear: () => change({ gender: "" }),
@@ -154,6 +204,15 @@ export function ContractExtraFilters({ filters, change, restrictionRows, restric
           aria-pressed={filters.gender === gender} onClick={() => change({ gender })}>{gender || "Tous"}</button>)}
       </div>
     },
+    {
+      label: "Salaire", icon: Banknote, value: value("salaryMode")?.replace(/^Salaire /, ""),
+      clear: () => change({ salaryMode: "range", minimum: "", maximum: "" }),
+      render: () => <ContractSalaryFilter filters={filters} change={change} grid={grid} yearParams={yearParams} />
+    }
+  ];
+  return <ContractFilterBar shortcuts={[
+    { label: "Contrat", icon: FileText, items: contractItems },
+    { label: "Affectation", icon: Building2, items: assignment },
     {
       label: "Alertes", icon: Bell, value: value("alerts"),
       clear: () => change({ alerts: "", documents: [], reasons: [] }),
@@ -175,11 +234,6 @@ export function ContractExtraFilters({ filters, change, restrictionRows, restric
       render: () => <RestrictionOptions filters={filters} change={change} restrictionRows={restrictionRows} />
     },
     {
-      label: "Salaire", icon: Banknote, value: value("salaryMode"),
-      clear: () => change({ salaryMode: "range", minimum: "", maximum: "" }),
-      render: () => <ContractSalaryFilter filters={filters} change={change} grid={grid} yearParams={yearParams} />
-    },
-    {
       label: "Commentaire", icon: MessageSquareText, value: value("comment"),
       clear: () => change({ comment: "" }),
       render: close => <div className="contract-filter-field contract-comment-search">
@@ -194,6 +248,8 @@ export function ContractExtraFilters({ filters, change, restrictionRows, restric
       label: "Dossiers", icon: Folder, value: folders.summary,
       clear: () => folders.onChange(allDossiers),
       render: () => <DossierOptions {...folders} />
-    }
+    },
+    lots,
+    step
   ]} />;
 }

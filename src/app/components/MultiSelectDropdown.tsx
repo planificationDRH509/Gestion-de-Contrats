@@ -29,7 +29,14 @@ const defaultOptionLabel = (value: string) => value;
 
 export type MultiSelectOptionsProps = Pick<MultiSelectDropdownProps,
   "label" | "options" | "selectedValues" | "onChange" | "getOptionLabel" | "allOptionsLabel" | "searchable"
-> & { compactActions?: boolean; columns?: 2 | 4; renderOption?: (value: string) => ReactNode };
+> & {
+  compactActions?: boolean;
+  columns?: 2 | 4;
+  fullWidthFirstOption?: string;
+  getOptionSearchText?: (value: string) => string;
+  renderOption?: (value: string) => ReactNode;
+  renderOptions?: (visible: string[], render: (value: string) => ReactNode) => ReactNode;
+};
 
 function useSelection(options: string[], selectedValues: string[]) {
   const uniqueOptions = useMemo(() => [...new Set(options)], [options]);
@@ -201,8 +208,8 @@ type OptionsListProps = Omit<MultiSelectOptionsProps, "options"> & ReturnType<ty
 };
 
 function OptionsList({
-  label, uniqueOptions, selected, selectedValues, onChange, searchable, compactActions, columns,
-  getOptionLabel = defaultOptionLabel, renderOption, allOptionsLabel = "Toutes", menu
+  label, uniqueOptions, selected, selectedValues, onChange, searchable, compactActions, columns, fullWidthFirstOption,
+  getOptionLabel = defaultOptionLabel, getOptionSearchText = getOptionLabel, renderOption, renderOptions, allOptionsLabel = "Toutes", menu
 }: OptionsListProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [checkedOnly, setCheckedOnly] = useState(false);
@@ -217,10 +224,10 @@ function OptionsList({
     return uniqueOptions.filter(option => {
       if (checkedOnly && !selected.has(option)) return false;
       if (!tokens.length) return true;
-      const normalizedOption = normalizeSearch(getOptionLabel(option));
+      const normalizedOption = normalizeSearch(getOptionSearchText(option));
       return tokens.every(token => normalizedOption.includes(token));
     });
-  }, [uniqueOptions, tokens, checkedOnly, selected, getOptionLabel]);
+  }, [uniqueOptions, tokens, checkedOnly, selected, getOptionSearchText]);
 
   // A parent popover may still be hidden until its layout effect has run.
   useEffect(() => {
@@ -255,6 +262,19 @@ function OptionsList({
     onChange(tokens.length ? selectedValues.filter(value => !visible.has(value)) : []);
   };
 
+  const fullRow = fullWidthFirstOption !== undefined && visibleOptions[0] === fullWidthFirstOption;
+  function renderChoice(option: string) {
+    const text = getOptionLabel(option);
+    return (
+      <label key={option} style={fullRow && option === fullWidthFirstOption ? { gridColumn: "1 / -1" } : undefined}>
+        <input type="checkbox" aria-label={renderOption ? text : undefined}
+          checked={selected.has(option)} onChange={() => toggleOption(option)} />
+        {renderOption ? renderOption(option) :
+          <span title={text} style={{ overflowWrap: 'anywhere', lineHeight: 1.4 }}>{text}</span>}
+      </label>
+    );
+  }
+
   return (
     <div ref={menu?.ref} id={menu?.id} className={menu ? "multi-select-menu" : "multi-select-content"}
       role="group" aria-label={label}
@@ -272,8 +292,8 @@ function OptionsList({
         if (!inputs?.length) return;
         event.preventDefault();
         const index = Array.from(inputs).indexOf(event.target as HTMLInputElement);
-        const step = horizontal ? 1 : columns ?? 1;
-        if (index >= 0 && index < step && event.key === "ArrowUp" && searchRef.current) {
+        const step = horizontal || (fullRow && index === 0) ? 1 : columns ?? 1;
+        if (index >= 0 && index < (fullRow ? 1 : step) && event.key === "ArrowUp" && searchRef.current) {
           searchRef.current.focus({ preventScroll: true });
           return;
         }
@@ -328,18 +348,7 @@ function OptionsList({
         {visibleOptions.length === 0 && (
           <div role="status" style={{ padding: '8px 10px', color: 'var(--ink-muted)', fontSize: '13px' }}>Aucun résultat</div>
         )}
-        {visibleOptions.map(option => {
-          const isSelected = selected.has(option);
-          const text = getOptionLabel(option);
-          return (
-            <label key={option}>
-              <input type="checkbox" aria-label={renderOption ? text : undefined}
-                checked={isSelected} onChange={() => toggleOption(option)} />
-              {renderOption ? renderOption(option) :
-                <span title={text} style={{ overflowWrap: 'anywhere', lineHeight: 1.4 }}>{text}</span>}
-            </label>
-          );
-        })}
+        {renderOptions ? renderOptions(visibleOptions, renderChoice) : visibleOptions.map(renderChoice)}
       </div>
     </div>
   );

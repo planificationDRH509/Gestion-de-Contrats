@@ -3,7 +3,8 @@ import { usesSalaryGridDraft } from "./contractDraftSelection";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { PanelLeftClose, PanelLeftOpen, Plus } from "lucide-react";
 import { printContractList } from "./printContractList";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { usePausePrintedSelection } from "./ContractSelectionSession";
 import { useAuth } from "../auth/auth";
 import { useContractsByIds } from "./contractsApi";
 import { useContractPrint } from "./useContractPrint";
@@ -19,6 +20,9 @@ import { PrintStepUndo } from "./PrintStepUndo";
 
 export function ContractsPrintPage() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const { state } = useLocation();
+  const fromSelection = Boolean(state?.fromSelection);
+  const pausePrintedSelection = usePausePrintedSelection();
   const navigate = useNavigate();
   const { user } = useAuth();
   const workspaceId = user?.workspaceId ?? "";
@@ -57,7 +61,7 @@ export function ContractsPrintPage() {
     setExcludedIds(previous => new Set([...previous].filter(id => !addedIds.includes(id))));
     const params = new URLSearchParams(searchParams);
     params.set("ids", nextIds);
-    setSearchParams(params, { replace: true });
+    setSearchParams(params, { replace: true, state });
     setAddingContracts(false);
     setIndexVisible(true);
   }
@@ -82,7 +86,10 @@ export function ContractsPrintPage() {
     if (printableContracts.length === 0) return;
     listPrintCleanupRef.current?.();
     listPrintInProgressRef.current = true;
-    listPrintCleanupRef.current = printContractList(printableContracts, () => { listPrintInProgressRef.current = false; });
+    listPrintCleanupRef.current = printContractList(printableContracts, printed => {
+      listPrintInProgressRef.current = false;
+      if (printed && fromSelection) pausePrintedSelection(ids);
+    });
   }
 
   function toggleContract(id: string) {
@@ -167,10 +174,11 @@ export function ContractsPrintPage() {
       }
       lastAfterPrintAtRef.current = now;
       recordPrint();
+      if (fromSelection) pausePrintedSelection(ids);
     };
     window.addEventListener("afterprint", handleAfterPrint);
     return () => window.removeEventListener("afterprint", handleAfterPrint);
-  }, [printableContracts, workspaceId, pageSelection, documentsReady, recordPrint]);
+  }, [printableContracts, workspaceId, pageSelection, documentsReady, recordPrint, fromSelection, pausePrintedSelection, ids]);
 
   if (isLoading) {
     return <div className="card print-stack no-print">Chargement des contrats…</div>;

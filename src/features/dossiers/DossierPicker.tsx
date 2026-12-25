@@ -127,6 +127,11 @@ export function DossierPicker({ workspaceId, contractIds, sourceDossierId, initi
                 <FolderMinus size={18} aria-hidden="true" /><span>Retirer du dossier <strong>{path}</strong></span>
               </button>;
             })}
+            {!sourceDossierId && sources.size > 1 && (
+              <button className="dossier-picker-row" type="button" disabled={busy || contracts.isFetching} onClick={() => void move(null)}>
+                <FolderMinus size={18} aria-hidden="true" /> Retirer de tous les dossiers
+              </button>
+            )}
           </div>
         </>}
     </div>

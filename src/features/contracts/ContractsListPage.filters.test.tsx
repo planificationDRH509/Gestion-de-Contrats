@@ -16,9 +16,12 @@ vi.mock("./contractsApi", () => ({
   useAssignContractsToDossier: () => ({}), useDeleteContracts: () => ({}), usePrintJob: () => ({}),
   useChangeContractsStatus: () => ({}), useChangeContractsDuration: () => ({}), useUpdateContractComment: () => ({})
 }));
-vi.mock("../salary-grid/salaryGridApi", () => ({ useSalaryGrid: () => ({ entries: [
-  { id: "nurse", masculine: "Infirmier", feminine: "Infirmière", aliases: ["Soignant"], active: true, salaries: [] }
-] }) }));
+vi.mock("../salary-grid/salaryGridApi", () => {
+  const entries = [
+    { id: "nurse", masculine: "Infirmier", feminine: "Infirmière", category: "Personnel médical", aliases: ["Soignant"], active: true, salaries: [35000] }
+  ];
+  return { useSalaryGrid: () => ({ entries, data: entries }) };
+});
 vi.mock("../settings/settingsApi", () => ({ getStoredContractStartDate: () => null, useFiscalYear: () => ({ fiscalYear: "2025-2026" }) }));
 vi.mock("../settings/suggestionsApi", () => ({ useInstitutions: () => ({ data: [
   { id: "a", label: "Hôpital de Delmas", department: "Ouest", commune: "Delmas" },
@@ -67,7 +70,7 @@ function expectParams(params: object) {
 function filterButton(name: string) {
   return screen.getByRole("button", { name });
 }
-async function openContractFilter(name: "Étape" | "Date" | "Lots" | "Durée") {
+async function openContractFilter(name: "Date" | "Durée" | "Sexe" | "Salaire") {
   await userEvent.click(filterButton("Contrat"));
   await userEvent.click(filterButton(name));
 }
@@ -96,7 +99,7 @@ describe("contract list filters", () => {
     await waitFor(() => expectParams({ createdByIds: ["marie"], onlyMine: false, query: "Louis", durations: [6], dateFilterMode: "day", page: 1 }));
     expect(filterButton("Marie Jean (@marie)")).toHaveTextContent("Marie Jean (@marie)");
     await userEvent.click(screen.getByRole("checkbox", { name: "Jean Pierre" }));
-    await openContractFilter("Étape");
+    await userEvent.click(filterButton("Étape"));
     await userEvent.click(screen.getByRole("button", { name: /Signé/ }));
     expectParams({ createdByIds: ["marie", "jean"], status: "signe", durations: [6], query: "Louis", dateFilterMode: "day" });
     await userEvent.click(filterButton("2 personnes"));
@@ -137,7 +140,7 @@ describe("contract list filters", () => {
     expect(screen.getByRole("button", { name: /En lot/ })).toBeDisabled();
     expect(screen.queryByText("Signé")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /Filtres/ }));
-    await openContractFilter("Étape");
+    await userEvent.click(filterButton("Étape"));
     await userEvent.click(screen.getByRole("button", { name: /Signé/ }));
     expectParams({ status: "signe" });
     mocks.lists = [];
@@ -150,7 +153,7 @@ describe("contract list filters", () => {
   it("filters En lot from the database even when lists are not cached", async () => {
     setup();
     await userEvent.click(screen.getByRole("button", { name: /Filtres/ }));
-    await openContractFilter("Étape");
+    await userEvent.click(filterButton("Étape"));
     await userEvent.click(screen.getByRole("button", { name: /En lot/ }));
     expectParams({ status: "liste", page: 1 });
     mocks.lists = [];
@@ -182,7 +185,7 @@ describe("contract list filters", () => {
     setup();
     await userEvent.click(screen.getByRole("button", { name: "Aujourd'hui" }));
     await userEvent.click(screen.getByRole("button", { name: /Filtres/ }));
-    await openContractFilter("Lots");
+    await userEvent.click(filterButton("Lots"));
     await userEvent.click(screen.getByRole("checkbox", { name: /LOT-0/ }));
     expectParams({ includeIds: [], dateFilterMode: "day", page: 1 });
     await userEvent.click(screen.getByRole("checkbox", { name: /LOT-1.*V-01/ }));
@@ -191,7 +194,7 @@ describe("contract list filters", () => {
     expectParams({ includeIds: ["c1", "c2"], dateFilterMode: "day" });
     await removeFilterChip("Retirer le filtre par lot");
     expectParams({ includeIds: undefined, dateFilterMode: "day" });
-    await openContractFilter("Lots");
+    await userEvent.click(filterButton("Lots"));
     await userEvent.click(screen.getByRole("checkbox", { name: /LOT-0/ }));
     await userEvent.click(screen.getByRole("button", { name: "Réinitialiser" }));
     expectParams({ includeIds: undefined, dateFilterMode: undefined, page: 1 });
@@ -392,16 +395,54 @@ describe("contract list filters", () => {
     expect(screen.queryByTitle("Retirer le filtre Post-it")).not.toBeInTheDocument();
   });
 
-  it("filters by feminine job titles and printed status", async () => {
+  it("clears gender and salary with the contract group while keeping stage and lot filters", async () => {
+    setup();
+    await userEvent.click(screen.getByRole("button", { name: /Filtres/ }));
+    await userEvent.click(filterButton("Étape"));
+    await userEvent.click(screen.getByRole("button", { name: /Imprimé/ }));
+    await userEvent.click(filterButton("Lots"));
+    await userEvent.click(filterButton("Sans"));
+    await openContractFilter("Sexe");
+    await userEvent.click(filterButton("Femme"));
+    await userEvent.click(filterButton("Retour"));
+    await userEvent.click(filterButton("Salaire"));
+    await userEvent.type(screen.getByLabelText("Salaire minimum"), "35000");
+    await userEvent.click(filterButton("Retour"));
+    expect(filterButton("Salaire")).toHaveAttribute("aria-description", "≥ 35000 HTG");
+    expect(document.querySelector(".contract-filter-count")).toHaveTextContent("4");
+    await userEvent.click(filterButton("Effacer ce filtre"));
+    expect(document.querySelector(".contract-filter-count")).toHaveTextContent("2");
+    expect(filterButton("Contrat")).not.toHaveClass("active");
+    expect(filterButton("Étape")).toHaveClass("active");
+    expect(filterButton("Lots")).toHaveClass("active");
+  });
+
+  it("uses one searchable job for both genders and aliases, combined with type and printed status", async () => {
     setup();
     await userEvent.click(screen.getByRole("button", { name: /Filtres/ }));
     await userEvent.click(filterButton("Affectation"));
     await userEvent.click(filterButton("Fonction"));
-    await userEvent.click(screen.getByRole("checkbox", { name: "Infirmière" }));
-    expectParams({ positions: ["Infirmière"], page: 1 });
-    await openContractFilter("Étape");
+    const search = screen.getByRole("searchbox", { name: "Rechercher dans Fonction" });
+    expect(screen.queryByRole("checkbox", { name: "Infirmière" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: "Soignant" })).not.toBeInTheDocument();
+    await userEvent.type(search, "infirmière");
+    const nurse = screen.getByRole("checkbox", { name: "Infirmier" });
+    await userEvent.click(nurse);
+    await userEvent.clear(search);
+    await userEvent.type(search, "soignant");
+    expect(screen.getByRole("checkbox", { name: "Infirmier" })).toBeChecked();
+    await userEvent.click(filterButton("Retour"));
+    await userEvent.click(filterButton("Type de personnel"));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Personnel médical" }));
+    expect(document.querySelector(".contract-filter-count")).toHaveTextContent("2");
+    await userEvent.click(filterButton("Étape"));
     await userEvent.click(screen.getByRole("button", { name: /Imprimé/ }));
-    expectParams({ positions: ["Infirmière"], status: "imprime", page: 1 });
+    expectParams({ all: true, status: "imprime", page: 1 });
+    await removeFilterChip("Retirer le filtre par type de personnel");
+    await removeFilterChip("Retirer le filtre poste");
+    expect(document.querySelector(".contract-filter-count")).toHaveTextContent("1");
+    expect(filterButton("Étape")).toHaveClass("active");
+    expect(filterButton("Affectation")).not.toHaveClass("active");
   });
 
   it("locks the location implied by a commune and releases it when removed", async () => {

@@ -1,5 +1,5 @@
 import type { Contract, ContractSort } from "../data/types";
-import { editTime, latestEditAt } from "../data/latestEdit";
+import { contractModificationTime, sortByContractModification } from "./contractModification";
 
 const frenchCollator = new Intl.Collator("fr", {
   sensitivity: "base",
@@ -23,7 +23,7 @@ export function compareContracts(left: Contract, right: Contract, sort: Contract
     case "createdAt_asc":
       return compareWithIdTieBreak(left, right, left.createdAt.localeCompare(right.createdAt));
     case "modifiedAt_desc":
-      return compareWithIdTieBreak(left, right, editTime(latestEditAt(right)) - editTime(latestEditAt(left)));
+      return compareWithIdTieBreak(left, right, (contractModificationTime(right) || 0) - (contractModificationTime(left) || 0));
     case "name_asc":
       return compareWithIdTieBreak(
         left,
@@ -47,6 +47,7 @@ export function compareContracts(left: Contract, right: Contract, sort: Contract
 }
 
 export function sortContracts(contracts: Contract[], sort: ContractSort = "createdAt_desc") {
+  if (sort === "modifiedAt_desc") return sortByContractModification(contracts);
   return [...contracts].sort((left, right) => compareContracts(left, right, sort));
 }
 

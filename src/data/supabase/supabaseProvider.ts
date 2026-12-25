@@ -780,7 +780,7 @@ class SupabaseContractRepository implements ContractRepository {
       return { items: params.all ? sorted : sorted.slice(from, to + 1), total: sorted.length, page, pageSize };
     }
     const hasDateFilter = Boolean(params.dateFilterMode && params.dateFilterMode !== "all");
-    // Older contracts can lack modified_at, so apply the edit-time fallback before paging.
+    // Even comments advance modified_at, so resolve the history before paging.
     const requiresClientSorting = params.sort?.startsWith("name_") || params.sort?.startsWith("nif_") ||
       params.sort === "modifiedAt_desc";
     const requiresClientFiltering =
@@ -988,7 +988,7 @@ class SupabaseContractRepository implements ContractRepository {
     if (remote.deletedAt && !localEditWins(modifiedAt, remote)) return remote;
     const patch = mergeOfflinePatch<Contract>(input, input.baseContract, remote, contractEditFields, modifiedAt);
     if (!Object.keys(patch).length && !remote.deletedAt) return remote;
-    return this.update({ id: input.id, ...patch }, remote, mergedEditTime(modifiedAt, remote));
+    return this.update({ id: input.id, ...patch }, remote, modifiedAt);
   }
 
   async update(input: UpdateContractInput, expected?: Contract, modifiedAt?: string): Promise<Contract> {
@@ -1002,7 +1002,8 @@ class SupabaseContractRepository implements ContractRepository {
       throw new Error("Le ministre d’un contrat existant ne peut pas être remplacé.");
     }
     if (input.draftId !== undefined && input.draftId !== existing.draftId) throw new Error("Le draft d’un contrat existant ne peut pas être remplacé.");
-    const payload: Record<string, any> = modifiedAt ? { modified_at: modifiedAt, deleted_at: null } : {};
+    // A merge may advance the server clock. Keep the original edit time in the history.
+    const payload: Record<string, any> = modifiedAt ? { modified_at: mergedEditTime(modifiedAt, existing), deleted_at: null } : {};
     if (input.status !== undefined) payload.status = input.status;
     if (input.createdAt !== undefined) payload.created_at = input.createdAt;
     if (input.annee_fiscale !== undefined) payload.annee_fiscale = input.annee_fiscale;
@@ -1034,7 +1035,9 @@ class SupabaseContractRepository implements ContractRepository {
       ? suppliedHistory
       : appendContractAuditEntry(existing.auditHistory, {
           action: inferAuditAction(changes),
-          changes
+          previous: existing,
+          changes,
+          at: modifiedAt
         });
     payload.historique_saisie = serializeContractAudit(auditHistory);
 
@@ -1089,6 +1092,7 @@ class SupabaseContractRepository implements ContractRepository {
     }
     const auditHistory = appendContractAuditEntry(existing.auditHistory, {
       action: "status",
+      previous: existing,
       changes: buildContractAuditChanges(existing, { status }),
       at: changedAt
     });
@@ -1228,6 +1232,7 @@ class SupabaseContractRepository implements ContractRepository {
       if (changes.length === 0) return;
       const auditHistory = appendContractAuditEntry(contract.auditHistory, {
         action,
+        previous: contract,
         changes
       });
       const { error: updateError } = await client

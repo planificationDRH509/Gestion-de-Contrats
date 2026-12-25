@@ -2,6 +2,7 @@ import { describeDocumentAlerts, describeIdentifierAlerts, documentAlertsSchema,
 import { initializeDrafts, readDrafts, selectContractDraft, manageDrafts } from "./drafts";
 import { initializeMinisters, readMinisters, readContractMinister, selectContractMinister, manageMinisters } from "./ministers";
 import { assertContractDuration } from "../src/lib/contractDuration";
+import { isIgnoredContractChange, sortByContractModification } from "../src/lib/contractModification";
 import { numberToFrenchWords } from "../src/lib/numberToFrenchWords";
 import fs from "node:fs";
 import path from "node:path";
@@ -11,7 +12,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Plugin } from "vite";
 
 import { migrateSalaryText } from "./salaryTextMigration";
-import { initializeContractLists, readContractLists, mutateContractList } from "./contractLists";
+import { initializeContractLists, readContractLists, mutateContractList, needsInitialEditTime } from "./contractLists";
 import { normalizeInstitution, validateInstitution } from "../src/lib/institutions";
 import type { InstitutionSuggestion } from "../src/lib/institutions";
 
@@ -35,6 +36,7 @@ type HistoryPayload = {
   version: 2;
   createdAt: string;
   createdBy: AuditActor;
+  initialModifiedAt?: string;
   entries: Array<{
     id: string;
     action: "creation" | "modification" | "status" | "dossier" | "duration" | "comment" | "deletion" | "restoration";
@@ -441,14 +443,11 @@ function sortContracts(
   contracts: Array<ReturnType<typeof mapContract>>,
   sort?: ContractListPayload["sort"]
 ) {
+  if (sort === "modifiedAt_desc") return sortByContractModification(contracts);
   const sorted = [...contracts];
   switch (sort) {
     case "createdAt_asc":
       return sorted.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-    case "modifiedAt_desc":
-      return sorted.sort((a, b) =>
-        Date.parse(b.updatedAt || b.createdAt) - Date.parse(a.updatedAt || a.createdAt) || a.id.localeCompare(b.id)
-      );
     case "name_asc":
       return sorted.sort((a, b) => `${a.lastName} ${a.firstName}`.localeCompare(`${b.lastName} ${b.firstName}`));
     case "name_desc":
@@ -489,6 +488,7 @@ function parseHistory(value: string | null): HistoryPayload {
         version: 2,
         createdAt: asString(parsed.createdAt) || nowIso(),
         createdBy: normalizeAuditActor(parsed.createdBy, fallbackActor),
+        initialModifiedAt: asString(parsed.initialModifiedAt) || undefined,
         entries: parsed.entries
           .filter((entry) => entry && typeof entry === "object")
           .map((entry) => {
@@ -523,6 +523,7 @@ function parseHistory(value: string | null): HistoryPayload {
       version: 2,
       createdAt,
       createdBy,
+      initialModifiedAt: asString(parsed?.initialModifiedAt) || undefined,
       entries: legacyUpdates
         .filter((update) => update && typeof update === "object")
         .map((update) => {
@@ -602,9 +603,13 @@ function appendHistoryEntry(
   actor: AuditActor,
   action: HistoryPayload["entries"][number]["action"],
   changes: AuditChange[],
-  at = nowIso()
+  at = nowIso(),
+  previousUpdatedAt?: string
 ) {
   if (changes.length === 0 && action !== "deletion") return;
+  if (!history.entries.length && isIgnoredContractChange({ action, changes })) {
+    history.initialModifiedAt ??= previousUpdatedAt;
+  }
   history.entries.push({
     id: randomUUID(),
     action,
@@ -2385,6 +2390,8 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
       .prepare(`
         UPDATE contrat
         SET dossier_id = NULL,
+            historique_saisie = CASE WHEN ${needsInitialEditTime}
+              THEN json_insert(historique_saisie, '$.initialModifiedAt', updated_at) ELSE historique_saisie END,
             updated_at = :timestamp
         WHERE workspace_id = :workspace_id
           AND deleted_at IS NULL
@@ -2869,7 +2876,7 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
     let updatedCount = 0;
     for (const contractId of contractIds) {
       const current = db.prepare(`
-        SELECT dossier_id, historique_saisie
+        SELECT dossier_id, historique_saisie, updated_at
         FROM contrat
         WHERE id_contrat = :id_contrat
           AND workspace_id = :workspace_id
@@ -2886,7 +2893,7 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
         field: "dossierId",
         previousValue: previousDossierId,
         newValue: dossierId
-      }], timestamp);
+      }], timestamp, asString(current.updated_at));
       const result = statement.run({
         dossier_id: dossierId,
         historique_saisie: JSON.stringify(history),
@@ -2937,7 +2944,7 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
     let updatedCount = 0;
     for (const contractId of contractIds) {
       const current = db.prepare(`
-        SELECT status, historique_saisie
+        SELECT status, historique_saisie, updated_at
         FROM contrat
         WHERE id_contrat = :id_contrat
           AND workspace_id = :workspace_id
@@ -2954,7 +2961,7 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
         field: "status",
         previousValue: previousStatus,
         newValue: status
-      }], timestamp);
+      }], timestamp, asString(current.updated_at));
       const result = statement.run({
         status,
         historique_saisie: JSON.stringify(history),
@@ -3315,7 +3322,7 @@ async function handleApiRequest(req: IncomingMessage, res: ServerResponse) {
               : changes.length === 1 && changes[0].field === "commentaire"
                 ? "comment"
                 : "modification";
-      appendHistoryEntry(history, operator, action, changes, timestamp);
+      appendHistoryEntry(history, operator, action, changes, timestamp, asString(current.updated_at));
 
       db.prepare(`
         UPDATE contrat

@@ -1,4 +1,5 @@
 import { newEditTimestamp } from "../latestEdit";
+import { historyWithInitialEditTime } from "../../lib/contractAudit";
 import { resolveDossierId } from "./dossierAliases";
 import { DossierRepository } from "../repositories/DossierRepository";
 import { CreateDossierInput, Dossier, UpdateDossierInput } from "../types";
@@ -219,6 +220,7 @@ export class LocalDossierRepository implements DossierRepository {
         return {
           ...contract,
           dossierId: null,
+          auditHistory: historyWithInitialEditTime(contract),
           modifiedAt: timestamp, updatedAt: timestamp
         };
       }

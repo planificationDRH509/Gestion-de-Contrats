@@ -48,7 +48,7 @@ describe("reference contract template", () => {
     const variables = buildTemplateVariables(annual);
     expect(variables.date_debut).toBe(`01 Octobre ${year}`);
     expect(variables.created_date_long).toBe(`01 Octobre ${year}`);
-    expect(listContractDates(annual)[0]).toBe((Date.UTC(year, 9, 1) - Date.UTC(1899, 11, 30)) / 86_400_000);
+    expect(listContractDates(annual)).toEqual([variables.date_debut, variables.date_fin]);
   });
 
   it("renders the salary from the numeric amount even when legacy text is missing or stale", () => {

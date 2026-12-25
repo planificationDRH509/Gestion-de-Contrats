@@ -49,10 +49,11 @@ vi.mock("../../lib/printHistory", () => ({
 }));
 
 import { ContractsPrintPage } from "./ContractsPrintPage";
+import { ContractSelectionSession } from "./ContractSelectionSession";
 
 function render(page: ReactElement) {
   const router = createMemoryRouter([{
-    element: <Outlet />,
+    element: <ContractSelectionSession><Outlet /></ContractSelectionSession>,
     children: [
       { path: "/app/contrats/print", element: page },
       { path: "/app/contrats", element: <div>Liste</div> }

@@ -40,6 +40,8 @@ export type ContractAuditHistory = {
   version: 2;
   createdAt: string;
   createdBy: AuditActor;
+  /** Last known edit before the first status, filing or comment change. */
+  initialModifiedAt?: string;
   entries: ContractAuditEntry[];
 };
 

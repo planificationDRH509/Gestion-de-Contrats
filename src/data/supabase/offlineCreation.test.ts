@@ -467,6 +467,8 @@ describe("offline status changes", () => {
     mock.from.mockReset().mockReturnValueOnce(reply(current)).mockReturnValueOnce(update);
     await syncSupabaseOutbox();
     expect(update.update.mock.calls[0][0]).toMatchObject({ commentaire: "Local note" });
+    const patch = update.update.mock.calls[0][0];
+    expect(JSON.parse(patch.historique_saisie).entries.at(-1).at).toBe(patch.modified_at);
     expect(update.update.mock.calls[0][0]).not.toHaveProperty("salaire_en_chiffre");
     expect(update.eq).toHaveBeenCalledWith("updated_at", current.updated_at);
     expect(getPendingOutbox()).toEqual([]);
@@ -479,7 +481,8 @@ describe("offline status changes", () => {
     const original = (await provider.contracts.getById("editable"))!;
     online(false);
     await provider.contracts.update({ ...original, position: "Archiviste", salaryNumber: 35000 });
-    const newer = new Date(Date.parse(getPendingOutbox()[0].modifiedAt!) + 60_000).toISOString();
+    const editedAt = getPendingOutbox()[0].modifiedAt!;
+    const newer = new Date(Date.parse(editedAt) + 60_000).toISOString();
     const current = { ...row, lieu_affectation: "Comptabilité", salaire_en_chiffre: 45000, modified_at: newer, updated_at: newer };
     const update = reply({ ...current, titre: "Archiviste" });
     mock.from.mockReset().mockReturnValueOnce(reply(current)).mockReturnValueOnce(update);
@@ -490,6 +493,7 @@ describe("offline status changes", () => {
     expect(patch).not.toHaveProperty("salaire_en_chiffre");
     expect(patch).not.toHaveProperty("lieu_affectation");
     expect(Date.parse(patch.modified_at)).toBeGreaterThan(Date.parse(newer));
+    expect(JSON.parse(patch.historique_saisie).entries.at(-1).at).toBe(editedAt);
     expect(update.eq).toHaveBeenCalledWith("updated_at", newer);
     expect(await provider.contracts.getById("editable")).toMatchObject({
       position: "Archiviste", assignment: "Comptabilité", salaryNumber: 45000

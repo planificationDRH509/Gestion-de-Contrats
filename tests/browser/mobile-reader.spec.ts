@@ -82,6 +82,7 @@ test.describe("phone consultation", () => {
     await expect(rows).toHaveCount(25);
     await page.setViewportSize({ width: 320, height: 640 });
     await page.locator('[aria-controls="contract-advanced-filters"]').tap();
+    await page.getByRole("button", { name: "Contrat", exact: true }).tap();
     await page.getByRole("button", { name: "Sexe", exact: true }).tap();
     await page.getByRole("button", { name: "Femme", exact: true }).tap();
     await expect(page.locator(".contract-filter-count")).toHaveText("1");

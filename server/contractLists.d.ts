@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 type Row = Record<string, any>;
+export declare const needsInitialEditTime: string;
 export declare function initializeContractLists(db: DatabaseSync): void;
 export declare function readContractLists(db: DatabaseSync, workspaceId: string): {
     id: any;

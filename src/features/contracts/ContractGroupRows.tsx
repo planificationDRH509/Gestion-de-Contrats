@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, Check, ChevronLeft } from "lucide-react";
 import { FloatingOverlay } from "../../app/ui/FloatingOverlay";
 import { ResultRows } from "../../app/ui/resultMotion";
-import { latestEditAt } from "../../data/latestEdit";
+import { contractModificationTime } from "../../lib/contractModification";
 import type { Contract, ContractListParams, ContractListResult, ContractSort } from "../../data/types";
 import { fetchContractsList } from "./contractsApi";
 import "./contractGroups.css";
@@ -17,8 +17,7 @@ function groupLabel(contract: Contract, sort: ContractSort) {
     const name = contract.lastName?.trim().normalize("NFD").toLocaleUpperCase("fr");
     return name?.replace(/^Œ/, "O").replace(/^Æ/, "A").match(/^[A-Z]/)?.[0] ?? "#";
   }
-  const value = sort === "modifiedAt_desc" ? latestEditAt(contract) : contract.createdAt;
-  const date = new Date(value ?? "");
+  const date = new Date(sort === "modifiedAt_desc" ? contractModificationTime(contract) : contract.createdAt);
   return Number.isNaN(date.getTime()) ? "—" : dateFormat.format(date);
 }
 

@@ -6,6 +6,12 @@ import { getContractFiscalYear, getFiscalYearForDate } from "../src/lib/contract
 import { checkPendingDecision, listNifKey, pendingNifChanges, updatePendingNifs } from "../src/lib/listPendingNif";
 
 type Row = Record<string, any>;
+
+// These operations change updated_at without adding a contract audit entry.
+export const needsInitialEditTime: string = `json_valid(historique_saisie) AND json_type(historique_saisie) = 'object'
+  AND json_extract(historique_saisie, '$.initialModifiedAt') IS NULL
+  AND coalesce(json_array_length(historique_saisie, '$.entries'), json_array_length(historique_saisie, '$.updates'), 0) = 0`;
+
 export function initializeContractLists(db: DatabaseSync) {
   migrateListedStatus(db);
   const updatedAt = db.prepare("PRAGMA table_info(contrat)").all().some(c => c.name === "updated_at")
@@ -152,6 +158,12 @@ export function mutateContractList(db: DatabaseSync, workspaceId: string, input:
           throw new Error("Un contrat sélectionné relève d’un autre exercice fiscal. Vérifiez la sélection.");
         }
         if (old) { db.prepare("DELETE FROM contract_list_members WHERE contract_id=?").run(contractId); changedLists.add(old.list_id); }
+        // Preserve the earlier edit while the contract is outside both lots.
+        if ((old || id) && contract.updated_at && contract.historique_saisie) {
+          db.prepare(`UPDATE contrat SET historique_saisie = json_insert(historique_saisie, '$.initialModifiedAt', ?)
+            WHERE id_contrat = ? AND ${needsInitialEditTime}`)
+            .run(contract.updated_at, contractId);
+        }
         if (id) { db.prepare("INSERT INTO contract_list_members(contract_id,list_id) VALUES(?,?)").run(contractId, id); changedLists.add(id); }
       }
       if (list && (addedNifs.length || before.length)) {

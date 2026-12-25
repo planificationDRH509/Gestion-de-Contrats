@@ -1,15 +1,14 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { useLocation, useMatch } from "react-router-dom";
 
 export type SelectionView = { page: number; pageSize: number; scrollTop: number };
 type Selection = { ids: string[] } & (
-  | { mode: "active"; filterKey: string; view: SelectionView | null }
-  | { mode: "paused" | "completed" | "history" }
+  | { mode: "active"; view: SelectionView | null }
+  | { mode: "paused" | "history" }
 );
 type Session = [Selection | null, Dispatch<SetStateAction<Selection | null>>];
 const SelectionContext = createContext<Session | null>(null);
 const idleDelay = 10 * 60_000;
-const reselectDelay = 8_000;
 
 // Mounted inside the account/workspace boundary. A reload starts with no checks.
 export function ContractSelectionSession({ children }: { children: ReactNode }) {
@@ -18,28 +17,34 @@ export function ContractSelectionSession({ children }: { children: ReactNode }) 
   const mode = selection?.mode;
   const location = useLocation();
   const inList = Boolean(useMatch("/app/contrats"));
+  const inPreview = Boolean(useMatch("/app/contrats/print"));
   const consulting = Boolean(location.state?.cursor) && location.pathname.startsWith("/app/contrats/");
 
   useLayoutEffect(() => {
-    if (!inList && !consulting && mode === "active") {
+    if (!inList && !inPreview && !consulting && mode === "active") {
       save(current => current?.mode === "active" ? { mode: "paused", ids: current.ids } : current);
     }
-  }, [inList, consulting, mode]);
+  }, [inList, inPreview, consulting, mode]);
 
   useEffect(() => {
     if (!mode) return;
-    const delay = mode === "completed" ? reselectDelay : idleDelay;
-    let deadline = Date.now() + delay;
+    let deadline = Date.now() + idleDelay;
     let timer: number;
     function check() {
       window.clearTimeout(timer);
       const remaining = deadline - Date.now();
-      if (remaining <= 0) save(current => current?.mode === mode ? null : current);
-      else timer = window.setTimeout(check, remaining);
+      if (remaining > 0) {
+        timer = window.setTimeout(check, remaining);
+        return;
+      }
+      save(current => {
+        if (!current || current.mode !== mode) return current;
+        return current.mode === "active" ? { mode: "paused", ids: current.ids } : null;
+      });
     }
     function activity() {
       if (Date.now() >= deadline) check();
-      else deadline = Date.now() + delay;
+      else deadline = Date.now() + idleDelay;
     }
     check();
     const events = mode === "active" ? ["pointerdown", "keydown", "wheel", "touchstart"] : [];
@@ -61,4 +66,19 @@ export function useSelectionSession() {
   const session = useContext(SelectionContext);
   if (!session) throw new Error("ContractSelectionSession manquante");
   return session;
+}
+
+// A delayed afterprint must never pause a newer selection.
+export function usePausePrintedSelection() {
+  const [selection, save] = useSelectionSession();
+  const ids = selection?.mode === "active" ? selection.ids : null;
+  return useCallback((previewIds?: string[]) => {
+    if (!ids) return;
+    if (previewIds) {
+      const inPreview = new Set(previewIds);
+      if (!ids.every(id => inPreview.has(id))) return;
+    }
+    save(current => current?.mode === "active" && current.ids === ids
+      ? { mode: "paused", ids } : current);
+  }, [ids, save]);
 }

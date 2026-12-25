@@ -43,90 +43,145 @@ describe("Excel des lots", () => {
     id: "nurse", masculine: "Infirmier de ligne", feminine: "Infirmière de ligne", jobType: "Universitaire",
     category: "Soins", aliases: ["Infirmière"], salaries: [25000.25], source: "", sourceRows: [], notes: "", active: true, version: 1, ...overrides
   });
-  it("fills Department and Formation from institution and title references, leaving missing values empty", async () => {
+  it("matches the HIC header, 15 columns, empty spacer and original footer without lot metadata", async () => {
+    const contracts = [contract("a", { durationMonths: 12, annee_fiscale: "2026-2027" })];
+    const { sheet, value, files } = await parts(createListExcelWorkbook(
+      list(contracts, { durationMonths: 12, sealedAt: "2026-12-01" }), contracts, [], emblem
+    ));
+    expect(value("A4")).toBe("MINISTERE DE LA SANTE PUBLIQUE ET DE LA POPULATION");
+    expect(value("A5")).toBe("Tableau résumé de contrat d'Agents Publics");
+    expect(value("A6")).toBe("EXERCICE 2026- 2027");
+    expect(value("A7")).toBe("CODE BUDGETAIRE:………………………….………………….DISPONIBILITES BUDGETAIRES A LA DATE DE SIGNATURE DU CONTRAT……………………….…………..DATE:………./………./26");
+    expect(sheet.querySelector('row[r="8"]')?.textContent).toBe("");
+    expect(Array.from(sheet.querySelectorAll('row[r="9"] c'), cell => cell.textContent)).toEqual([
+      "No", "NOM", "PRENOM", "NIF", "NINU", "TITRE EMPLOI", "INSTITUTIONS", "DEPARTEMENTS",
+      "Universitaire/Technique", "d'expériences", "tâches", "Début", "Fin", "Rémunération", "CSCCA"
+    ]);
+    expect(sheet.querySelectorAll('row[r="10"] c')).toHaveLength(15);
+    expect(value("J10")).toBe("Ancien");
+    expect(value("K10")).toBe("Doc. En Annexe");
+    expect(value("L10")).toBe("01 Octobre 2026");
+    expect(value("M10")).toBe("30 Septembre 2027");
+    expect(value("O10")).toBe("");
+    expect(value("M11")).toBe("TOTAL");
+    expect(value("O11")).toBe("");
+    expect(sheet.querySelector('row[r="12"]')?.textContent).toBe("");
+    expect(sheet.querySelector('row[r="13"]')?.textContent).toBe("");
+    expect(value("B14")).toBe("Dr. Bertrand SINAL");
+    expect(value("G14")).toBe("Visa du Controleur Financier");
+    expect(value("B15")).toBe("Ministre");
+    expect(sheet.querySelector("dimension")?.getAttribute("ref")).toBe("A1:O15");
+    expect(sheet.querySelector("oddFooter")?.textContent).toBe('&C&"Helvetica Neue,Regular"&12&K000000&P');
+    expect(files.get("xl/worksheets/sheet1.xml")).not.toMatch(/LOT-|V-001|Scellé|En préparation|HTG|Montant sur|contrat\(s\)/);
+  });
+
+  it("uses each contract's dates and experience, including configured days and shorter durations", async () => {
+    setStoredContractStartDates("w", { 9: "2026-01-12" });
+    const starts = ["06 Septembre 2027", "02 Août 2027", "05 Juillet 2027", "07 Juin 2027",
+      "03 Mai 2027", "05 Avril 2027", "01 Mars 2027", "01 Février 2027", "12 Janvier 2027",
+      "07 Décembre 2026", "02 Novembre 2026", "01 Octobre 2026"];
+    for (const [index, start] of starts.entries()) {
+      const durationMonths = index + 1;
+      const contracts = [contract("a", { durationMonths, annee_fiscale: "2026-2027" })];
+      const { value } = await parts(createListExcelWorkbook(list(contracts, { durationMonths }), contracts, [], emblem));
+      expect(value("J10")).toBe(durationMonths === 12 ? "Ancien" : "Nouveau");
+      expect(value("K10")).toBe("Doc. En Annexe");
+      expect(value("L10")).toBe(start);
+      expect(value("M10")).toBe("30 Septembre 2027");
+    }
+  });
+
+  it("identifies prefixed institutions and leaves central offices and unknown departments empty", async () => {
     const contracts = [
-      contract("a", { lastName: "A", position: "à titre d’Infirmière de ligne", assignment: "à l’Hôpital de Jérémie" }),
-      contract("b", { lastName: "B", position: "Technicienne en Maintenance Informatique II", assignment: "Institution inconnue" }),
-      contract("c", { lastName: "C", position: "Médecin inconnu", assignment: "Sans département" })
+      contract("a", { assignment: "au niveau de l’Hôpital de Jérémie" }),
+      contract("b", { assignment: "auprès de l’Hôpital de Jérémie" }),
+      contract("c"), contract("d", { assignment: "Institution inconnue" })
     ];
-    const reference = [gridEntry(), gridEntry({ id: "tech", masculine: "Technicien en Maintenance Informatique 2", feminine: "Technicienne en Maintenance Informatique 2", jobType: "Technique", aliases: [] })];
-    const institutions = [{id:"i",label:"Hôpital de Jérémie",department:"Grand’Anse",order:0,addressKeywords:[]}, {id:"j",label:"Sans département",department:null,order:1,addressKeywords:[]}];
-    const result = await parts(createListExcelWorkbook(list(contracts), contracts, institutions, emblem, reference));
-    expect(result.value("H10")).toBe("Département"); expect(result.value("I10")).toBe("Formation");
-    expect(result.value("H12")).toBe("Grand’Anse"); expect(result.value("I12")).toBe("Universitaire");
-    expect(result.value("H13")).toBe(""); expect(result.value("I13")).toBe("Technique");
-    expect(result.value("H14")).toBe(""); expect(result.value("I14")).toBe("");
-    expect(result.sheet.querySelector('c[r="N15"] f')?.textContent).toBe("SUM(N12:N14)");
+    const institutions = [
+      {id:"i", label:"Hôpital de Jérémie", department:"Grand’Anse", order:0, addressKeywords:[]},
+      {id:"j", label:"Direction générale", institutionType:"Bureau Central", department:"Ouest", order:1, addressKeywords:[]}
+    ];
+    const { value } = await parts(createListExcelWorkbook(list(contracts), contracts, institutions, emblem));
+    expect([value("G10"), value("G11")]).toEqual(["Hôpital de Jérémie", "Hôpital de Jérémie"]);
+    expect([value("H10"), value("H11")]).toEqual(["Grand’Anse", "Grand’Anse"]);
+    expect([value("G12"), value("H12")]).toEqual(["Direction générale", ""]);
+    expect([value("G13"), value("H13")]).toEqual(["Institution inconnue", ""]);
   });
-  it("keeps the institution name and leaves the department blank for a central office", async () => {
-    const contracts = [contract("a")];
-    const institutions = [{ id: "i", label: "Direction générale", institutionType: "Bureau Central", department: "Ouest", order: 0, addressKeywords: [] }];
-    const result = await parts(createListExcelWorkbook(list(contracts), contracts, institutions, emblem));
-    expect(result.value("G12")).toBe("Direction générale");
-    expect(result.value("H12")).toBe("");
-  });
-  it("supports registered aliases and historical titles without inferring missing or ambiguous training", () => {
-    expect(listContractFormation("infirmiere", [gridEntry()])).toBe("Universitaire");
+
+  it("resolves formation from grid aliases, salary, HIC titles and level families, defaulting to Technique", () => {
+    const grid = [gridEntry(), gridEntry({id:"conflict", jobType:"Technique", salaries:[45_000]})];
+    expect(listContractFormation("infirmiere", grid, 25000.25)).toBe("Universitaire");
+    expect(listContractFormation("Infirmière", grid, 45000)).toBe("Technique");
     expect(listContractFormation("Infirmier de ligne", [gridEntry({active:false})])).toBe("Universitaire");
-    expect(listContractFormation("Infirmière", [gridEntry({jobType:""})])).toBe("");
-    expect(listContractFormation("Infirmière", [gridEntry(), gridEntry({id:"conflict",jobType:"Technique"})])).toBe("");
-    expect(listContractFormation("Médecin", [gridEntry()])).toBe("");
-    expect(listContractFormation("", [gridEntry()])).toBe("");
+    expect(listContractFormation("Technicienne de laboratoire", [])).toBe("Universitaire");
+    expect(listContractFormation("Médecin de service", [])).toBe("Universitaire");
+    expect(listContractFormation("Comptable", [gridEntry({ masculine:"Comptable", jobType:"Technique" })])).toBe("Technique");
+    expect(listContractFormation("Inspectrice", [gridEntry({masculine:"Inspecteur 1",feminine:"Inspectrice 1"})])).toBe("Universitaire");
+    expect(listContractFormation("Infirmière", [gridEntry({jobType:""})])).toBe("Technique");
+    expect(listContractFormation("Infirmière", grid)).toBe("Technique");
+    expect(listContractFormation("Titre inconnu", [])).toBe("Technique");
+    expect(listContractFormation("", [])).toBe("Technique");
   });
-  it("exports all 15 columns alphabetically, preserving identifiers and using institution departments", async () => {
+
+  it("only displays a level for a checked grade, including historical titles, aliases and gender", async () => {
+    const reference = [1, 2].map(level => gridEntry({
+      id: String(level), masculine: "Inspecteur " + level, feminine: "Inspectrice " + level,
+      aliases: ["Insp. " + level], salaries: [30000 + level], showLevelInContract: level === 2
+    }));
+    const contracts = ["à titre d’Inspecteur I", "Inspecteur 2", "Insp. 2", "Inspecteur", "Poste inconnu IV", "Secrétaire 2"].map(
+      (position, i) => contract(String(i), { position, salaryNumber: 30002, gender: i === 2 ? "Homme" : "Femme" })
+    );
+    const { value } = await parts(createListExcelWorkbook(list(contracts), contracts, [], emblem, reference));
+    expect(contracts.map((_, i) => value("F" + (10 + i)))).toEqual([
+      "Inspectrice", "Inspectrice II", "Inspecteur II", "Inspectrice II", "Poste inconnu", "Secrétaire"
+    ]);
+    expect(contracts.map((_, i) => value("I" + (10 + i)))).toEqual([
+      "Universitaire", "Universitaire", "Universitaire", "Universitaire", "Technique", "Technique"
+    ]);
+  });
+
+  it("keeps alphabetical order, text identifiers and only the monthly total", async () => {
     const contracts = [contract("z", { lastName: "Louis", firstName: "Louvens", salaryNumber: 100.15 }), contract("a")];
-    const result = await parts(createListExcelWorkbook(list(contracts), contracts, [{id: "i", label: "Direction générale", department: "Ouest", order: 0, addressKeywords: []}], emblem));
-    expect(result.value("B12")).toBe("ÉTIENNE"); expect(result.value("C13")).toBe("Louvens");
-    expect(result.value("D12")).toBe("001-234-567-8"); expect(result.value("E12")).toBe("00123456789012345678");
-    expect(result.sheet.querySelector('c[r="E12"]')?.getAttribute("t")).toBe("inlineStr");
-    expect(result.value("G12")).toBe("Direction générale"); expect(result.value("H12")).toBe("Ouest");
-    for (const ref of ["I12", "J12", "K12", "O12"]) expect(result.value(ref)).toBe("");
-    expect(result.value("N12")).toBe("25000.25");
-    expect(result.sheet.querySelector('c[r="N14"] f')?.textContent).toBe("SUM(N12:N13)");
-    expect(result.sheet.querySelector('c[r="N14"] v')?.textContent).toBe("25100.4");
-    expect(result.sheet.querySelector('c[r="N15"]')).toBeNull();
-    expect(result.files.get("xl/worksheets/sheet1.xml")).not.toContain("Montant sur");
-    expect(result.value("A9")).toContain("LOT-2-ÉTIENNE-Ana");
-    expect(result.files.get("xl/worksheets/sheet1.xml")).not.toContain("V-001");
-    expect(result.value("H18")).toBe("Visa du Contrôleur Financier : ……………………………………………………");
-    expect(result.sheet.querySelectorAll('row[r="12"] c')).toHaveLength(15);
-    expect(result.files.get("xl/worksheets/sheet1.xml")).not.toMatch(/SINAL|CANNY|Nouveau|Doc en Annexe/);
+    const { value, sheet } = await parts(createListExcelWorkbook(list(contracts), contracts, [], emblem));
+    expect(value("B10")).toBe("ÉTIENNE"); expect(value("C11")).toBe("Louvens");
+    expect(value("D10")).toBe("001-234-567-8"); expect(value("E10")).toBe("00123456789012345678");
+    expect(sheet.querySelector('c[r="E10"]')?.getAttribute("t")).toBe("inlineStr");
+    expect(value("N10")).toBe("25000.25");
+    expect(sheet.querySelectorAll("f")).toHaveLength(1);
+    expect(sheet.querySelector('c[r="N12"] f')?.textContent).toBe("SUM(N10:N11)");
+    expect(sheet.querySelector('c[r="N12"] v')?.textContent).toBe("25100.4");
+    expect(value("N13")).toBe("");
   });
 
-  it("uses actual fiscal years, typed dates and configured contract start dates", async () => {
-    setStoredContractStartDates("w", {9: "2026-01-12"});
-    const contracts = [contract("a", { annee_fiscale: "2026-2027" })];
-    const result = await parts(createListExcelWorkbook(list(contracts), contracts, [], emblem));
-    const serial = (year: number, month: number, day: number) => String((Date.UTC(year, month - 1, day) - Date.UTC(1899, 11, 30)) / 86400000);
-    expect(result.value("A7")).toBe("EXERCICE 2026-2027");
-    expect(result.value("L12")).toBe(serial(2027, 1, 12)); expect(result.value("M12")).toBe(serial(2027, 9, 30));
-    expect(result.files.get("xl/styles.xml")).toContain("dd/mm/yyyy");
-  });
-
-  it("handles mixed fiscal years and leaves unknown departments and optional visa blank", async () => {
+  it("keeps the actual fiscal periods when reading a historical mixed lot", async () => {
     const contracts = [contract("a"), contract("b", { annee_fiscale: "2026-2027" })];
-    const result = await parts(createListExcelWorkbook(list(contracts, { visaNumber: null }), contracts, [], emblem));
-    expect(result.value("A7")).toBe("EXERCICES 2025-2026 / 2026-2027");
-    expect(result.value("H12")).toBe(""); expect(result.value("A9")).not.toContain("Visa");
+    const { value } = await parts(createListExcelWorkbook(list(contracts, { visaNumber: null }), contracts, [], emblem));
+    expect(value("A6")).toBe("EXERCICE 2025- 2026 / 2026- 2027");
+    expect(value("L10")).toBe("05 Janvier 2026");
+    expect(value("L11")).toBe("04 Janvier 2027");
   });
 
   it("keeps user text literal and escapes XML without creating formulas or invalid controls", async () => {
     const contracts = [contract("a", {ninu: '=HYPERLINK("x")', assignment: "Hôpital & <Centre>\u0001"})];
     const result = await parts(createListExcelWorkbook(list(contracts), contracts, [], emblem));
-    expect(result.value("E12")).toBe('=HYPERLINK("x")'); expect(result.value("G12")).toBe("Hôpital & <Centre>");
+    expect(result.value("E10")).toBe('=HYPERLINK("x")'); expect(result.value("G10")).toBe("Hôpital & <Centre>");
     expect(result.sheet.querySelectorAll("f")).toHaveLength(1);
   });
 
-  it("supports a sealed lot larger than the reference and repeats table headings on landscape pages", async () => {
-    const contracts = Array.from({length: 125}, (_, i) => contract(String(i)));
-    const result = await parts(createListExcelWorkbook(list(contracts, {sealedAt: "2026-09-01"}), contracts, [], emblem));
-    expect(result.sheet.querySelector('c[r="N137"] f')?.textContent).toBe("SUM(N12:N136)");
-    expect(result.value("A9")).toContain("Scellé");
-    expect(result.sheet.querySelector("pageSetup")?.getAttribute("orientation")).toBe("landscape");
-    expect(result.sheet.querySelector("pageSetup")?.getAttribute("fitToHeight")).toBe("0");
-    expect(result.files.get("xl/workbook.xml")).toContain("'Lot'!$10:$11");
-    expect(result.files.has("xl/media/emblem.png")).toBe(true);
-    expect(result.files.get("xl/styles.xml")).toContain("Times New Roman");
+  it("matches the reference dimensions and signature positions for a full 188-row lot", async () => {
+    const contracts = Array.from({length: 188}, (_, i) => contract(String(i)));
+    const { sheet, value, files } = await parts(createListExcelWorkbook(list(contracts, {sealedAt: "2026-09-01"}), contracts, [], emblem));
+    expect(sheet.querySelector('c[r="N198"] f')?.textContent).toBe("SUM(N10:N197)");
+    expect(value("B201")).toBe("Dr. Bertrand SINAL"); expect(value("B202")).toBe("Ministre");
+    expect(sheet.querySelector("dimension")?.getAttribute("ref")).toBe("A1:O202");
+    expect(sheet.querySelector("pageSetup")?.getAttribute("orientation")).toBe("landscape");
+    expect(sheet.querySelector("pageSetup")?.getAttribute("fitToHeight")).toBe("1");
+    expect(sheet.querySelector("pageMargins")?.getAttribute("top")).toBe("0.25");
+    expect(sheet.querySelectorAll("mergeCell")).toHaveLength(4);
+    expect(sheet.querySelector("pane")).toBeNull();
+    expect(files.get("xl/drawings/drawing1.xml")).toContain("twoCellAnchor");
+    expect(files.has("xl/media/emblem.png")).toBe(true);
+    expect(files.get("xl/styles.xml")).toContain("Times New Roman");
   });
 
   it("refuses missing, deleted, foreign, changed or incompatible contracts and empty lists", () => {

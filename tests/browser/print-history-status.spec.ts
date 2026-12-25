@@ -124,6 +124,7 @@ test('ouvre uniquement le groupe choisi dans Contrats et ne le réactive pas au 
   await counter.click();
   await page.getByRole('searchbox', { name: /Rechercher par nom/ }).fill('Louis');
   await page.getByRole('checkbox', { name: 'Sélectionner Marie Louis' }).check();
+  await expect(counter).toHaveText('3 sélectionnés 2 hors filtre');
   await page.getByRole('button', { name: /Historique d.Impressions/i }).click();
   await history.getByRole('searchbox').fill('Jean');
   await selectGroup(2).click();

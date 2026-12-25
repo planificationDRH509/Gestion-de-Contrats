@@ -16,14 +16,21 @@ test.beforeEach(async ({ page }) => {
       salaryNumber: 35000, durationMonths: 6, nif: String(1234567800 + index), status: "saisie",
       annee_fiscale: getFiscalYearForDate(new Date()),
       createdAt: new Date(Date.UTC(2026, 10, 12 - group, 16, 50 - index)).toISOString(),
-      modifiedAt: group ? modifiedAt : null, updatedAt: group ? "2026-11-25T14:00:00Z" : modifiedAt
+      modifiedAt: index === 39 ? "2026-11-25T14:00:00Z" : group ? modifiedAt : null,
+      updatedAt: group ? "2026-11-25T14:00:00Z" : modifiedAt,
+      auditHistory: index === 39 ? { version: 2, entries: [
+        { id: "edit", action: "modification", at: modifiedAt, changes: [{ field: "position" }] },
+        { id: "step", action: "status", at: "2026-11-25T14:00:00Z", changes: [{ field: "status" }] }
+      ] } : undefined
     };
   });
   await page.addInitScript(({ contracts, user }) => {
     Object.defineProperty(navigator, "onLine", { get: () => false });
     localStorage.setItem("contribution_auth", JSON.stringify(user));
     localStorage.setItem("contribution_last_activity", String(Date.now()));
-    localStorage.setItem("contribution_local_db", JSON.stringify({ contracts }));
+    const dossiers = [{ id: "direction", name: "Direction", workspaceId: user.workspaceId, createdBy: user.id,
+      createdAt: "2026-11-01", updatedAt: "2026-11-01", status: "active" }];
+    localStorage.setItem("contribution_local_db", JSON.stringify({ contracts, dossiers }));
   }, { contracts, user });
   await page.route("**/*.supabase.co/**", route => route.abort("internetdisconnected"));
 });
@@ -62,6 +69,66 @@ test("les séparateurs suivent le tri de création, du nom et de la dernière mo
   await sort(page, "NIF croissant");
   await expect(headings).toHaveCount(0);
   await expect(page.locator(".contracts-row")).toHaveCount(25);
+});
+
+test("Dernières modifications conserve les minutes après un changement d’étape et masque les épinglés", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("contribution_pinned_contracts:groups", '["contract-41","contract-0"]'));
+  await page.goto(base);
+  const rows = page.locator(".contracts-row");
+  const pins = page.locator(".contract-pin-button.is-pinned");
+  const headings = page.locator(".contract-group-heading");
+  const total = page.getByRole("status", { name: "Nombre de contrats" });
+  await expect(pins).toHaveCount(2);
+  await sort(page, "Dernières modifications");
+  await expect(total).toHaveText("40");
+  await expect(pins).toHaveCount(0);
+  const firstGroup = page.locator(".contract-group").first().locator('[data-contract-field="nif"]');
+  const expected = [40, 39, 38, 37, 36].map(i => String(1234567800 + i));
+  await expect(firstGroup).toHaveText(expected);
+  await rows.nth(2).locator(".contract-step").click();
+  await page.getByRole("menu").getByText("Signé", { exact: true }).click();
+  await expect(rows.nth(2).locator(".contract-step")).toHaveText("Signé");
+  await expect(firstGroup).toHaveText(expected);
+  await expect(headings.first()).toHaveText("21 novembre 2026");
+  await expect(rows).toHaveCount(25);
+  await page.getByRole("button", { name: "Suivant", exact: true }).click();
+  await expect(rows).toHaveCount(15);
+  await expect(pins).toHaveCount(0);
+  await sort(page, "Plus récents");
+  await expect(pins).toHaveCount(2);
+  await expect(total).toHaveText("42");
+});
+
+test("un Post-it, un dossier, un commentaire et un lot laissent le contrat à sa place sur la deuxième page", async ({ page }) => {
+  await page.goto(base);
+  await sort(page, "Dernières modifications");
+  await page.getByRole("button", { name: "Suivant", exact: true }).click();
+  const rows = page.locator(".contracts-row");
+  const nifs = rows.locator('[data-contract-field="nif"]');
+  const expected = Array.from({ length: 17 }, (_, i) => String(1234567816 - i));
+  await expect(nifs).toHaveText(expected);
+  const row = rows.nth(13);
+  await row.getByRole("button", { name: /Ajouter un Post-it/ }).click();
+  const tag = page.getByRole("textbox", { name: "Rechercher ou créer un Post-it" });
+  await tag.fill("Urgent");
+  await tag.press("Enter");
+  await expect(row.getByRole("button", { name: "Filtrer par Post-it Urgent" })).toBeVisible();
+  await expect(nifs).toHaveText(expected);
+  await row.getByRole("button", { name: "Ajouter au dossier" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Direction", exact: true }).click();
+  await expect(row.locator(".dossier-badge")).toHaveText("Direction");
+  await expect(nifs).toHaveText(expected);
+  await row.getByRole("checkbox").check();
+  const comment = page.getByRole("textbox", { name: "Commentaire", exact: true });
+  await comment.fill("À vérifier");
+  await comment.press("Enter");
+  await expect(row.getByRole("button", { name: "Voir ou modifier le commentaire" })).toBeVisible();
+  await expect(nifs).toHaveText(expected);
+  await page.getByRole("button", { name: "Attribuer la sélection à un lot" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Nouveau lot" }).click();
+  await page.getByRole("button", { name: "Créer et attribuer" }).click();
+  await expect(row.locator(".contract-step")).toHaveText("En lot");
+  await expect(nifs).toHaveText(expected);
 });
 
 test("les séparateurs et le menu commencent après les épinglés, même entre les pages", async ({ page }) => {
@@ -219,6 +286,10 @@ test.describe("navigation tactile", () => {
     await expect(page.locator(".contract-pinned-rows:first-child .mobile-contract")).toHaveCount(1);
     await expect(page.locator(".contract-group-heading").first()).toHaveText("12 novembre 2026");
     await page.getByRole("button", { name: "Filtres", exact: true }).tap();
+    await sort(page, "Dernières modifications");
+    await expect(page.locator(".contract-pinned-rows")).toHaveCount(0);
+    await expect(page.locator(".contract-group").first().locator(".mobile-contract-numbers > span"))
+      .toHaveText([41, 40, 39, 38, 37].map(i => "NIF " + (1234567800 + i)));
     await sort(page, "Nom A → Z");
     await page.locator(".contract-group-heading").first().getByRole("button", { name: "A" }).tap();
     await expect(page.getByRole("menuitem")).toHaveText(["A", "B", "C"]);

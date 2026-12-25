@@ -231,6 +231,7 @@ export function applyContractUpdate(db: LocalDb, input: UpdateContractInput, exp
     modifiedAt: timestamp, updatedAt: timestamp,
     auditHistory: appendContractAuditEntry(previous.auditHistory, {
       action: inferAuditAction(changes),
+      previous,
       changes,
       at: timestamp
     })
@@ -421,6 +422,7 @@ export class LocalContractRepository implements ContractRepository {
         modifiedAt: timestamp, updatedAt: timestamp,
         auditHistory: appendContractAuditEntry(contract.auditHistory, {
           action: "dossier",
+          previous: contract,
           changes,
           at: timestamp
         })
@@ -485,6 +487,7 @@ export class LocalContractRepository implements ContractRepository {
         modifiedAt: timestamp, updatedAt: timestamp,
         auditHistory: appendContractAuditEntry(contract.auditHistory, {
           action: "status",
+          previous: contract,
           changes,
           at: timestamp
         })

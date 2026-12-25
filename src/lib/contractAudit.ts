@@ -1,4 +1,5 @@
 import { describeDocumentAlerts, describeIdentifierAlerts } from "./contractDocumentAlerts";
+import { isIgnoredContractChange } from "./contractModification";
 import type {
   AuditActor,
   AuditValue,
@@ -144,6 +145,7 @@ export function parseContractAudit(
             ? record.createdAt
             : fallbackAt,
         createdBy: normalizeActor(record.createdBy, fallbackActor.name),
+        initialModifiedAt: typeof record.initialModifiedAt === "string" ? record.initialModifiedAt : undefined,
         entries: record.entries
           .filter((entry) => entry && typeof entry === "object")
           .map((entry) => {
@@ -185,6 +187,7 @@ export function parseContractAudit(
       version: 2,
       createdAt,
       createdBy,
+      initialModifiedAt: typeof record.initialModifiedAt === "string" ? record.initialModifiedAt : undefined,
       entries: legacyUpdates
         .filter((update) => update && typeof update === "object")
         .map((update) => {
@@ -236,21 +239,33 @@ export function buildContractAuditChanges(
   });
 }
 
+/** Preserve the only known edit date before an ignored change overwrites it. */
+export function historyWithInitialEditTime(contract: Contract): ContractAuditHistory {
+  const history = contract.auditHistory ?? parseContractAudit(null, {
+    createdAt: contract.createdAt, createdBy: contract.createdBy ?? undefined
+  });
+  if (history.entries.length || history.initialModifiedAt) return history;
+  return { ...history, initialModifiedAt: contract.modifiedAt || contract.updatedAt || contract.createdAt };
+}
+
 export function appendContractAuditEntry(
   history: ContractAuditHistory | undefined,
   {
     action,
     changes,
+    previous,
     actor = getStoredAuditActor(),
     at = nowIso()
   }: {
     action: ContractAuditAction;
     changes: ContractAuditChange[];
+    previous?: Contract;
     actor?: AuditActor;
     at?: string;
   }
 ): ContractAuditHistory {
-  const current = history ?? createContractAuditHistory(actor, at);
+  const current = previous && isIgnoredContractChange({ action, changes })
+    ? historyWithInitialEditTime(previous) : history ?? createContractAuditHistory(actor, at);
   if (changes.length === 0 && action !== "deletion") return current;
   return {
     ...current,

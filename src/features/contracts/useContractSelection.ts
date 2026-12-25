@@ -5,26 +5,21 @@ import { fetchContractsList } from "./contractsApi";
 const empty: string[] = [];
 
 export function useContractSelection(
-  workspaceId: string, filterKey: string, pageSize: number, ready: boolean, updatedAt: number
+  workspaceId: string, pageSize: number, ready: boolean, updatedAt: number
 ) {
   const [saved, save] = useSelectionSession();
   const [checkedAt, setCheckedAt] = useState<number>();
   const [failed, setFailed] = useState(false);
   const restoring = saved !== null && checkedAt === undefined;
-  const active = saved?.mode === "active" && saved.filterKey === filterKey;
+  const active = saved?.mode === "active";
   const selected = active && !restoring ? saved.ids : empty;
-  const paused = saved?.mode === "paused" || saved?.mode === "completed" ? saved : null;
-
-  const pauseSelection = useCallback(() => {
-    save(current => current?.mode === "active" ? { mode: "paused", ids: current.ids } : current);
-  }, [save]);
+  const paused = saved?.mode === "paused" ? saved : null;
 
   useLayoutEffect(() => {
-    if (saved?.mode === "active" && !active) pauseSelection();
     if (saved?.mode === "history") {
-      save({ mode: "active", ids: saved.ids, filterKey, view: { page: 1, pageSize, scrollTop: 0 } });
+      save({ mode: "active", ids: saved.ids, view: { page: 1, pageSize, scrollTop: 0 } });
     }
-  }, [saved, active, filterKey, pageSize, pauseSelection, save]);
+  }, [saved, pageSize, save]);
 
   const setSelectionView = useCallback((view: SelectionView | null) => {
     save(current => current?.mode === "active" ? { ...current, view } : current);
@@ -32,27 +27,23 @@ export function useContractSelection(
 
   const setSelected = useCallback((action: SetStateAction<string[]>) => {
     save(previous => {
-      const current = previous?.mode === "active" && previous.filterKey === filterKey && !restoring ? previous : null;
+      const current = previous?.mode === "active" && !restoring ? previous : null;
       const ids = typeof action === "function" ? action(current?.ids ?? empty) : action;
-      return ids.length ? { mode: "active", ids, filterKey, view: current?.view ?? null } : null;
+      return ids.length ? { mode: "active", ids, view: current?.view ?? null } : null;
     });
     setFailed(false);
     setCheckedAt(updatedAt);
-  }, [filterKey, restoring, save, updatedAt]);
+  }, [restoring, save, updatedAt]);
 
   function resumeSelection() {
     if (!paused || restoring) return;
-    save(current => current === paused ? { mode: "active", ids: paused.ids, filterKey, view: null } : current);
+    save(current => current === paused ? { mode: "active", ids: paused.ids, view: null } : current);
   }
 
-  // Only complete the exact snapshot submitted by a bulk action. Single-card edits
-  // and late responses must never clear a new selection.
-  function finishSelection(targets: string[], retry: string[] = []) {
-    save(current => {
-      if (!current || current.ids !== targets) return current;
-      if (retry.length) return { ...current, ids: retry };
-      return { mode: "completed", ids: targets };
-    });
+  // Avoid appending a comment twice when only part of a batch needs retrying.
+  function keepFailed(targets: string[], retry: string[]) {
+    if (!retry.length) return;
+    save(current => current?.ids === targets ? { ...current, ids: retry } : current);
   }
 
   function forgetDeleted(deleted: Set<string>) {
@@ -85,6 +76,6 @@ export function useContractSelection(
   return {
     selected, setSelected, verifyingSelection: restoring && !failed,
     view: active ? saved.view : null, setSelectionView,
-    paused: restoring ? null : paused, pauseSelection, resumeSelection, finishSelection, forgetDeleted
+    paused: restoring ? null : paused, resumeSelection, keepFailed, forgetDeleted
   };
 }

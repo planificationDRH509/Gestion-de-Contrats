@@ -43,8 +43,8 @@ test('prints the checked contracts across pages directly from the selection coun
   await expect(page.locator('.contracts-row')).toHaveCount(2);
   await toggle.click();
   await expect(page.locator('.contracts-row')).toHaveCount(1);
-  const documentPrint = counter.getByRole('button').nth(1);
-  await expect(documentPrint).toHaveAccessibleName('Imprimer la sélection');
+  const documentPrint = counter.getByRole('button', { name: 'Imprimer la sélection', exact: true });
+  await expect(counter.getByRole('button').nth(1)).toHaveAccessibleName('Imprimer la sélection');
   await expect(documentPrint).toHaveText('print');
   await expect(print).toHaveText('format_list_bulleted');
   await expect(page.locator('.selection-actions-row').getByRole('button', { name: 'Imprimer la sélection', exact: true })).toHaveCount(0);
@@ -56,7 +56,36 @@ test('prints the checked contracts across pages directly from the selection coun
   await expect(frame.locator('button, a')).toHaveCount(0);
   await frame.locator('html').evaluate(() => window.dispatchEvent(new Event('afterprint')));
   await expect(page.locator('iframe[title="Impression de la liste des contrats"]')).toHaveCount(0);
+  const resume = page.getByRole('button', { name: 'Reprendre les 2 contrats' });
+  await expect(counter).toBeHidden();
+  await expect(page.locator('.contracts-row input:checked')).toHaveCount(0);
+  await resume.click();
   await expect(counter.getByRole('status')).toHaveText('2 sélectionnés');
+  await expect(page.getByRole('checkbox', { name: /^Sélectionner Marie Antoine$/i })).toBeChecked();
+
+  const back = page.getByRole('button', { name: 'Retour', exact: true });
+  const printDocuments = page.getByRole('button', { name: 'Imprimer', exact: true });
+  await documentPrint.click();
+  await expect(printDocuments).toBeEnabled();
+  await back.click();
+  await expect(toggle).toHaveAccessibleName('2 sélectionnés');
+  await expect(resume).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Imprimer le contrat', exact: true }).click();
+  await expect(printDocuments).toBeEnabled();
+  await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+  await back.click();
+  await expect(toggle).toHaveAccessibleName('2 sélectionnés');
+  await expect(resume).toHaveCount(0);
+
+  await documentPrint.click();
+  await printDocuments.click();
+  await expect(page.locator('html')).toHaveAttribute('data-print-requested', 'true');
+  await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+  await back.click();
+  await expect(counter).toBeHidden();
+  await resume.click();
+  await expect(toggle).toHaveAccessibleName('2 sélectionnés');
   await page.getByRole('button', { name: 'Tout désélectionner' }).click();
   await expect(print).toBeHidden();
 });

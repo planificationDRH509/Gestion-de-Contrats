@@ -1,0 +1,78 @@
+.context-menu.contract-card-menu {
+  padding: 6px;
+  border-radius: 16px;
+  box-shadow: 0 4px 10px #0000000a, 0 14px 38px #0000001c;
+  overflow-x: hidden;
+}
+
+.contract-card-menu .contract-menu-heading {
+  padding: 2px 4px 6px 10px;
+  background: transparent;
+  border: 0;
+}
+.contract-card-menu .contract-menu-heading strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.contract-card-menu .contract-menu-heading .icon-btn {
+  border: 0;
+  border-radius: 50%;
+  background: var(--panel-muted);
+}
+.contract-card-menu .contract-menu-group { padding: 0; }
+.contract-card-menu .contract-menu-group + .contract-menu-group {
+  border-color: var(--border-soft);
+  margin-top: 4px;
+  padding-top: 4px;
+}
+.contract-card-menu .context-menu-item.contract-action {
+  min-height: 39px;
+  border-radius: 10px;
+  padding: 8px 11px;
+  gap: 11px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.contract-card-menu .contract-action svg { flex: none; }
+.contract-card-menu .contract-menu-heading + .contract-menu-group > :first-child {
+  font-weight: 600;
+  background: var(--panel-muted);
+}
+.contract-card-menu .contract-action:enabled:is(:hover, :focus-visible),
+.contract-card-menu .contract-menu-heading .icon-btn:hover,
+.contracts-actions .icon-btn.contract-more[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--ink) 8%, var(--panel));
+  color: var(--ink);
+}
+.contract-card-menu .contract-action.is-danger:enabled:is(:hover, :focus-visible) {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+@media (pointer: coarse) {
+  .contract-card-menu .context-menu-item.contract-action { min-height: 44px; }
+  .contract-card-menu .contract-menu-heading .icon-btn { width: 40px; height: 40px; }
+}
+@media screen and (prefers-reduced-motion: no-preference) {
+  .contract-card-menu { animation: card-menu-open 220ms var(--premium-ease); }
+  .contract-card-menu .contract-menu-group { animation: card-menu-reveal 200ms var(--premium-ease) backwards; }
+  .contract-card-menu .contract-menu-group:nth-child(3) { animation-delay: 35ms; }
+  .contract-card-menu .contract-menu-group:nth-child(4) { animation-delay: 65ms; }
+  .contract-card-menu .contract-action { transition: background-color 150ms ease, scale 120ms ease; }
+  .contract-card-menu .contract-action:active { scale: .98; }
+  .contract-card-menu .contract-action svg { transition: transform 220ms cubic-bezier(.25, 1.45, .5, 1); }
+  .contract-card-menu .contract-action:enabled:is(:hover, :focus-visible) svg { transform: translateX(2px) scale(1.1); }
+  .contract-card-menu .contract-menu-heading .icon-btn svg { transition: rotate 220ms ease; }
+  .contract-card-menu .contract-menu-heading .icon-btn:hover svg { rotate: 90deg; }
+  .contracts-actions .contract-more svg { transition: rotate 250ms var(--premium-ease); }
+  .contracts-actions .contract-more[aria-expanded="true"] svg { rotate: 90deg; }
+}
+@keyframes card-menu-open {
+  from { opacity: 0; transform: scale(.94); }
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes card-menu-reveal {
+  from { opacity: 0; transform: translateX(6px); }
+  to { opacity: 1; transform: translateX(0); }
+}

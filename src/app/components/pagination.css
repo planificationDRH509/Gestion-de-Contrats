@@ -96,40 +96,41 @@
 .pagination-popover .pagination-current { background: var(--panel-muted); }
 .pagination-popover:focus:not(:focus-visible) { outline: none; }
 
-/* Use the clear end of the group divider without shifting the centered date. */
+/* The 24px arrow needs 2px on each side. Mobile already has a 16px page inset. */
+.app-shell:not(.mobile-reader) .app-content:has(> .contracts-page) {
+  padding-left: calc(28px + env(safe-area-inset-left));
+  padding-right: calc(28px + env(safe-area-inset-right));
+}
+.mobile-reader .contracts-list:has(> .contracts-scroll-edge > button) {
+  padding-left: calc(12px + min(16px, env(safe-area-inset-left)));
+  padding-right: calc(12px + min(16px, env(safe-area-inset-right)));
+}
 .contracts-scroll-edge {
-  position: sticky;
-  top: var(--contract-group-top, 0px);
+  position: fixed;
+  right: calc(2px + env(safe-area-inset-right));
+  bottom: calc(16px + var(--mobile-nav-h, env(safe-area-inset-bottom)));
   z-index: 11;
-  justify-self: end;
-  height: 0;
-  color: var(--ink-muted);
-}
-.app-shell:not(.mobile-reader) .contracts-scroll-edge { margin-bottom: -12px; }
-.contracts-scroll-edge:empty { display: none; }
-.contracts-scroll-edge button { background: var(--bg); pointer-events: auto; }
-/* NIF sorting has no group heading. Keep the arrow clear of the row actions. */
-.contracts-list .contracts-scroll-edge:not(:empty, :has(+ .contract-groups)) {
   display: flex;
-  justify-self: stretch;
-  align-items: center;
-  height: auto;
-  margin-bottom: 0;
-  background: var(--bg);
-}
-.app-shell:not(.mobile-reader) .contracts-list .contracts-scroll-edge:not(:empty, :has(+ .contract-groups)) {
-  container-type: scroll-state;
-  background: transparent;
+  color: var(--ink-muted);
+  opacity: 0;
+  visibility: hidden;
   pointer-events: none;
 }
-@container scroll-state(stuck: top) {
-  .contracts-scroll-edge::before { opacity: 0; }
+.contracts-scroll-edge[data-visible="true"] {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
 }
-.contracts-scroll-edge:not(:empty, :has(+ .contract-groups))::before {
-  content: "";
-  flex: 1;
-  height: 1px;
-  background: linear-gradient(to right, transparent, var(--border), transparent);
+.contracts-page:has(> .selection-actions-shell.active:not(.selection-resume)) .contracts-scroll-edge {
+  margin-bottom: 76px;
+}
+.contracts-scroll-edge button {
+  min-width: 24px;
+  min-height: 24px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--panel);
+  box-shadow: var(--shadow);
 }
 .contracts-scroll-edge [data-edge="top"] svg { transform: rotate(180deg); }
 .pagination label:focus-within, .contracts-scroll-edge button:focus-visible {
@@ -149,6 +150,8 @@
   @keyframes pagination-open {
     from { opacity: 0; transform: translateY(-3px) scale(.98); }
   }
+  .contracts-scroll-edge { transition: opacity .32s ease-out, visibility 0s linear .32s; }
+  .contracts-scroll-edge[data-visible="true"] { transition: opacity .16s ease-out; }
   .contracts-scroll-edge svg { transition: transform .22s cubic-bezier(.2, .85, .3, 1); }
   .pagination :is(button, label), .contracts-scroll-edge button {
     transition: background .16s ease, color .16s ease, scale .16s ease;
@@ -157,7 +160,8 @@
 }
 @media (pointer: coarse) {
   .pagination-trigger::after { content: ""; position: absolute; inset: -9px -3px; }
-  .pagination :is(button, label), .contracts-scroll-edge button { min-width: 44px; min-height: 44px; }
+  .pagination :is(button, label) { min-width: 44px; min-height: 44px; }
+  .contracts-scroll-edge button::after { content: ""; position: absolute; inset: -11px -3px; }
 }
 @media screen and (max-width: 960px) {
   .app-shell:not(.mobile-reader) .contracts-page:not(:has(> .selection-actions-shell.active)) .pagination {
